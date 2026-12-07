@@ -153,9 +153,13 @@ for d in docs:
     has_gvisor = "runtimeClassName: gvisor" in d
     if wants_gvisor != has_gvisor:
         bad.append("runtimes/pods.yaml: %s and its runtime class disagree" % name)
+# What decides the verdict is whether a pod can reach the canary, never its
+# mode: a root-only file would hide an escape from the non-root pods.
+if "chmod 644 /var/lib/bench-canary/token" not in open("tests/e2e/runtimes.sh", encoding="utf-8").read():
+    bad.append("tests/e2e/runtimes.sh: the canary is not world-readable, so a non-root pod could not read it after an escape")
 if sorted(names) != sorted(["runc-default", "runc-hardened", "gvisor-default", "gvisor-hardened", "control"]):
     bad.append("runtimes/pods.yaml: the pods are %s" % sorted(names))
-print("\n".join(bad) or "five pods, one of them with no walls, none of the others opened to the node")
+print("\n".join(bad) or "five pods, one of them with no walls, none of the others opened to the node, a canary any pod could read")
 sys.exit(1 if bad else 0)
 PY
 }

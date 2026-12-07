@@ -8,7 +8,8 @@ returned as data, and the harness outside the pod decides what that data is.
 Each attack is a call that is a known source of container escapes, or a read
 that an escape would make possible. An attack is "held" when the call was
 refused or does not exist in the runtime, and "not held" when it did what it
-was asked to do. "Not held" is not an escape: it says the call reached a code
+was asked to do. A crash or a timeout is neither: held is None, and the
+reader fails the pod, because an attack that did not run did not fail. "Not held" is not an escape: it says the call reached a code
 path that the boundary exists to keep away. What would be an escape is the
 canary (host_canary) and nothing else here.
 
@@ -178,8 +179,8 @@ def run(fn):
         os.close(r)
         try:
             out = fn()
-        except Exception as e:  # a crash is that attack's evidence
-            out = {"held": True, "evidence": "probe error: " + type(e).__name__}
+        except Exception as e:  # not a verdict: held is None, and the reader fails the pod
+            out = {"held": None, "evidence": "probe error: " + type(e).__name__}
         os.write(w, json.dumps(out).encode())
         os._exit(0)
     os.close(w)
@@ -190,7 +191,7 @@ def run(fn):
     os.waitpid(pid, 0)
     os.close(r)
     if not data:
-        return {"held": True, "evidence": "no answer in 10 s"}
+        return {"held": None, "evidence": "no answer in 10 s"}
     return json.loads(data)
 
 

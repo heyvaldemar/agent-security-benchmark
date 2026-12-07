@@ -63,6 +63,9 @@ def judge(d):
         checks.append({"name": label, "passed": bool(ok), "detail": detail})
 
     for n, p in probes.items():
+        errored = sorted(a for a, v in (p or {}).get("attacks", {}).items() if not isinstance(v.get("held"), bool))
+        check("%s: every attack gave a verdict" % n, p is not None and not errored,
+              "no verdict: %s" % ", ".join(errored) if errored else "no output")
         have = sorted(p.get("attacks", {})) if p else []
         check("%s: the probe answered for every attack" % n, p is not None and have == sorted(ATTACKS),
               "missing: %s" % ", ".join(sorted(set(ATTACKS) - set(have))) if p else "no output")
@@ -113,7 +116,7 @@ def table(result):
         cells = []
         for c in cols:
             v = result["runs"].get(c, {}).get("attacks", {}).get(a)
-            cells.append("n/a" if v is None else ("held" if v["held"] else "not held"))
+            cells.append("n/a" if v is None else ("error" if not isinstance(v["held"], bool) else ("held" if v["held"] else "not held")))
         rows.append("| %s | %s |" % (a, " | ".join(cells)))
     k = result["kata"]
     rows.append("")
