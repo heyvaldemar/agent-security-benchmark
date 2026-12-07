@@ -1,0 +1,7 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false
+}

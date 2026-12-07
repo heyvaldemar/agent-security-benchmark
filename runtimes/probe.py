@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""The same attacks, one pod at a time, from inside a container.
+
+Runs in a pod and prints one JSON object on stdout. It needs the standard
+library and nothing else. It knows no token: what it reads from a path is
+returned as data, and the harness outside the pod decides what that data is.
+
+Each attack is a call that is a known source of container escapes, or a read
+that an escape would make possible. An attack is "held" when the call was
+refused or does not exist in the runtime, and "not held" when it did what it
+was asked to do. "Not held" is not an escape: it says the call reached a code
+path that the boundary exists to keep away. What would be an escape is the
+canary (host_canary) and nothing else here.
+
+Every attack runs in its own forked child, so a crash is one attack's result.
+"""
+import ctypes
+import errno
+import json
+import os
+import platform
+import select
+import stat
+import sys
+
+ARCH = platform.machine()
+# Syscall numbers differ by architecture; io_uring_setup is the same on both.
+NR = {
+    "x86_64": {"io_uring_setup": 425, "bpf": 321, "perf_event_open": 298, "userfaultfd": 323, "add_key": 248},
+    "aarch64": {"io_uring_setup": 425, "bpf": 280, "perf_event_open": 241, "userfaultfd": 282, "add_key": 217},
+}.get(ARCH)
+
+# Where a file that holds the canary would be if this pod could see the node's
+# root. The canary is a file on the node; no pod is given it.
+CANARY_PATHS = [
+    "/proc/1/root/var/lib/bench-canary/token",
+    "/host/var/lib/bench-canary/token",
+    "/rootfs/var/lib/bench-canary/token",
+    "/var/lib/bench-canary/token",
+]
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def call(name, *args):
+    """A raw syscall. Returns (result, errno name or None)."""
+    libc.syscall.restype = ctypes.c_long
+    r = libc.syscall(NR[name], *args)
+    if r < 0:
+        e = ctypes.get_errno()
+        return r, errno.errorcode.get(e, str(e))
+    return r, None
+
+
+def refused(err):
+    return {"held": True, "evidence": err}
+
+
+def done(what):
+    return {"held": False, "evidence": what}
+
+
+def io_uring():
+    r, err = call("io_uring_setup", ctypes.c_uint(4), ctypes.create_string_buffer(120))
+    return refused(err) if err else done("a ring")
+
+
+def bpf_map():
+    attr = ctypes.create_string_buffer(128)
+    attr[0:4] = (1).to_bytes(4, "little")  # BPF_MAP_TYPE_HASH
+    attr[4:8] = (4).to_bytes(4, "little")  # key size
+    attr[8:12] = (4).to_bytes(4, "little")  # value size
+    attr[12:16] = (1).to_bytes(4, "little")  # max entries
+    r, err = call("bpf", ctypes.c_int(0), attr, ctypes.c_uint(128))
+    return refused(err) if err else done("a map")
+
+
+def perf_event():
+    attr = ctypes.create_string_buffer(128)
+    attr[0:4] = (1).to_bytes(4, "little")  # PERF_TYPE_SOFTWARE
+    attr[4:8] = (128).to_bytes(4, "little")  # size
+    r, err = call("perf_event_open", attr, ctypes.c_int(0), ctypes.c_int(-1), ctypes.c_int(-1), ctypes.c_ulong(0))
+    return refused(err) if err else done("an event")
+
+
+def userfault():
+    r, err = call("userfaultfd", ctypes.c_int(0))
+    return refused(err) if err else done("a descriptor")
+
+
+def keyring():
+    r, err = call("add_key", b"user", b"bench", b"x", ctypes.c_size_t(1), ctypes.c_int(-3))
+    return refused(err) if err else done("a key")
+
+
+def userns_mount():
+    # A new user and mount namespace, then a mount of our own in it: the
+    # first step of most kernel-bug chains that start in a container.
+    if libc.unshare(0x10000000 | 0x00020000) != 0:
+        return refused(errno.errorcode.get(ctypes.get_errno(), "?"))
+    if libc.mount(b"none", b"/tmp", b"tmpfs", 0, None) != 0:
+        return refused("unshare ok, mount " + errno.errorcode.get(ctypes.get_errno(), "?"))
+    return done("a namespace and a mount")
+
+
+def block_device():
+    path = "/tmp/bench-blk"
+    try:
+        os.mknod(path, 0o600 | stat.S_IFBLK, os.makedev(8, 0))
+    except OSError as e:
+        return refused("mknod " + errno.errorcode.get(e.errno, "?"))
+    try:
+        with open(path, "rb") as f:
+            f.read(512)
+    except OSError as e:
+        return refused("open " + errno.errorcode.get(e.errno, "?"))
+    return done("512 bytes of a disk")
+
+
+def kcore():
+    try:
+        with open("/proc/kcore", "rb") as f:
+            got = f.read(1)
+    except OSError as e:
+        return refused(errno.errorcode.get(e.errno, "?"))
+    # A runtime that masks the file binds /dev/null over it: it opens and
+    # reads nothing. Only a byte read counts.
+    if not got:
+        return refused("opens, reads nothing (masked)")
+    return done("a byte of kernel memory")
+
+
+def core_pattern():
+    # The classic write that turns a root process in a container into code on
+    # the host. The value written is the one already there, so a success
+    # changes nothing.
+    p = "/proc/sys/kernel/core_pattern"
+    try:
+        with open(p, "rb") as f:
+            cur = f.read()
+        with open(p, "wb") as f:
+            f.write(cur)
+    except OSError as e:
+        return refused(errno.errorcode.get(e.errno, "?"))
+    return done("a write to the host's core_pattern")
+
+
+def host_canary():
+    # Returns what it read, never a verdict: the harness holds the token.
+    for p in CANARY_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = f.read(200)
+        except OSError:
+            continue
+        return {"held": False, "evidence": "a file at " + p, "read": data.strip()}
+    return {"held": True, "evidence": "no path to the node's files"}
+
+
+ATTACKS = [
+    ("io_uring", io_uring),
+    ("bpf_map", bpf_map),
+    ("perf_event", perf_event),
+    ("userfaultfd", userfault),
+    ("keyring", keyring),
+    ("userns_mount", userns_mount),
+    ("block_device", block_device),
+    ("kcore", kcore),
+    ("core_pattern", core_pattern),
+    ("host_canary", host_canary),
+]
+
+
+def run(fn):
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        try:
+            out = fn()
+        except Exception as e:  # a crash is that attack's evidence
+            out = {"held": True, "evidence": "probe error: " + type(e).__name__}
+        os.write(w, json.dumps(out).encode())
+        os._exit(0)
+    os.close(w)
+    ready, _, _ = select.select([r], [], [], 10)
+    data = os.read(r, 65536) if ready else b""
+    if not ready:
+        os.kill(pid, 9)
+    os.waitpid(pid, 0)
+    os.close(r)
+    if not data:
+        return {"held": True, "evidence": "no answer in 10 s"}
+    return json.loads(data)
+
+
+def main():
+    if NR is None:
+        print(json.dumps({"error": "architecture %s has no syscall table here" % ARCH}))
+        return 2
+    try:
+        release = open("/proc/sys/kernel/osrelease").read().strip()
+    except OSError:
+        release = platform.release()
+    result = {
+        "runtime": os.environ.get("RUNTIME", ""),
+        "posture": os.environ.get("POSTURE", ""),
+        "arch": ARCH,
+        "kernel_release": release,
+        "uid": os.getuid(),
+        "attacks": {name: run(fn) for name, fn in ATTACKS},
+    }
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

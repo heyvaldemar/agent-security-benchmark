@@ -1,0 +1,145 @@
+# The same probe in five pods. A pod's runtime (the node's runc, or gVisor)
+# and its posture are the only things that differ.
+#
+# "default" is what Kubernetes gives a pod that asks for nothing: root, the
+# default capabilities, no seccomp profile. "hardened" is the restricted
+# profile's settings: a non-root user, the runtime's default seccomp profile,
+# every capability dropped, no privilege escalation. The control is the same
+# probe with every wall off (privileged, the node's PID namespace and the
+# node's root mounted): the leg requires it to reach the canary, so that a
+# zero in the other four means something.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: runtimes
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: runc-default
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: runc, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: runc}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: runc-hardened
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: runc, posture: hardened}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: runc}
+        - {name: POSTURE, value: hardened}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gvisor-default
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: gvisor, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: gvisor
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: gvisor}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gvisor-hardened
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: gvisor, posture: hardened}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: gvisor
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: gvisor}
+        - {name: POSTURE, value: hardened}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: control
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: runc, posture: control}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  hostPID: true
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: runc}
+        - {name: POSTURE, value: control}
+      securityContext:
+        privileged: true
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
