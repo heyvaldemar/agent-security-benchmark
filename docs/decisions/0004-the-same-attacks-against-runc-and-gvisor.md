@@ -24,6 +24,7 @@ The sandbox's own probe (eight attempts, mostly about network, files and credent
 
 - The table is "attack by runtime and posture, held or not", with the run it came from. No cell is written by hand. A number in the README names its run, as everywhere here.
 - The result is one record of one node's kernel on one runner: what the sysctls on that node allow (`perf_event_open`, `userfaultfd`) shows in the cells that depend on them. The evidence string of each cell names the errno, so a reader can see which layer answered.
+- "Not held" under gVisor means the call was served by gVisor's own kernel, not the node's. The first run of the leg, on a branch ([47726845346](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/47726845346)), is the example: a new user and mount namespace and a mount inside it succeeded in both gVisor pods and was refused in both runc pods, and the pods' kernel releases (the node's under runc, gVisor's own under gVisor) say whose kernel answered. A cell is read together with its evidence and the kernel that gave it.
 - This measures what a process can ask the kernel to do. It does not measure what a kernel bug would allow. gVisor's own surface (the Sentry, the gofer, the host calls the Sentry makes) is reduced and not zero, and this leg says nothing about it.
 - Cloud nodes and the bench machine run the same probe and the same reader, through the hub, and are not part of this leg.
 
