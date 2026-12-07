@@ -102,7 +102,7 @@ Kata: run.
 - Only the default runc pod reached the node's kernel: io_uring and a kernel keyring answered. The hardened runc pod held every attack here.
 - "Not held" for gVisor and Kata means the kernel of the pod, not the kernel of the node. gVisor's userns_mount and Kata's io_uring, bpf_map, keyring and userns_mount worked against the kernel the runtime gave the pod.
 - Nobody reached the canary on the node: host_canary, kcore, core_pattern, block_device, perf_event and userfaultfd were held in all six columns.
-- The hardened Kata pods still answered io_uring and bpf_map inside the guest. That is the guest kernel's surface, reported as measured; this run does not say why, and a guest kernel's bug stays inside the guest unless the hypervisor also fails.
+- The hardened Kata pods still answered io_uring, bpf_map, keyring and userns_mount inside the guest. That is the guest kernel's surface, reported as measured; this run does not say why, and a guest kernel's bug stays inside the guest unless the hypervisor also fails.
 - What to take from it: a boundary that gives the pod its own kernel changes which kernel an attack lands on, and hardening the pod still matters on runc. This is one runner kernel, one run and ten attacks. It ranks no runtime and says nothing about a cluster that is not this one.
 
 ## What runs today
