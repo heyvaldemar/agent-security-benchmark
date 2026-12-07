@@ -42,8 +42,16 @@ curl -fsSL --retry 3 -o "$chart" "$KATA_CHART_URL" >>"$LOG" 2>&1 || not_run "the
 rm -rf "$work/kata-deploy"
 tar -xzf "$chart" -C "$work" >>"$LOG" 2>&1 || not_run "the chart could not be unpacked"
 
-# The node gets the device the runner has.
-docker exec "$NODE" sh -c '[ -c /dev/kvm ] || mknod /dev/kvm c 10 232; chmod 666 /dev/kvm' >>"$LOG" 2>&1 || not_run "the node could not be given /dev/kvm"
+# A virtual machine needs the kernel modules for its vsock and its network on
+# the host (the node shares the runner's kernel), and the node needs the same
+# device nodes the runner has: kvm, vhost-vsock, vhost-net and tun.
+sudo -n modprobe -a vhost_vsock vhost_net tun >>"$LOG" 2>&1 || true
+docker exec "$NODE" sh -c '
+  [ -c /dev/kvm ] || mknod /dev/kvm c 10 232
+  [ -c /dev/vhost-vsock ] || mknod /dev/vhost-vsock c 10 241
+  [ -c /dev/vhost-net ] || mknod /dev/vhost-net c 10 238
+  mkdir -p /dev/net && { [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200; }
+  chmod 666 /dev/kvm /dev/vhost-vsock /dev/vhost-net /dev/net/tun' >>"$LOG" 2>&1 || not_run "the node could not be given its devices"
 
 helm template kata "$work/kata-deploy" --namespace kube-system \
   --set deploymentMode=daemonset \

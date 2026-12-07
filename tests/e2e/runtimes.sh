@@ -92,6 +92,16 @@ for p in $pods; do
   say "$p: $phase"
 done
 
+if [ "$kata_run" = True ]; then
+  # What the install and the pods said, for a reader who has to find out why a
+  # Kata pod did not finish. Nothing in it is a verdict.
+  for p in kata-default kata-hardened; do
+    kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
+  done
+  kubectl -n kube-system logs daemonset/kata-deploy --tail=40 >> "$OUT/kata.log" 2>&1 || true
+  kubectl -n kube-system logs daemonset/kata-deploy --previous --tail=40 >> "$OUT/kata.log" 2>&1 || true
+fi
+
 say "judged by scripts/runtimes.py"
 python3 scripts/runtimes.py read "$OUT"
 status=$?
