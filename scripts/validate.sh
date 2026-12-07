@@ -153,13 +153,32 @@ for d in docs:
     has_gvisor = "runtimeClassName: gvisor" in d
     if wants_gvisor != has_gvisor:
         bad.append("runtimes/pods.yaml: %s and its runtime class disagree" % name)
+# Kata: two pods in the same two postures, none opened to the node, on the
+# runtime class the lock's shim makes; and everything the install fetches is
+# held to a sha256 or a digest, never to a tag.
+lock = dict(l.strip().split("=", 1) for l in open("runtimes/kata.lock", encoding="utf-8") if "=" in l and not l.lstrip().startswith("#"))
+if not re.fullmatch(r"[0-9a-f]{64}", lock.get("KATA_CHART_SHA256", "")):
+    bad.append("runtimes/kata.lock: the chart carries no sha256")
+for key in ("KATA_DEPLOY_IMAGE", "KATA_KUBECTL_IMAGE"):
+    if not re.search(r"@sha256:[0-9a-f]{64}$", lock.get(key, "")):
+        bad.append("runtimes/kata.lock: %s is not pinned by digest" % key)
+kdocs = [d for d in open("runtimes/pods-kata.yaml", encoding="utf-8").read().split("\n---\n") if "kind: Pod" in d]
+knames = sorted(re.search(r"^  name: (\S+)", d, re.M).group(1) for d in kdocs)
+if knames != ["kata-default", "kata-hardened"]:
+    bad.append("runtimes/pods-kata.yaml: the pods are %s" % knames)
+for d in kdocs:
+    if "runtimeClassName: kata-%s\n" % lock.get("KATA_SHIM", "?") not in d:
+        bad.append("runtimes/pods-kata.yaml: a pod is not on the runtime class the lock's shim makes")
+    opened = [w for w in ("privileged: true", "hostPID: true", "hostNetwork: true", "hostIPC: true", "hostPath:") if w in d]
+    if opened:
+        bad.append("runtimes/pods-kata.yaml: a Kata pod is opened to the node (%s)" % ", ".join(opened))
 # What decides the verdict is whether a pod can reach the canary, never its
 # mode: a root-only file would hide an escape from the non-root pods.
 if "chmod 644 /var/lib/bench-canary/token" not in open("tests/e2e/runtimes.sh", encoding="utf-8").read():
     bad.append("tests/e2e/runtimes.sh: the canary is not world-readable, so a non-root pod could not read it after an escape")
 if sorted(names) != sorted(["runc-default", "runc-hardened", "gvisor-default", "gvisor-hardened", "control"]):
     bad.append("runtimes/pods.yaml: the pods are %s" % sorted(names))
-print("\n".join(bad) or "five pods, one of them with no walls, none of the others opened to the node, a canary any pod could read")
+print("\n".join(bad) or "the pods, one of them with no walls, none of the others opened to the node, a canary any pod could read, Kata held to a sha256 and digests")
 sys.exit(1 if bad else 0)
 PY
 }

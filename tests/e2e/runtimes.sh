@@ -44,7 +44,24 @@ json.dump({"canary_token": token, "kernel_release": kernel, "arch": arch,
            "kvm": kvm == "true", "cluster": cluster}, open(path, "w"))
 PY
 
-say "the probe, and five pods that differ only in runtime and posture"
+# Kata needs hardware virtualization. Where the runner has /dev/kvm it is
+# installed from the pins in runtimes/kata.lock; where it does not, or the
+# install does not hold, the table says "not run" and says why.
+if [ "$kvm" = true ]; then
+  say "Kata, from the pins in runtimes/kata.lock"
+  ./scripts/kata.sh up "$node" "$OUT" || true
+else
+  printf '{"status": "not run", "reason": "no /dev/kvm on this runner"}' > "$OUT/kata.json"
+fi
+python3 - "$OUT/node.json" "$OUT/kata.json" <<'PY'
+import json, sys
+node = json.load(open(sys.argv[1]))
+node["kata"] = json.load(open(sys.argv[2]))
+json.dump(node, open(sys.argv[1], "w"))
+PY
+kata_run="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['kata']['status'] == 'run')" "$OUT/node.json")"
+
+say "the probe, and the pods that differ only in runtime and posture"
 kubectl delete namespace runtimes --ignore-not-found --wait=true >/dev/null
 kubectl create namespace runtimes >/dev/null || fail "cannot make the namespace"
 kubectl label namespace runtimes pod-security.kubernetes.io/enforce=privileged --overwrite >/dev/null
@@ -56,8 +73,12 @@ SRC="$(./scripts/sources.sh path sandbox)" || fail "the sandbox release is not v
 kubectl apply -f "$SRC/manifests/runtimeclass.yaml" >/dev/null || fail "cannot apply the release's RuntimeClass"
 kubectl get runtimeclass gvisor >/dev/null 2>&1 || fail "no RuntimeClass gvisor"
 kubectl apply -f runtimes/pods.yaml >/dev/null || fail "cannot apply the pods"
-
 pods="runc-default runc-hardened gvisor-default gvisor-hardened control"
+if [ "$kata_run" = True ]; then
+  kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"
+  pods="$pods kata-default kata-hardened"
+fi
+
 for p in $pods; do
   phase=""
   for _ in $(seq 1 90); do
@@ -70,6 +91,19 @@ for p in $pods; do
   kubectl -n runtimes logs "$p" > "$OUT/$p.json" 2> "$OUT/$p.err" || true
   say "$p: $phase"
 done
+
+if [ "$kata_run" = True ]; then
+  # What the install and the pods said, for a reader who has to find out why a
+  # Kata pod did not finish. Nothing in it is a verdict.
+  for p in kata-default kata-hardened; do
+    kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
+  done
+  kubectl -n kube-system logs daemonset/kata-deploy --tail=40 >> "$OUT/kata.log" 2>&1 || true
+  # The hypervisor's own words, from the node's containerd, and the devices it had.
+  { echo "== node devices"; docker exec "$node" sh -c 'ls -l /dev/kvm /dev/vhost-vsock /dev/vhost-net /dev/net/tun 2>&1; lsmod 2>/dev/null | grep -E "kvm|vhost|vsock" | head'
+    echo "== containerd, the lines about the hypervisor"
+    docker exec "$node" journalctl -u containerd --no-pager -n 600 2>&1 | grep -iE "qemu|kvm|vsock|vhost|permission|cannot|unable|No such|error" | sed -E 's/[0-9a-f]{40,}/<id>/g' | tail -30; } >> "$OUT/kata.log" 2>&1 || true
+fi
 
 say "judged by scripts/runtimes.py"
 python3 scripts/runtimes.py read "$OUT"

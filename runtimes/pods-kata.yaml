@@ -1,0 +1,56 @@
+# The same probe in two more pods, applied only where Kata is installed
+# (scripts/kata.sh): Kata runs a pod in a virtual machine with a kernel of its
+# own. Same two postures as runtimes/pods.yaml, and nothing else differs.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kata-default
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: kata, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: kata-qemu
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: kata}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kata-hardened
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, runtime: kata, posture: hardened}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: kata-qemu
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: kata}
+        - {name: POSTURE, value: hardened}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}

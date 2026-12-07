@@ -1,0 +1,11 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kata": {
+  "reason": "kata-deploy did not label the node within ten minutes",
+  "status": "not run"
+ },
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false
+}

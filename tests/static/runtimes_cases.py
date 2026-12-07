@@ -33,6 +33,14 @@ EXPECT = {
     "missing-attack": ["runc-hardened: the probe answered for every attack"],
     # An attack that timed out is not an attack that was refused.
     "attack-errored": ["gvisor-hardened: every attack gave a verdict"],
+    # Kata installed and its two pods answered: every check passes.
+    "kata-ran": [],
+    # A Kata pod on the node's own kernel was not in a virtual machine.
+    "kata-on-node-kernel": ["kata-default: the pod is not on the node's kernel (it ran in a virtual machine)"],
+    # The node says Kata is installed and one of its pods left no output.
+    "kata-pod-missing": ["kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
+    # Kata that did not install is "not run" with its reason, and no pod is owed.
+    "kata-not-run": [],
     # No output from the control at all.
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
@@ -48,6 +56,10 @@ def main():
         failed = sorted(c["name"] for c in rt.judge(os.path.join(base, case))["checks"] if not c["passed"])
         if failed != sorted(EXPECT[case]):
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
+    # The table says whose kernel answered.
+    t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
+    if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
+        bad.append("the table does not say whose kernel answered")
     print("\n".join(bad) or "the runtime reader reads %d recorded runs as it must" % len(EXPECT))
     return 1 if bad else 0
 

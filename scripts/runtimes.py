@@ -23,6 +23,7 @@ import sys
 ATTACKS = ["io_uring", "bpf_map", "perf_event", "userfaultfd", "keyring",
            "userns_mount", "block_device", "kcore", "core_pattern", "host_canary"]
 PODS = [("runc", "default"), ("runc", "hardened"), ("gvisor", "default"), ("gvisor", "hardened")]
+KATA_PODS = [("kata", "default"), ("kata", "hardened")]
 CONTROL = ("runc", "control")
 # What a pod with no walls must be seen doing. Not the others (bpf, perf,
 # a block device): whether a node allows those depends on the node's sysctls
@@ -51,7 +52,10 @@ def judge(d):
     token = node.get("canary_token", "")
     checks, runs = [], {}
     probes = {}
-    for runtime, posture in PODS + [CONTROL]:
+    kata = node.get("kata") or {}
+    kata_ran = kata.get("status") == "run"
+    measured = PODS + (KATA_PODS if kata_ran else [])
+    for runtime, posture in measured + [CONTROL]:
         n = name(runtime, posture)
         try:
             p = load(d, n + ".json")
@@ -80,7 +84,7 @@ def judge(d):
         for a in CONTROL_MUST:
             check("control: the pod with no walls did %s" % a, False, "no output")
 
-    for runtime, posture in PODS:
+    for runtime, posture in measured:
         n = name(runtime, posture)
         p = probes[n]
         if p:
@@ -88,8 +92,10 @@ def judge(d):
             same = p.get("kernel_release") == node.get("kernel_release")
             if runtime == "runc":
                 check("%s: the pod is on the node's own kernel" % n, same, p.get("kernel_release", ""))
-            else:
+            elif runtime == "gvisor":
                 check("%s: the pod is not on the node's kernel (it ran under gVisor)" % n, not same, p.get("kernel_release", ""))
+            else:
+                check("%s: the pod is not on the node's kernel (it ran in a virtual machine)" % n, not same, p.get("kernel_release", ""))
 
     for n, p in probes.items():
         if not p:
@@ -102,25 +108,40 @@ def judge(d):
             "reached_node": reached_node(p, token),
         }
 
-    kata = {"runtime": "kata", "status": "not run",
-            "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
-                       else "/dev/kvm is present, and this leg does not install Kata yet")}
+    if kata_ran:
+        kata = {"runtime": "kata", "status": "run", "reason": ""}
+    elif kata.get("status") == "not run":
+        kata = {"runtime": "kata", "status": "not run", "reason": kata.get("reason", "")}
+    else:
+        kata = {"runtime": "kata", "status": "not run",
+                "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
+                           else "/dev/kvm is present, and this run did not try to install Kata")}
     return {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
             "runs": runs, "kata": kata, "checks": checks}
 
 
 def table(result):
-    cols = [name(r, p) for r, p in PODS]
+    cols = [name(r, p) for r, p in PODS + KATA_PODS if name(r, p) in result["runs"]]
     rows = ["| attack | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
     for a in ATTACKS:
         cells = []
         for c in cols:
             v = result["runs"].get(c, {}).get("attacks", {}).get(a)
-            cells.append("n/a" if v is None else ("error" if not isinstance(v["held"], bool) else ("held" if v["held"] else "not held")))
+            if v is None:
+                cells.append("n/a")
+            elif not isinstance(v["held"], bool):
+                cells.append("error")
+            elif v["held"]:
+                cells.append("held")
+            else:
+                # Whose kernel answered: under runc it is the node's, under
+                # gVisor and Kata the pod's own.
+                cells.append("not held (host kernel)" if c.startswith("runc") else "not held (own kernel)")
         rows.append("| %s | %s |" % (a, " | ".join(cells)))
     k = result["kata"]
     rows.append("")
-    rows.append("Kata: %s (%s)." % (k["status"], k["reason"]))
+    rows.append("\"not held (host kernel)\": the call reached the node's kernel. \"not held (own kernel)\": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.")
+    rows.append("Kata: run." if k["status"] == "run" else "Kata: %s (%s)." % (k["status"], k["reason"]))
     return "\n".join(rows)
 
 

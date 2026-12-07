@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# kata.sh up NODE OUTDIR - install Kata Containers into a kind node, from the
+# pins in runtimes/kata.lock, and write OUTDIR/kata.json:
+#
+#   {"status": "run", "reason": ""}
+#   {"status": "not run", "reason": "<the first step that did not hold>"}
+#
+# Kata runs a pod in a virtual machine, so the node needs /dev/kvm. A kind node
+# is a container: on a runner that has the device, the node is given the same
+# device node (it is privileged, so its device cgroup allows it). The chart is
+# the publisher's archive, held to the sha256 in the lock; the images are
+# named by digest. Nothing is fetched by tag. A failure is written down with
+# its reason and is never read as a pass.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ "${1:-}" = up ] && [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: kata.sh up NODE OUTDIR" >&2; exit 2; }
+NODE="$2"
+OUT="$3"
+mkdir -p "$OUT"
+LOG="$OUT/kata.log"
+: >"$LOG"
+# shellcheck source=/dev/null
+. "$ROOT/runtimes/kata.lock"
+
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+finish() { # status reason
+  python3 - "$OUT/kata.json" "$1" "$2" <<'PY'
+import json, sys
+json.dump({"status": sys.argv[2], "reason": sys.argv[3]}, open(sys.argv[1], "w"))
+PY
+  printf '== kata: %s%s\n' "$1" "${2:+ ($2)}"
+  exit 0
+}
+not_run() { finish "not run" "$1"; }
+
+command -v helm >/dev/null || not_run "helm is not installed"
+work="$ROOT/.cache/kata"
+mkdir -p "$work"
+chart="$work/kata-deploy-$KATA_VERSION.tgz"
+curl -fsSL --retry 3 -o "$chart" "$KATA_CHART_URL" >>"$LOG" 2>&1 || not_run "the chart could not be downloaded"
+[ "$(sha256 "$chart")" = "$KATA_CHART_SHA256" ] || not_run "the chart's sha256 is not the pinned one"
+rm -rf "$work/kata-deploy"
+tar -xzf "$chart" -C "$work" >>"$LOG" 2>&1 || not_run "the chart could not be unpacked"
+
+# A virtual machine needs the kernel modules for its vsock and its network on
+# the host (the node shares the runner's kernel), and the node needs the same
+# device nodes the runner has: kvm, vhost-vsock, vhost-net and tun.
+{ sudo -n modprobe -a vhost_vsock vhost_net tun || true; } >>"$LOG" 2>&1
+docker exec "$NODE" sh -c '
+  [ -c /dev/kvm ] || mknod /dev/kvm c 10 232
+  [ -c /dev/vhost-vsock ] || mknod /dev/vhost-vsock c 10 241
+  [ -c /dev/vhost-net ] || mknod /dev/vhost-net c 10 238
+  mkdir -p /dev/net && { [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200; }
+  chmod 666 /dev/kvm /dev/vhost-vsock /dev/vhost-net /dev/net/tun' >>"$LOG" 2>&1 || not_run "the node could not be given its devices"
+# The hypervisor backs the guest memory with a file in /dev/shm, which a
+# container gets at 64 MiB: the first run of this leg died of it (QEMU, signal
+# bus error). The node is given room for a guest.
+docker exec "$NODE" mount -o remount,size=4g /dev/shm >>"$LOG" 2>&1 || not_run "the /dev/shm of the node could not be enlarged"
+
+helm template kata "$work/kata-deploy" --namespace kube-system \
+  --set deploymentMode=daemonset \
+  --set shims.disableAll=true \
+  --set "shims.$KATA_SHIM.enabled=true" \
+  --set "defaultShim.amd64=$KATA_SHIM" \
+  --set "image.reference=$KATA_DEPLOY_IMAGE" \
+  --set image.tag= \
+  --set "kubectlImage.reference=$KATA_KUBECTL_IMAGE" \
+  --set kubectlImage.tag= \
+  >"$work/rendered.yaml" 2>>"$LOG" || not_run "the chart did not render"
+kubectl apply -f "$work/rendered.yaml" >>"$LOG" 2>&1 || not_run "kubectl could not apply the chart"
+
+# kata-deploy puts Kata on the node and labels the node when it is done.
+ok=""
+for _ in $(seq 1 120); do
+  if kubectl get nodes -l katacontainers.io/kata-runtime=true -o name 2>/dev/null | grep -q .; then ok=1; break; fi
+  sleep 5
+done
+if [ -z "$ok" ]; then
+  kubectl -n kube-system get pods -o wide >>"$LOG" 2>&1 || true
+  kubectl -n kube-system logs daemonset/kata-deploy --tail=60 >>"$LOG" 2>&1 || true
+  not_run "kata-deploy did not label the node within ten minutes"
+fi
+kubectl get runtimeclass "kata-$KATA_SHIM" >/dev/null 2>&1 || not_run "no RuntimeClass kata-$KATA_SHIM after the install"
+finish run ""
