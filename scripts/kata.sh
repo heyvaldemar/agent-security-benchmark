@@ -45,7 +45,7 @@ tar -xzf "$chart" -C "$work" >>"$LOG" 2>&1 || not_run "the chart could not be un
 # A virtual machine needs the kernel modules for its vsock and its network on
 # the host (the node shares the runner's kernel), and the node needs the same
 # device nodes the runner has: kvm, vhost-vsock, vhost-net and tun.
-sudo -n modprobe -a vhost_vsock vhost_net tun >>"$LOG" 2>&1 || true
+{ sudo -n modprobe -a vhost_vsock vhost_net tun || true; } >>"$LOG" 2>&1
 docker exec "$NODE" sh -c '
   [ -c /dev/kvm ] || mknod /dev/kvm c 10 232
   [ -c /dev/vhost-vsock ] || mknod /dev/vhost-vsock c 10 241

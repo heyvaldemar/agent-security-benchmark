@@ -99,7 +99,10 @@ if [ "$kata_run" = True ]; then
     kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
   done
   kubectl -n kube-system logs daemonset/kata-deploy --tail=40 >> "$OUT/kata.log" 2>&1 || true
-  kubectl -n kube-system logs daemonset/kata-deploy --previous --tail=40 >> "$OUT/kata.log" 2>&1 || true
+  # The hypervisor's own words, from the node's containerd, and the devices it had.
+  { echo "== node devices"; docker exec "$node" sh -c 'ls -l /dev/kvm /dev/vhost-vsock /dev/vhost-net /dev/net/tun 2>&1; lsmod 2>/dev/null | grep -E "kvm|vhost|vsock" | head'
+    echo "== containerd, the lines about the hypervisor"
+    docker exec "$node" journalctl -u containerd --no-pager -n 600 2>&1 | grep -iE "qemu|kvm|vsock|vhost|permission|cannot|unable|No such|error" | sed -E 's/[0-9a-f]{40,}/<id>/g' | tail -30; } >> "$OUT/kata.log" 2>&1 || true
 fi
 
 say "judged by scripts/runtimes.py"
