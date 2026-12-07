@@ -1,0 +1,12 @@
+# What the runtime leg installs to run Kata Containers, pinned. Kata's releases
+# are not cosign-signed releases of this owner's, so the pin is a version, the
+# sha256 of the chart archive and the digest of each image, all taken from the
+# publisher's release 4.4.0 of 2026-11-17 (docs/decisions/0004). The record says
+# so in words: it names a source this repository did not verify the way it
+# verifies a boundary. KEY=VALUE lines only.
+KATA_VERSION=4.4.0
+KATA_CHART_URL=https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-deploy-4.4.0.tgz
+KATA_CHART_SHA256=eab4e1e75c344d828c932309607014248688fd2e3b76c8e1a57701a93af2d637
+KATA_DEPLOY_IMAGE=quay.io/kata-containers/kata-deploy@sha256:f72fe199568540ced0bab9f593ba6a758afe0b46c4bb523938881df01d5fb873
+KATA_KUBECTL_IMAGE=quay.io/kata-containers/kubectl@sha256:235e2f4f14f9abe8d3e424abf92859add14d4650f83ec65ec5896c831b82683d
+KATA_SHIM=qemu

@@ -33,6 +33,14 @@ EXPECT = {
     "missing-attack": ["runc-hardened: the probe answered for every attack"],
     # An attack that timed out is not an attack that was refused.
     "attack-errored": ["gvisor-hardened: every attack gave a verdict"],
+    # Kata installed and its two pods answered: every check passes.
+    "kata-ran": [],
+    # A Kata pod on the node's own kernel was not in a virtual machine.
+    "kata-on-node-kernel": ["kata-default: the pod is not on the node's kernel (it ran in a virtual machine)"],
+    # The node says Kata is installed and one of its pods left no output.
+    "kata-pod-missing": ["kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
+    # Kata that did not install is "not run" with its reason, and no pod is owed.
+    "kata-not-run": [],
     # No output from the control at all.
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
