@@ -49,6 +49,7 @@ helm template kata "$work/kata-deploy" --namespace kube-system \
   --set deploymentMode=daemonset \
   --set shims.disableAll=true \
   --set "shims.$KATA_SHIM.enabled=true" \
+  --set "defaultShim.amd64=$KATA_SHIM" \
   --set "image.reference=$KATA_DEPLOY_IMAGE" \
   --set image.tag= \
   --set "kubectlImage.reference=$KATA_KUBECTL_IMAGE" \
