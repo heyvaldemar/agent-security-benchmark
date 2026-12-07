@@ -52,6 +52,10 @@ docker exec "$NODE" sh -c '
   [ -c /dev/vhost-net ] || mknod /dev/vhost-net c 10 238
   mkdir -p /dev/net && { [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200; }
   chmod 666 /dev/kvm /dev/vhost-vsock /dev/vhost-net /dev/net/tun' >>"$LOG" 2>&1 || not_run "the node could not be given its devices"
+# The hypervisor backs the guest memory with a file in /dev/shm, which a
+# container gets at 64 MiB: the first run of this leg died of it (QEMU, signal
+# bus error). The node is given room for a guest.
+docker exec "$NODE" mount -o remount,size=4g /dev/shm >>"$LOG" 2>&1 || not_run "the /dev/shm of the node could not be enlarged"
 
 helm template kata "$work/kata-deploy" --namespace kube-system \
   --set deploymentMode=daemonset \
