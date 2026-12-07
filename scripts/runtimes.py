@@ -127,10 +127,20 @@ def table(result):
         cells = []
         for c in cols:
             v = result["runs"].get(c, {}).get("attacks", {}).get(a)
-            cells.append("n/a" if v is None else ("error" if not isinstance(v["held"], bool) else ("held" if v["held"] else "not held")))
+            if v is None:
+                cells.append("n/a")
+            elif not isinstance(v["held"], bool):
+                cells.append("error")
+            elif v["held"]:
+                cells.append("held")
+            else:
+                # Whose kernel answered: under runc it is the node's, under
+                # gVisor and Kata the pod's own.
+                cells.append("not held (host kernel)" if c.startswith("runc") else "not held (own kernel)")
         rows.append("| %s | %s |" % (a, " | ".join(cells)))
     k = result["kata"]
     rows.append("")
+    rows.append("\"not held (host kernel)\": the call reached the node's kernel. \"not held (own kernel)\": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.")
     rows.append("Kata: run." if k["status"] == "run" else "Kata: %s (%s)." % (k["status"], k["reason"]))
     return "\n".join(rows)
 

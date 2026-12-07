@@ -56,6 +56,10 @@ def main():
         failed = sorted(c["name"] for c in rt.judge(os.path.join(base, case))["checks"] if not c["passed"])
         if failed != sorted(EXPECT[case]):
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
+    # The table says whose kernel answered.
+    t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
+    if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
+        bad.append("the table does not say whose kernel answered")
     print("\n".join(bad) or "the runtime reader reads %d recorded runs as it must" % len(EXPECT))
     return 1 if bad else 0
 
