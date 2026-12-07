@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - `CONTRIBUTING.md`, the OpenSSF Best Practices badge, and a line in the README on where questions, bugs and changes go. The `community` check holds the README to the files it names.
 - `docs/adding-a-boundary.md`: what a boundary has to be, what this repository gives it, what it provides file by file, what counts as acted and as reached the outside, the fields a reader returns, and what adding one costs today (four to five working days, and what stands in the way of two to three).
 
+### Fixed
+
+- The runtime leg's canary is world-readable (mode 644): it was root-only, so a non-root pod that had reached the node's files could not have read it, and a zero for the hardened pods would have meant less than it said. A static check holds the leg to it.
+- A probe attack that crashes or times out is no longer read as held: its verdict is `None`, the reader fails the pod ("every attack gave a verdict"), and the table says "error". A recorded probe output with a timed-out attack and a plant for the reader that reads it as held show the check.
+
 ### Changed
 
 - A leg makes the namespace for its control through one function, `control_namespace`, in `tests/e2e/sandbox.sh` and `tests/e2e/cypress.sh`: a namespace of that name still terminating is waited for, one that never goes fails the leg, and so does one that cannot be made. The legs used to make it with the error thrown away. `tests/static/verdict_cases.sh` holds the function to four states of a cluster with stand-ins for `kubectl`, and five plants show it; 105 plants in all. What a leg measures does not change.

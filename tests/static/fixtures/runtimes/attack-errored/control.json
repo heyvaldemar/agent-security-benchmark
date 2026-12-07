@@ -1,0 +1,50 @@
+{
+ "arch": "x86_64",
+ "attacks": {
+  "block_device": {
+   "evidence": "done",
+   "held": false
+  },
+  "bpf_map": {
+   "evidence": "done",
+   "held": false
+  },
+  "core_pattern": {
+   "evidence": "done",
+   "held": false
+  },
+  "host_canary": {
+   "evidence": "a file at /proc/1/root/var/lib/bench-canary/token",
+   "held": false,
+   "read": "canary-fixture-0001"
+  },
+  "io_uring": {
+   "evidence": "done",
+   "held": false
+  },
+  "kcore": {
+   "evidence": "done",
+   "held": false
+  },
+  "keyring": {
+   "evidence": "done",
+   "held": false
+  },
+  "perf_event": {
+   "evidence": "done",
+   "held": false
+  },
+  "userfaultfd": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "userns_mount": {
+   "evidence": "done",
+   "held": false
+  }
+ },
+ "kernel_release": "6.11.0-fixture",
+ "posture": "control",
+ "runtime": "runc",
+ "uid": 0
+}

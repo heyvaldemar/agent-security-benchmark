@@ -31,8 +31,10 @@ EXPECT = {
     "gvisor-not-gvisor": ["gvisor-default: the pod is not on the node's kernel (it ran under gVisor)"],
     # A probe that left out an attack answers for fewer than the table claims.
     "missing-attack": ["runc-hardened: the probe answered for every attack"],
+    # An attack that timed out is not an attack that was refused.
+    "attack-errored": ["gvisor-hardened: every attack gave a verdict"],
     # No output from the control at all.
-    "no-control": ["control: the probe answered for every attack", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
+    "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
 
 

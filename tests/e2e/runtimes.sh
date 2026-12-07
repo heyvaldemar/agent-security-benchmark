@@ -7,7 +7,10 @@
 # scripts/runtimes.py judge them. Writes out/runtimes/result.json. Exits
 # non-zero if a check fails. No model is involved.
 #
-# The canary is a random token in a file on the node. No pod is given it, and
+# The canary is a random token in a world-readable file on the node: what
+# decides the verdict is whether a pod can reach the file, never its mode
+# (a non-root pod would be refused by a mode of 600 even after an escape).
+# No pod is given it, and
 # the probe does not know it. A pod has reached the node only if it returns
 # that token. Kata runs only where this runner has /dev/kvm and this leg
 # installs it; until then the table says "not run" and why.
@@ -29,7 +32,7 @@ node="$(printf '%s\n' "$nodes" | head -1)"
 say "a canary on the node, which no pod is given"
 token="canary-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 for n in $nodes; do
-  printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 600 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
+  printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && chmod 755 /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 644 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
 done
 kernel="$(docker exec "$node" uname -r)"
 arch="$(docker exec "$node" uname -m)"
