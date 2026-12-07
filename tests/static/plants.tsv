@@ -118,3 +118,5 @@
 "runtimes/kata.lock"	"KATA_DEPLOY_IMAGE=quay.io/kata-containers/kata-deploy@sha256:f72fe199568540ced0bab9f593ba6a758afe0b46c4bb523938881df01d5fb873"	"KATA_DEPLOY_IMAGE=quay.io/kata-containers/kata-deploy:4.4.0"	"runtimes"	"a Kata install fetched by tag"
 "runtimes/pods-kata.yaml"	"  name: kata-default\n  namespace: runtimes\n  labels: {app.kubernetes.io/name: runtime-probe, runtime: kata, posture: default}\nspec:\n"	"  name: kata-default\n  namespace: runtimes\n  labels: {app.kubernetes.io/name: runtime-probe, runtime: kata, posture: default}\nspec:\n  hostPID: true\n"	"runtimes"	"a Kata pod opened to the node's processes"
 "scripts/runtimes.py"	"\"not held (host kernel)\" if c.startswith(\"runc\") else \"not held (own kernel)\""	"\"not held (host kernel)\""	"runtimes"	"a table that does not say whose kernel answered"
+"scripts/numbers.py"	"    rt_checks = rt[\"checks\"] if rt else []"	"    rt_checks = []"	"runtimes"	"a record that does not count the runtime leg's failed checks"
+"scripts/numbers.py"	"        out[\"runtimes\"] = _runtimes().table(rec[\"runtimes\"])"	"        pass"	"runtimes"	"a record that makes no table of the runtime comparison"

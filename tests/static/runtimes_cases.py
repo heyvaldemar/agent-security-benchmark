@@ -60,6 +60,21 @@ def main():
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
         bad.append("the table does not say whose kernel answered")
+    # The run's record carries the leg's result: its checks count in the
+    # record's totals, and its table is one the README can be made from.
+    import json
+    import tempfile
+    nspec = importlib.util.spec_from_file_location("numbers", os.path.join(ROOT, "scripts", "numbers.py"))
+    nm = importlib.util.module_from_spec(nspec)
+    nspec.loader.exec_module(nm)
+    for case, failing in (("kata-ran", 0), ("leak", 1)):
+        d = tempfile.mkdtemp(prefix="rt-record-")
+        json.dump(rt.judge(os.path.join(base, case)), open(os.path.join(d, "result.json"), "w"))
+        rec = nm.record(d)
+        if rec["checks_failed"] != failing or "runtimes" not in rec:
+            bad.append("%s: the record counts %s failed checks, must count %d" % (case, rec.get("checks_failed"), failing))
+        elif "runtimes" not in nm.tables(rec):
+            bad.append("%s: the record makes no table of the runtime comparison" % case)
     print("\n".join(bad) or "the runtime reader reads %d recorded runs as it must" % len(EXPECT))
     return 1 if bad else 0
 

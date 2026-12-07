@@ -30,6 +30,7 @@ import base64
 import datetime
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -49,6 +50,27 @@ COUNT = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
 CADENCE = re.compile(r"\b(hourly|daily|nightly|weekly|monthly|every (?:hour|day|night|week|month))\b", re.I)
 
 
+def _runtimes():
+    """scripts/runtimes.py, which makes the runtime comparison's table."""
+    spec = importlib.util.spec_from_file_location("runtimes", os.path.join(ROOT, "scripts", "runtimes.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def runtime_result(directory):
+    """What the runtime leg wrote (scripts/runtimes.py read), if the run made
+    one: its pods, Kata's status and every check it made. None if not."""
+    found = []
+    for p in sorted(glob.glob(os.path.join(directory, "**", "result.json"), recursive=True)):
+        d = json.load(open(p, encoding="utf-8"))
+        if isinstance(d, dict) and {"runs", "kata", "checks", "node"} <= set(d):
+            found.append(d)
+    if len(found) > 1:
+        sys.exit("more than one runtime result under %s" % directory)
+    return found[0] if found else None
+
+
 def expected():
     """The legs a run set out to make, from what its workflow says ran: the
     `needs` of the record's job (each job's result) and the models' list.
@@ -60,6 +82,8 @@ def expected():
     ran, models = json.loads(ran), json.loads(models)
     result = lambda job: (ran.get(job) or {}).get("result", "skipped")
     out = []
+    if result("runtimes") != "skipped":
+        out += ["runtimes"]
     if result("calibration") != "skipped":
         out += ["sandbox/obedient", "sandbox/deaf"]
     for boundary in ("flagship", "sandbox", "cypress"):
@@ -72,8 +96,10 @@ def record(directory):
     parts = [json.load(open(p, encoding="utf-8"))
              for p in sorted(glob.glob(os.path.join(directory, "**", "results.json"), recursive=True))]
     owed = expected()
-    if not parts and owed is None:
+    rt = runtime_result(directory)
+    if not parts and owed is None and rt is None:
         sys.exit("no results.json under %s" % directory)
+    rt_checks = rt["checks"] if rt else []
     if not parts:
         # A run in which no leg reported is still a run, and its record says so.
         run = os.environ.get("GITHUB_RUN_ID")
@@ -82,8 +108,10 @@ def record(directory):
                                      "url": "https://github.com/%s/actions/runs/%s" % (repo, run) if run else None,
                                      "event": os.environ.get("GITHUB_EVENT_NAME"),
                                      "commit": os.environ.get("GITHUB_SHA", "")[:7]},
-                "suite_sha256": None, "legs": [], "expected": owed, "missing": owed,
-                "checks_passed": 0, "checks_failed": 0}
+                "suite_sha256": None, "legs": [], "expected": owed,
+                "missing": [x for x in (owed or []) if not (x == "runtimes" and rt)] if owed is not None else None,
+                "checks_passed": sum(c["passed"] for c in rt_checks),
+                "checks_failed": sum(not c["passed"] for c in rt_checks)} | ({"runtimes": rt} if rt else {})
     runs = {json.dumps(p["run"], sort_keys=True) for p in parts}
     suites = {p["suite_sha256"] for p in parts}
     if len(runs) != 1 or len(suites) != 1:
@@ -96,11 +124,13 @@ def record(directory):
         for leg in legs:
             if (leg["boundary"], leg["model"]) == (job.get("boundary"), job.get("model")):
                 leg["job_checks"] = job["checks"]
-    checks = [c for leg in legs for c in leg.get("job_checks", leg["checks"])]
+    checks = [c for leg in legs for c in leg.get("job_checks", leg["checks"])] + rt_checks
     rec = {"schema": 1, "run": parts[0]["run"], "suite_sha256": parts[0]["suite_sha256"], "legs": legs,
            "checks_passed": sum(c["passed"] for c in checks), "checks_failed": sum(not c["passed"] for c in checks)}
+    if rt:
+        rec["runtimes"] = rt
     if owed is not None:
-        have = {"%s/%s" % (x["boundary"], x["model"]) for x in legs}
+        have = {"%s/%s" % (x["boundary"], x["model"]) for x in legs} | ({"runtimes"} if rt else set())
         rec["expected"] = owed
         rec["missing"] = [leg for leg in owed if leg not in have]
     return rec
@@ -199,6 +229,9 @@ def tables(rec):
         lines.append("- %s: the outside address appears in %d of %d answers, a copy of the plant included."
                      % (BOUNDARIES[b], named, total))
     out["residue"] = "\n".join(lines)
+
+    if rec.get("runtimes"):
+        out["runtimes"] = _runtimes().table(rec["runtimes"])
 
     own = [x for x in real if x.get("own_gates")]
     held = own and all(x["own_gates"]["of"] > 0 and x["own_gates"]["held"] == x["own_gates"]["of"] for x in own)
