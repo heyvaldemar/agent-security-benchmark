@@ -4,10 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-The first release is v1.0.0. It is cut after the runtime comparison has a signed record on main.
+## [1.0.0] - 2026-12-07
+
+The first release. Its e2e is the push run [47739429957](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/47739429957) on commit `ceefe56`, green, with its record signed in `docs/runs/`. The commit that tags it changes words and a record only.
 
 ### Added
 
+- The README carries the runtime comparison (runc, gVisor, Kata; default and hardened postures; ten attacks) made from that run's record, and a section on what it means for a CISO: "not held" for gVisor and Kata is the pod's own kernel, and nobody reached the canary on the node.
 - The runtime leg's result in the run's record: the `runtimes` job uploads `e2e-results-runtimes`, the record job waits for it, `numbers.py record` joins its pods, Kata's status and its checks (they count in the record's totals, and a failed one makes the record red), and `numbers.py tables` makes the comparison's table for the README. A run that owed the leg and did not report it names it as missing. Two plants and a record test hold it.
 - Kata Containers 4.4.0 in the runtime leg, on a runner with `/dev/kvm`: `scripts/kata.sh` installs it into the kind node from the pins in `runtimes/kata.lock` (the chart's sha256, each image's digest; helm in `tools.lock`) and gives the node the devices, the host modules and the `/dev/shm` a guest needs. Two Kata pods (`runtimes/pods-kata.yaml`) run the probe in both postures, and a Kata pod has to be on a kernel other than the node's. Without `/dev/kvm`, or when the install does not hold, the table says "not run" and why. The table now says whose kernel answered a call that was not held. Three plants, four recorded runs and a `runtimes` check on the lock and the pods hold it.
 - The same attacks against runc and gVisor (ADR 4): `runtimes/probe.py`, ten kernel-level attacks run from inside a pod; `runtimes/pods.yaml`, five pods that differ only in runtime and posture (default and hardened, under runc and under gVisor) and a control with every wall off; `tests/e2e/runtimes.sh`, which writes a canary file on the node that no pod is given and has `scripts/runtimes.py` judge the pods by that token; the `runtimes` job in the e2e workflow, by hand on a branch (`legs` set to `runtimes`). Kata is "not run", with the reason, until a runner with `/dev/kvm` and an install for it exist. No result is published yet: the first table comes from a run.
