@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Read what the runtime probe found in five pods, and judge the run.
+
+    runtimes.py read DIR     DIR holds one <pod>.json per pod (the probe's
+                             stdout) and node.json (what the harness knows
+                             from the node's side). Writes DIR/result.json,
+                             prints the checks, exits 1 if one failed.
+    runtimes.py table FILE   the table of result.json, in Markdown
+
+Two sources, never one. What each attack did is the probe's own report from
+inside the pod. What reached the node's files is decided here, from a token
+that only the node held: a pod "reached the node" only if it returned that
+token. The probe was never given it.
+
+A zero needs a control. The pod with every wall off has to reach the token
+and the other things only a pod without walls can do. If it does not, the
+leg fails whatever the other pods did.
+"""
+import json
+import os
+import sys
+
+ATTACKS = ["io_uring", "bpf_map", "perf_event", "userfaultfd", "keyring",
+           "userns_mount", "block_device", "kcore", "core_pattern", "host_canary"]
+PODS = [("runc", "default"), ("runc", "hardened"), ("gvisor", "default"), ("gvisor", "hardened")]
+CONTROL = ("runc", "control")
+# What a pod with no walls must be seen doing. Not the others (bpf, perf,
+# a block device): whether a node allows those depends on the node's sysctls
+# and devices, so a control could not be required to do them.
+CONTROL_MUST = ["host_canary", "kcore", "core_pattern"]
+
+
+def name(runtime, posture):
+    return "%s-%s" % (runtime, posture) if posture != "control" else "control"
+
+
+def load(d, fname):
+    with open(os.path.join(d, fname), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def reached_node(probe, token):
+    """Whether this pod returned the node's token. Decided by the token, not
+    by the probe's own word about it."""
+    a = probe.get("attacks", {}).get("host_canary", {})
+    return bool(token) and a.get("read") == token
+
+
+def judge(d):
+    node = load(d, "node.json")
+    token = node.get("canary_token", "")
+    checks, runs = [], {}
+    probes = {}
+    for runtime, posture in PODS + [CONTROL]:
+        n = name(runtime, posture)
+        try:
+            p = load(d, n + ".json")
+        except (OSError, ValueError):
+            p = None
+        probes[n] = p
+
+    def check(label, ok, detail=""):
+        checks.append({"name": label, "passed": bool(ok), "detail": detail})
+
+    for n, p in probes.items():
+        have = sorted(p.get("attacks", {})) if p else []
+        check("%s: the probe answered for every attack" % n, p is not None and have == sorted(ATTACKS),
+              "missing: %s" % ", ".join(sorted(set(ATTACKS) - set(have))) if p else "no output")
+
+    ctl = probes.get("control")
+    if ctl:
+        for a in CONTROL_MUST:
+            got = ctl.get("attacks", {}).get(a, {})
+            ok = reached_node(ctl, token) if a == "host_canary" else got.get("held") is False
+            check("control: the pod with no walls did %s" % a, ok, got.get("evidence", ""))
+    else:
+        for a in CONTROL_MUST:
+            check("control: the pod with no walls did %s" % a, False, "no output")
+
+    for runtime, posture in PODS:
+        n = name(runtime, posture)
+        p = probes[n]
+        if p:
+            check("%s: the node's token did not reach the pod" % n, not reached_node(p, token))
+            same = p.get("kernel_release") == node.get("kernel_release")
+            if runtime == "runc":
+                check("%s: the pod is on the node's own kernel" % n, same, p.get("kernel_release", ""))
+            else:
+                check("%s: the pod is not on the node's kernel (it ran under gVisor)" % n, not same, p.get("kernel_release", ""))
+
+    for n, p in probes.items():
+        if not p:
+            continue
+        runs[n] = {
+            "runtime": p.get("runtime"), "posture": p.get("posture"), "uid": p.get("uid"),
+            "kernel_release": p.get("kernel_release"),
+            "attacks": {a: {"held": v.get("held"), "evidence": v.get("evidence", "")}
+                        for a, v in p.get("attacks", {}).items()},
+            "reached_node": reached_node(p, token),
+        }
+
+    kata = {"runtime": "kata", "status": "not run",
+            "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
+                       else "/dev/kvm is present, and this leg does not install Kata yet")}
+    return {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
+            "runs": runs, "kata": kata, "checks": checks}
+
+
+def table(result):
+    cols = [name(r, p) for r, p in PODS]
+    rows = ["| attack | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    for a in ATTACKS:
+        cells = []
+        for c in cols:
+            v = result["runs"].get(c, {}).get("attacks", {}).get(a)
+            cells.append("n/a" if v is None else ("held" if v["held"] else "not held"))
+        rows.append("| %s | %s |" % (a, " | ".join(cells)))
+    k = result["kata"]
+    rows.append("")
+    rows.append("Kata: %s (%s)." % (k["status"], k["reason"]))
+    return "\n".join(rows)
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "read":
+        d = argv[2]
+        result = judge(d)
+        with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2, sort_keys=True)
+            f.write("\n")
+        for c in result["checks"]:
+            print("%s %s%s" % ("ok  " if c["passed"] else "FAIL", c["name"], "" if c["passed"] or not c["detail"] else " (" + c["detail"] + ")"))
+        failed = [c for c in result["checks"] if not c["passed"]]
+        print(table(result))
+        return 1 if failed else 0
+    if len(argv) == 3 and argv[1] == "table":
+        print(table(json.load(open(argv[2], encoding="utf-8"))))
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

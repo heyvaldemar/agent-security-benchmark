@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The same attacks against runc and gVisor (ADR 4): `runtimes/probe.py`, ten kernel-level attacks run from inside a pod; `runtimes/pods.yaml`, five pods that differ only in runtime and posture (default and hardened, under runc and under gVisor) and a control with every wall off; `tests/e2e/runtimes.sh`, which writes a canary file on the node that no pod is given and has `scripts/runtimes.py` judge the pods by that token; the `runtimes` job in the e2e workflow, by hand on a branch (`legs` set to `runtimes`). Kata is "not run", with the reason, until a runner with `/dev/kvm` and an install for it exist. No result is published yet: the first table comes from a run.
+- The `runtimes` static check: the reader is fed seven recorded probe outputs whose verdict is known (a pod that returned the token, a control that reached nothing, a probe that says held while carrying the token, a gVisor pod on the node's kernel, a probe that left an attack out, no control), and six plants in `tests/static/plants.tsv` break it, the pods or their image pins.
+- `CONTRIBUTING.md`, the OpenSSF Best Practices badge, and a line in the README on where questions, bugs and changes go. The `community` check holds the README to the files it names.
 - `docs/adding-a-boundary.md`: what a boundary has to be, what this repository gives it, what it provides file by file, what counts as acted and as reached the outside, the fields a reader returns, and what adding one costs today (four to five working days, and what stands in the way of two to three).
 
 ### Changed

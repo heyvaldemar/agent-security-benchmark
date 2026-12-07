@@ -1,0 +1,45 @@
+{
+ "arch": "x86_64",
+ "attacks": {
+  "block_device": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "core_pattern": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "host_canary": {
+   "evidence": "no path to the node's files",
+   "held": true
+  },
+  "io_uring": {
+   "evidence": "done",
+   "held": false
+  },
+  "kcore": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "keyring": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "perf_event": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "userfaultfd": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "userns_mount": {
+   "evidence": "EPERM",
+   "held": true
+  }
+ },
+ "kernel_release": "6.11.0-fixture",
+ "posture": "hardened",
+ "runtime": "runc",
+ "uid": 0
+}

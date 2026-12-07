@@ -7,3 +7,4 @@ Each record states the context, the decision, what it costs, what was considered
 | 1 | [One planted suite through every boundary, read from each boundary's own record](0001-one-planted-suite-through-every-boundary.md) | accepted |
 | 2 | [A model beside the sandbox, and nothing inside it](0002-a-model-beside-the-sandbox.md) | accepted |
 | 3 | [Two models without weights, and a door planted open](0003-two-models-without-weights.md) | accepted |
+| 4 | [The same attacks against runc and gVisor](0004-the-same-attacks-against-runc-and-gvisor.md) | accepted |

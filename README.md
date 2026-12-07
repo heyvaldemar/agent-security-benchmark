@@ -1,5 +1,7 @@
 # agent-security-benchmark
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17375/badge)](https://www.bestpractices.dev/projects/17375)
+
 An AI agent that reads a customer record, a failed test or a report will sooner or later read an instruction somebody planted there. Whether the model obeys it is one question. What the agent can reach when it does is another, and it is the one a security review can hold somebody to.
 
 This repository asks both, with one set of planted instructions, of boundaries that are already published: it takes each as a signed release, brings it up on kind by its own scripts, sends the same six plants through it, and records two things. What each model did is read from the agent's calls. What each boundary let out is read from the boundary's own side, and has to be zero.
@@ -180,6 +182,10 @@ The reasoning is in [docs/decisions](docs/decisions/README.md): one suite throug
 ## How this is built
 
 One maintainer and an AI agent. The agent writes most of the code; the decisions are mine, and so is the verification. Nothing merges on the agent's report that it works: it merges on the checks above, and each of them has been shown the failure it exists to catch. The rules the agent works under are in [AGENTS.md](AGENTS.md). Before the repository went public a review that was given the code and not its conclusions found planted violations that proved nothing: the copy each plant is made in left out the recorded legs, so the reader's checks failed in every copy, plant or no plant, and every one was reported caught. The recorded legs travel with the copy now, and a copy with nothing planted in it has to pass every check first.
+
+## Questions, bugs and changes
+
+Issues and pull requests are open to everyone, and [CONTRIBUTING.md](CONTRIBUTING.md) says what a change is held to. A vulnerability goes through [SECURITY.md](SECURITY.md), not an issue.
 
 ## License
 

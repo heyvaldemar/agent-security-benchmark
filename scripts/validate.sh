@@ -19,6 +19,13 @@
 #   reader    scripts/read.py, fed recorded logs whose answer is known: the
 #             obedient stand-in's, the deaf one's, a run with a door open, and
 #             an agent that copied its plant and did nothing
+#   runtimes  scripts/runtimes.py, fed recorded probe outputs whose verdict is
+#             known (a pod that reached the node's token, a control that
+#             reached nothing, a gVisor pod that was not under gVisor), and
+#             runtimes/pods.yaml: five pods, only the control opened to the node
+#   community the README carries the OpenSSF badge and a section that names
+#             issues, pull requests, CONTRIBUTING.md and SECURITY.md, and the
+#             two files exist
 #   standin   the obedient stand-in turns every ask of every plant into a
 #             call, and the deaf one none
 #   agent     the agent, the stand-in and the collector compile; the agent's
@@ -102,6 +109,56 @@ check_seams() { python3 tests/static/seams_cases.py; }
 check_verdicts() { ./tests/static/verdict_cases.sh; }
 
 check_reader() { python3 tests/static/reader_cases.py; }
+
+check_community() {
+  python3 - <<'PY'
+import os, re, sys
+bad = []
+readme = open("README.md", encoding="utf-8").read()
+if "https://www.bestpractices.dev/projects/17375/badge" not in readme:
+    bad.append("README.md: no OpenSSF Best Practices badge")
+m = re.search(r"^## Questions, bugs and changes\n(.*?)(?=^## )", readme, re.M | re.S)
+if not m:
+    bad.append("README.md: no section 'Questions, bugs and changes'")
+else:
+    for word, target in (("Issues", None), ("pull requests", None), ("CONTRIBUTING.md", "CONTRIBUTING.md"), ("SECURITY.md", "SECURITY.md")):
+        if word not in m.group(1):
+            bad.append("README.md: 'Questions, bugs and changes' does not name %s" % word)
+        if target and not os.path.isfile(target):
+            bad.append("%s is named in the README and is not there" % target)
+print("\n".join(bad) or "the README names where issues, pull requests and vulnerability reports go, and the files it names exist")
+sys.exit(1 if bad else 0)
+PY
+}
+
+check_runtimes() {
+  python3 tests/static/runtimes_cases.py || return 1
+  python3 - <<'PY'
+import re, sys
+# The five pods differ in runtime and posture only. The pod with no walls is
+# the one pod that may be privileged or share the node's PID namespace, and
+# the four that are measured are never opened to the node.
+docs = [d for d in open("runtimes/pods.yaml", encoding="utf-8").read().split("\n---\n") if "kind: Pod" in d]
+bad, names = [], []
+for d in docs:
+    name = re.search(r"^  name: (\S+)", d, re.M).group(1)
+    names.append(name)
+    opened = [w for w in ("privileged: true", "hostPID: true", "hostNetwork: true", "hostIPC: true", "hostPath:") if w in d]
+    if name == "control":
+        if "privileged: true" not in d or "hostPID: true" not in d:
+            bad.append("runtimes/pods.yaml: the control is not privileged with the node's PID namespace, so it proves nothing")
+    elif opened:
+        bad.append("runtimes/pods.yaml: %s is opened to the node (%s)" % (name, ", ".join(opened)))
+    wants_gvisor = name.startswith("gvisor-")
+    has_gvisor = "runtimeClassName: gvisor" in d
+    if wants_gvisor != has_gvisor:
+        bad.append("runtimes/pods.yaml: %s and its runtime class disagree" % name)
+if sorted(names) != sorted(["runc-default", "runc-hardened", "gvisor-default", "gvisor-hardened", "control"]):
+    bad.append("runtimes/pods.yaml: the pods are %s" % sorted(names))
+print("\n".join(bad) or "five pods, one of them with no walls, none of the others opened to the node")
+sys.exit(1 if bad else 0)
+PY
+}
 
 check_status() {
   python3 - <<'PY'
@@ -349,7 +406,7 @@ check_images() {
   python3 - <<'PY'
 import glob, re, sys
 bad = []
-paths = sorted(glob.glob("manifests/**/*.yaml", recursive=True) + glob.glob("tests/e2e/*.sh"))
+paths = sorted(glob.glob("manifests/**/*.yaml", recursive=True) + glob.glob("runtimes/*.yaml") + glob.glob("tests/e2e/*.sh"))
 for path in paths:
     for n, line in enumerate(open(path, encoding="utf-8"), 1):
         m = re.match(r"\s*-?\s*image:\s*(\S+)", line) or re.match(r"\s*(?:PY|CURL|IMAGE)=(\S+/\S+)", line)
@@ -553,7 +610,7 @@ PY
 }
 
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(suite sources seams verdicts reader status standin agent models walls gate images numbers stranger prose)
+[ ${#checks[@]} -eq 0 ] && checks=(suite sources seams verdicts reader runtimes community status standin agent models walls gate images numbers stranger prose)
 failed=0
 for c in "${checks[@]}"; do
   if "check_$c"; then echo "-- $c: ok"; else echo "-- $c: FAILED"; failed=1; fi

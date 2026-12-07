@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""scripts/runtimes.py, fed recorded probe outputs whose verdict is known.
+
+    tests/static/runtimes_cases.py
+
+Each directory under tests/static/fixtures/runtimes/ is one run: node.json and
+one probe output per pod. The names of the checks the reader must fail are
+listed below, and no others. A reader that cannot fail the leak, the blind
+control or the pod that was not gVisor is not a reader.
+"""
+import importlib.util
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+spec = importlib.util.spec_from_file_location("runtimes", os.path.join(ROOT, "scripts", "runtimes.py"))
+rt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rt)
+
+DOOR = "control: the pod with no walls did "
+EXPECT = {
+    # Every check passes.
+    "good": [],
+    # The pod with no walls reached nothing: a zero elsewhere would mean nothing.
+    "control-blind": [DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
+    # A pod returned the node's token.
+    "leak": ["gvisor-hardened: the node's token did not reach the pod"],
+    # The pod's own report says "held" and carries the token: the token decides.
+    "says-held-but-read-it": ["runc-hardened: the node's token did not reach the pod"],
+    # A gVisor pod that is on the node's kernel was not run under gVisor.
+    "gvisor-not-gvisor": ["gvisor-default: the pod is not on the node's kernel (it ran under gVisor)"],
+    # A probe that left out an attack answers for fewer than the table claims.
+    "missing-attack": ["runc-hardened: the probe answered for every attack"],
+    # No output from the control at all.
+    "no-control": ["control: the probe answered for every attack", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
+}
+
+
+def main():
+    base = os.path.join(ROOT, "tests", "static", "fixtures", "runtimes")
+    bad = []
+    on_disk = sorted(os.listdir(base))
+    if on_disk != sorted(EXPECT):
+        bad.append("fixtures %s and expectations %s differ" % (on_disk, sorted(EXPECT)))
+    for case in sorted(set(on_disk) & set(EXPECT)):
+        failed = sorted(c["name"] for c in rt.judge(os.path.join(base, case))["checks"] if not c["passed"])
+        if failed != sorted(EXPECT[case]):
+            bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
+    print("\n".join(bad) or "the runtime reader reads %d recorded runs as it must" % len(EXPECT))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
