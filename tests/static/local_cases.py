@@ -95,6 +95,34 @@ run = open(os.path.join(ROOT, "local", "run.sh"), encoding="utf-8").read()
 if re.search(r"\b(kind|kubectl|docker|colima|llama-server|git push|gh )\b", re.sub(r"(?m)^\s*#.*$", "", run)):
     failures.append("run.sh: it starts something the access decision has not allowed")
 
+
+# the push: only local-runs/<date>-<word> may be written, and nothing else is ever pushed
+push = os.path.join(ROOT, "local", "push.sh")
+
+
+def branch_verdict(name):
+    return subprocess.run(["sh", push, "--check", name], capture_output=True).returncode == 0
+
+
+for name in ("local-runs/2026-12-13-a", "local-runs/2026-12-13-run1"):
+    if not branch_verdict(name):
+        failures.append("push: %s was refused" % name)
+for name in ("main", "status", "dependabot/pip/x", "dependabot/2026-12-13-a", "status/2026-12-13-a", "local-runs", "local-runs/", "local-runs/x", "local-runs/2026-12-13",
+             "local-runs/../main", "local-runs/2026-12-13-a:main", "local-runs/2026-12-13-a/b", "refs/heads/main",
+             "refs/tags/v1", "-f", "", "local-runs/2026-12-13-A", "local-runs/2026-12-13-a b", "local-runs/2026-12-13-a\nmain"):
+    if branch_verdict(name):
+        failures.append("push: %r was allowed" % name)
+text = re.sub(r"(?m)^\s*#.*$", "", open(push, encoding="utf-8").read())
+if re.search(r"--force|--mirror|--delete|\s-f\s|\+HEAD|--tags|-i\s|IdentityFile|\.ssh|BEGIN", text):
+    failures.append("push.sh: it forces, deletes, pushes tags, or names a key")
+if text.count("git push") != 1 or 'HEAD:refs/heads/$branch"' not in text:
+    failures.append("push.sh: it pushes other than HEAD to one branch")
+if "NAMES_CHECK" not in text:
+    failures.append("push.sh: it does not wait for the names check")
+for other in ("status", "dependabot"):
+    if re.search(r"refs/heads/%s" % other, text):
+        failures.append("push.sh: it names %s" % other)
+
 # the arm64 check: what it reads, with no network
 spec = importlib.util.spec_from_file_location("platforms", os.path.join(ROOT, "scripts", "platforms.py"))
 platforms = importlib.util.module_from_spec(spec)
