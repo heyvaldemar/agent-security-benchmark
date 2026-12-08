@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A template. Nothing installs it: a new launchd agent on a daily machine is
+     the owner's word, and the path below is his checkout. It starts the script
+     every half hour and the script's gates decide (the window is in UTC, which
+     launchd's calendar is not). It carries no key, no token and no argument. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.agent-security-benchmark</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>__CHECKOUT__/local/run.sh</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>1800</integer>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+</dict>
+</plist>

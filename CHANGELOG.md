@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- ADR 5, the local leg: the same suite against the same three released boundaries with the model on an Apple M4 Pro, run at night through launchd, signed by a workflow when the record arrives. In this change only the parts that start nothing: `models-local.lock` (empty, held by `scripts/locallock.py` to a publisher's file at a commit, a sha256 and Apache-2.0 or MIT), `local/gates.sh` (window, mains power, Low Power Mode, quiet, network, once a week), a launchd template that nothing installs, and `scripts/platforms.py`, which reads the pinned images' manifests and names those without linux/arm64. The `local` check shows every gate shut and open, and 11 plants break it.
+- Found while building it: all images the three boundaries run on CPU carry linux/arm64. The two that do not are the flagship's GPU files.
+
 ## [1.0.0] - 2026-12-07
 
 The first release. Its e2e is the push run [47739429957](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/47739429957) on commit `ceefe56`, green, with its record signed in `docs/runs/`. The commit that tags it changes words and a record only.

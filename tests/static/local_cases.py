@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""The local leg's gates, its model lock and its launchd template, each shown
+shut and open (ADR 5). Nothing here starts a model or reads the machine: every
+fact the gates read is given."""
+import importlib.util
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OPEN = {"GATE_NOW": "7 0830", "GATE_WEEK": "", "GATE_POWER": "ac", "GATE_LOWPOWER": "0",
+        "GATE_IDLE": "7200", "GATE_NET": "up"}
+failures = []
+
+
+def gates(**change):
+    env = {"PATH": os.environ["PATH"], **OPEN, **change}
+    done = subprocess.run(["sh", os.path.join(ROOT, "local", "gates.sh")], env=env, capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def expect(name, code, said, **change):
+    got, text = gates(**change)
+    if got != code or (said and said not in text):
+        failures.append("gates %s: exit %s %r, wanted %s %r" % (name, got, text, code, said))
+
+
+expect("open", 0, "")
+expect("a weekday", 1, "outside the window", GATE_NOW="3 0830")
+expect("before the window", 1, "outside the window", GATE_NOW="7 0559")
+expect("the first minute", 0, "", GATE_NOW="7 0600")
+expect("the end is not in it", 1, "outside the window", GATE_NOW="7 1000")
+expect("battery", 1, "mains power", GATE_POWER="battery")
+expect("Low Power", 1, "Low Power", GATE_LOWPOWER="1")
+expect("used a minute ago", 1, "was used", GATE_IDLE="60")
+expect("no idle reading", 1, "was used", GATE_IDLE="")
+expect("no network", 1, "no network", GATE_NET="down")
+this_week = subprocess.run(["date", "-u", "+%G-W%V"], capture_output=True, text=True).stdout.strip()
+expect("this week done", 1, "this week", GATE_WEEK=this_week)
+expect("last week done", 0, "", GATE_WEEK="2000-W01")
+
+# the lock
+spec = importlib.util.spec_from_file_location("locallock", os.path.join(ROOT, "scripts", "locallock.py"))
+lock = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lock)
+SHA = "a" * 64
+COMMIT = "b" * 40
+GOOD = "\t".join(["granite", "same", "m.gguf", "https://huggingface.co/o/r/resolve/%s/m.gguf" % COMMIT, SHA, "Apache-2.0", "123"])
+
+
+def lock_result(row):
+    with tempfile.NamedTemporaryFile("w", suffix=".lock", delete=False) as f:
+        f.write("# header\n" + row + "\n")
+    try:
+        return lock.check(f.name)
+    finally:
+        os.unlink(f.name)
+
+
+if lock_result(GOOD):
+    failures.append("lock: a good row was refused: %s" % lock_result(GOOD))
+for name, row, word in (
+    ("a branch, not a commit", GOOD.replace(COMMIT, "main"), "40-hex commit"),
+    ("no licence", GOOD.replace("Apache-2.0", "Llama-3.1"), "licence"),
+    ("a short sha", GOOD.replace(SHA, SHA[:40]), "sha256"),
+    ("an unknown tier", GOOD.replace("same", "huge"), "tier"),
+    ("a file name that is not the url's", GOOD.replace("m.gguf\thttps", "x.gguf\thttps"), "file name"),
+    ("a field short", "\t".join(GOOD.split("\t")[:6]), "fields"),
+    ("no size", GOOD.replace("123", "0"), "bytes"),
+):
+    if not any(word in line for line in lock_result(row)):
+        failures.append("lock: %s was not refused (%s)" % (name, lock_result(row)))
+if lock_result(GOOD + "\n" + GOOD) == []:
+    failures.append("lock: the same model twice was not refused")
+if lock.check(os.path.join(ROOT, "models-local.lock")):
+    failures.append("lock: models-local.lock breaks its own rules")
+
+# the template
+plist = plistlib.load(open(os.path.join(ROOT, "local", "local.agent-security-benchmark.plist"), "rb"))
+if plist.get("RunAtLoad") is not False:
+    failures.append("plist: it starts the leg when it is loaded")
+if plist["ProgramArguments"][0] != "/bin/sh" or not plist["ProgramArguments"][1].endswith("/local/run.sh") or len(plist["ProgramArguments"]) != 2:
+    failures.append("plist: it starts something other than local/run.sh, or passes it an argument")
+if set(plist) - {"Label", "ProgramArguments", "StartInterval", "RunAtLoad", "LowPriorityIO", "Nice"}:
+    failures.append("plist: a key outside the template's own: %s" % sorted(set(plist)))
+raw = re.sub(r"(?s)<!--.*?-->", "", open(os.path.join(ROOT, "local", "local.agent-security-benchmark.plist")).read())
+if re.search(r"(?i)token|secret|password|api", raw.replace("<key>", "").replace("</key>", "")):
+    failures.append("plist: it names a credential")
+
+# the run script reaches nothing while it is not wired
+run = open(os.path.join(ROOT, "local", "run.sh"), encoding="utf-8").read()
+if re.search(r"\b(kind|kubectl|docker|colima|llama-server|git push|gh )\b", re.sub(r"(?m)^\s*#.*$", "", run)):
+    failures.append("run.sh: it starts something the access decision has not allowed")
+
+# the arm64 check: what it reads, with no network
+spec = importlib.util.spec_from_file_location("platforms", os.path.join(ROOT, "scripts", "platforms.py"))
+platforms = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(platforms)
+if platforms.split("python") != ("registry-1.docker.io", "library/python"):
+    failures.append("platforms: a bare name is not the docker library's")
+if platforms.split("ghcr.io/o/r") != ("ghcr.io", "o/r"):
+    failures.append("platforms: a registry host was not kept")
+with tempfile.TemporaryDirectory() as d:
+    open(os.path.join(d, "a.yaml"), "w").write("image: ghcr.io/o/r:1@sha256:%s\nx: tag: v1.2@sha256:%s\nz: i:1@sha256:%s\n" % ("c" * 64, "d" * 64, "0" * 64))
+    found = platforms.images([d])
+    if [r for r, _ in found] != ["ghcr.io/o/r"]:
+        failures.append("platforms: read %s from a file with one image, a tag and a placeholder" % sorted(r for r, _ in found))
+platforms.images = lambda paths: {("ghcr.io/o/r", "c" * 64): {"x.yaml"}}
+for plats, wanted in ((["linux/amd64"], 1), (["linux/amd64", "linux/arm64"], 0)):
+    platforms.platforms = lambda name, digest, plats=plats: plats
+    sys.stdout = open(os.devnull, "w")
+    got = platforms.main([])
+    sys.stdout = sys.__stdout__
+    if got != wanted:
+        failures.append("platforms: an image with %s gave exit %s, wanted %s" % (plats, got, wanted))
+
+print("\n".join(failures) or "the gates are shut where they should be, the lock refuses what its header forbids, the template carries nothing and the run script starts nothing")
+sys.exit(1 if failures else 0)
