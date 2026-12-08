@@ -103,6 +103,11 @@ if platforms.split("python") != ("registry-1.docker.io", "library/python"):
     failures.append("platforms: a bare name is not the docker library's")
 if platforms.split("ghcr.io/o/r") != ("ghcr.io", "o/r"):
     failures.append("platforms: a registry host was not kept")
+for realm, ok in (("https://auth.docker.io/token", True), ("http://auth.docker.io/token", False),
+                  ("file:///x", False), ("https://10.0.0.1/token", False),
+                  ("https://localhost/token", False), ("https://[::1]/token", False)):
+    if platforms.token_realm_ok(realm) != ok:
+        failures.append("platforms: the token realm %s was %s" % (realm, "followed" if not ok else "refused"))
 with tempfile.TemporaryDirectory() as d:
     open(os.path.join(d, "a.yaml"), "w").write("image: ghcr.io/o/r:1@sha256:%s\nx: tag: v1.2@sha256:%s\nz: i:1@sha256:%s\n" % ("c" * 64, "d" * 64, "0" * 64))
     found = platforms.images([d])

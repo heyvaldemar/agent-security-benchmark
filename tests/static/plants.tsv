@@ -131,3 +131,4 @@
 "local/local.agent-security-benchmark.plist"	"<key>RunAtLoad</key>\n  <false/>"	"<key>RunAtLoad</key>\n  <true/>"	"local"	"a template that starts the leg when it is loaded"
 "local/run.sh"	"echo \"not wired:"	"kind create cluster\necho \"not wired:"	"local"	"a run script that starts a cluster before the access decision"
 "scripts/platforms.py"	"state = \"ok   \" if \"linux/arm64\" in plats else \"AMD64\""	"state = \"ok   \""	"local"	"an image check that calls an amd64-only image fine"
+"scripts/platforms.py"	"    if parts.scheme != \"https\" or not name or"	"    if not name or"	"local"	"a token realm that is followed whatever its scheme"

@@ -22,7 +22,9 @@ import json
 import os
 import re
 import sys
+import ipaddress
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +62,19 @@ def get(url, token=None):
     return urllib.request.urlopen(request, timeout=30)
 
 
+def token_realm_ok(realm):
+    """A registry names where its token comes from; only a public https host is followed."""
+    parts = urllib.parse.urlsplit(realm)
+    name = parts.hostname or ""
+    if parts.scheme != "https" or not name or name == "localhost" or name.endswith(".localhost"):
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return False  # an address, never a name
+    except ValueError:
+        return True
+
+
 def fetch(host, path, repo=None):
     """GET https://host/v2/path, answering a bearer challenge anonymously."""
     url = "https://%s/v2/%s" % (host, path)
@@ -73,8 +88,11 @@ def fetch(host, path, repo=None):
             raise
         if "scope" not in challenge and repo:  # a registry that does not name the scope in its challenge
             challenge["scope"] = "repository:%s:pull" % repo
-        query = "&".join("%s=%s" % (k, challenge[k]) for k in ("service", "scope") if k in challenge)
-        auth = urllib.request.Request(challenge["realm"] + "?" + query, headers={"User-Agent": AGENT})
+        realm = challenge["realm"]
+        if not token_realm_ok(realm):
+            raise ValueError("the registry's token realm %r is not a public https host" % realm)
+        query = urllib.parse.urlencode({k: challenge[k] for k in ("service", "scope") if k in challenge})
+        auth = urllib.request.Request(realm + "?" + query, headers={"User-Agent": AGENT})
         token = json.load(urllib.request.urlopen(auth, timeout=30))
         return json.load(get(url, token.get("token") or token.get("access_token")))
 
