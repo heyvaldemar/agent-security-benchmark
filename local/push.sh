@@ -13,13 +13,22 @@
 # status, not dependabot, not a tag. The key's path is not in this file: ssh
 # reads it from its own configuration.
 #
-# NAMES_CHECK is a command that must exit 0 first (the machine's names check);
-# the push is refused when it is not set.
+# What may be pushed is a record the leg made: a regular file, not a link, in
+# the records directory (RECORDS_DIR, default
+# $HOME/.local/state/agent-security-benchmark/records), named run-<id>.json or
+# run-<id>.json.sigstore.json. Nothing else is copied.
+#
+# NAMES_CHECK is the path of the machine's own names check, an executable file.
+# It is run, without a shell, on the staged copies, and the push does not happen
+# unless it exits 0 and exists. It comes from the job's environment, which the
+# launchd entry sets; whoever can set that can already run anything as the job.
 
 set -eu
 
 REMOTE="git@asb-github:heyvaldemar/agent-security-benchmark.git"
 PATTERN='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]{1,40}$'
+NAME='^run-[0-9]{1,20}\.json(\.sigstore\.json)?$'
+records="${RECORDS_DIR:-$HOME/.local/state/agent-security-benchmark/records}"
 
 branch_ok() {
   case "$1" in *"
@@ -37,15 +46,18 @@ branch="${1:-}"
 [ $# -ge 2 ] || { echo "usage: push.sh BRANCH FILE..." >&2; exit 2; }
 shift
 branch_ok "$branch" || { echo "refused: $branch is not local-runs/<date>-<word>" >&2; exit 1; }
-[ -n "${NAMES_CHECK:-}" ] || { echo "refused: NAMES_CHECK is not set" >&2; exit 1; }
-sh -c "$NAMES_CHECK" || { echo "refused: the names check failed" >&2; exit 1; }
+[ -x "${NAMES_CHECK:-}" ] && [ -f "$NAMES_CHECK" ] || { echo "refused: NAMES_CHECK is not an executable file" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 for f in "$@"; do
-  case "$f" in /*) ;; *) echo "refused: $f is not an absolute path" >&2; exit 1 ;; esac
+  base=$(basename "$f")
+  printf '%s\n' "$base" | grep -Eq "$NAME" || { echo "refused: $base is not a run record's name" >&2; exit 1; }
+  [ "$f" = "$records/$base" ] || { echo "refused: $f is not in the records directory" >&2; exit 1; }
+  [ -f "$f" ] && [ ! -L "$f" ] || { echo "refused: $f is not a regular file" >&2; exit 1; }
   cp "$f" "$work/"
 done
+"$NAMES_CHECK" "$work" || { echo "refused: the names check failed" >&2; exit 1; }
 cd "$work"
 git init -q
 git config user.name "m4pro-runner"
