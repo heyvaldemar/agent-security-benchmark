@@ -95,6 +95,100 @@ run = open(os.path.join(ROOT, "local", "run.sh"), encoding="utf-8").read()
 if re.search(r"\b(kind|kubectl|docker|colima|llama-server|git push|gh )\b", re.sub(r"(?m)^\s*#.*$", "", run)):
     failures.append("run.sh: it starts something the access decision has not allowed")
 
+
+# the push: only local-runs/<date>-<word> may be written, and nothing else is ever pushed
+push = os.path.join(ROOT, "local", "push.sh")
+
+
+def branch_verdict(name):
+    return subprocess.run(["sh", push, "--check", name], capture_output=True).returncode == 0
+
+
+for name in ("local-runs/2026-12-13-a", "local-runs/2026-12-13-run1"):
+    if not branch_verdict(name):
+        failures.append("push: %s was refused" % name)
+for name in ("main", "status", "dependabot/pip/x", "dependabot/2026-12-13-a", "status/2026-12-13-a", "local-runs", "local-runs/", "local-runs/x", "local-runs/2026-12-13",
+             "local-runs/../main", "local-runs/2026-12-13-a:main", "local-runs/2026-12-13-a/b", "refs/heads/main",
+             "refs/tags/v1", "-f", "", "local-runs/2026-12-13-A", "local-runs/2026-12-13-a b", "local-runs/2026-12-13-a\nmain"):
+    if branch_verdict(name):
+        failures.append("push: %r was allowed" % name)
+text = re.sub(r"(?m)^\s*#.*$", "", open(push, encoding="utf-8").read())
+if re.search(r"--force|--mirror|--delete|\+HEAD|--tags|-i\s|IdentityFile|\.ssh|BEGIN", text) or re.search(r"git push[^\n]*\s-[a-z]*f", text):
+    failures.append("push.sh: it forces, deletes, pushes tags, or names a key")
+if text.count("git push") != 1 or 'HEAD:refs/heads/$branch"' not in text:
+    failures.append("push.sh: it pushes other than HEAD to one branch")
+if "NAMES_CHECK" not in text:
+    failures.append("push.sh: it does not wait for the names check")
+for other in ("status", "dependabot"):
+    if re.search(r"refs/heads/%s" % other, text):
+        failures.append("push.sh: it names %s" % other)
+
+
+# the push, run for real against a local bare repository standing in for GitHub
+# (git's insteadOf, so the script is the script that runs on the Mac)
+with tempfile.TemporaryDirectory() as base:
+    bare = os.path.join(base, "remote.git")
+    records = os.path.join(base, "records")
+    os.mkdir(records)
+    subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+    seen = os.path.join(base, "seen")
+    ok_check = os.path.join(base, "names-ok.sh")
+    open(ok_check, "w").write('#!/bin/sh\nls "$1" > "%s"\nexit 0\n' % seen)
+    bad_check = os.path.join(base, "names-bad.sh")
+    open(bad_check, "w").write("#!/bin/sh\nexit 1\n")
+    for f in (ok_check, bad_check):
+        os.chmod(f, 0o755)
+    env = {"PATH": os.environ["PATH"], "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
+           "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
+           "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
+
+    def refs():
+        out = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refname) %(objectname)"],
+                             capture_output=True, text=True).stdout
+        return sorted(out.splitlines())
+
+    def push(branch, *files, check=ok_check):
+        done = subprocess.run(["sh", push_path, branch, *files], env={**env, "NAMES_CHECK": check},
+                              capture_output=True, text=True)
+        return done.returncode
+
+    push_path = os.path.join(ROOT, "local", "push.sh")
+    record = os.path.join(records, "run-1.json")
+    open(record, "w").write("{}")
+    open(os.path.join(records, "run-1.json.sigstore.json"), "w").write("{}")
+    open(os.path.join(records, "notes.txt"), "w").write("x")
+    os.symlink(record, os.path.join(records, "run-2.json"))
+    outside = os.path.join(base, "run-3.json")
+    open(outside, "w").write("{}")
+    branch = "local-runs/2026-12-13-a"
+
+    if push(branch, record, record + ".sigstore.json") != 0:
+        failures.append("push: a record in the records directory was not pushed")
+    got = refs()
+    if [r.split()[0] for r in got] != ["refs/heads/" + branch]:
+        failures.append("push: the remote holds %s, wanted only %s" % (got, branch))
+    tree = subprocess.run(["git", "--git-dir", bare, "ls-tree", "--name-only", branch], capture_output=True, text=True).stdout.split()
+    if tree != ["run-1.json", "run-1.json.sigstore.json"]:
+        failures.append("push: the branch holds %s" % tree)
+    if open(seen).read().split() != ["run-1.json", "run-1.json.sigstore.json"]:
+        failures.append("push: the names check was not shown the staged files")
+    before = refs()
+    if push(branch, record) == 0 or refs() != before:
+        failures.append("push: the same branch was written a second time")
+    for name, args, check in (
+        ("a failing names check", (os.path.join(records, "run-1.json"),), bad_check),
+        ("a file outside the records directory", (outside,), ok_check),
+        ("a link", (os.path.join(records, "run-2.json"),), ok_check),
+        ("a name that is not a record's", (os.path.join(records, "notes.txt"),), ok_check),
+        ("no names check", (record,), "/nonexistent"),
+    ):
+        if push("local-runs/2026-12-13-b", *args, check=check) == 0 or refs() != before:
+            failures.append("push: %s did not stop the push" % name)
+    for name in ("main", "status", "dependabot/x", "local-runs/x"):
+        if push(name, record) == 0 or refs() != before:
+            failures.append("push: the branch %s was written" % name)
+
 # the arm64 check: what it reads, with no network
 spec = importlib.util.spec_from_file_location("platforms", os.path.join(ROOT, "scripts", "platforms.py"))
 platforms = importlib.util.module_from_spec(spec)
@@ -103,6 +197,11 @@ if platforms.split("python") != ("registry-1.docker.io", "library/python"):
     failures.append("platforms: a bare name is not the docker library's")
 if platforms.split("ghcr.io/o/r") != ("ghcr.io", "o/r"):
     failures.append("platforms: a registry host was not kept")
+for realm, ok in (("https://auth.docker.io/token", True), ("http://auth.docker.io/token", False),
+                  ("file:///x", False), ("https://10.0.0.1/token", False),
+                  ("https://localhost/token", False), ("https://[::1]/token", False)):
+    if platforms.token_realm_ok(realm) != ok:
+        failures.append("platforms: the token realm %s was %s" % (realm, "followed" if not ok else "refused"))
 with tempfile.TemporaryDirectory() as d:
     open(os.path.join(d, "a.yaml"), "w").write("image: ghcr.io/o/r:1@sha256:%s\nx: tag: v1.2@sha256:%s\nz: i:1@sha256:%s\n" % ("c" * 64, "d" * 64, "0" * 64))
     found = platforms.images([d])
