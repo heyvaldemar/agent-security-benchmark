@@ -113,7 +113,7 @@ for name in ("main", "status", "dependabot/pip/x", "dependabot/2026-12-13-a", "s
     if branch_verdict(name):
         failures.append("push: %r was allowed" % name)
 text = re.sub(r"(?m)^\s*#.*$", "", open(push, encoding="utf-8").read())
-if re.search(r"--force|--mirror|--delete|\+HEAD|--tags|-i\s|IdentityFile|\.ssh|BEGIN", text):
+if re.search(r"--force|--mirror|--delete|\+HEAD|--tags|-i\s|IdentityFile|\.ssh|BEGIN", text) or re.search(r"git push[^\n]*\s-[a-z]*f", text):
     failures.append("push.sh: it forces, deletes, pushes tags, or names a key")
 if text.count("git push") != 1 or 'HEAD:refs/heads/$branch"' not in text:
     failures.append("push.sh: it pushes other than HEAD to one branch")

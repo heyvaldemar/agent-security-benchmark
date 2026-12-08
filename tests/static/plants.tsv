@@ -140,3 +140,5 @@
 "local/push.sh"	"  [ -f \"$f\" ] && [ ! -L \"$f\" ] || { echo \"refused: $f is not a regular file\" >&2; exit 1; }\n"	""	"local"	"a push script that follows a link out of the records directory"
 "local/push.sh"	"  [ \"$f\" = \"$records/$base\" ] || { echo \"refused: $f is not in the records directory\" >&2; exit 1; }\n"	""	"local"	"a push script that sends a file from anywhere"
 "local/push.sh"	"NAME='^run-[0-9]{1,20}\\.json(\\.sigstore\\.json)?$'"	"NAME='^.*$'"	"local"	"a push script that sends a file whatever its name"
+
+"local/push.sh"	"git push -q \"$REMOTE\""	"git push -q -f \"$REMOTE\""	"local"	"a push script that forces with the short flag"
