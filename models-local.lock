@@ -1,0 +1,17 @@
+# The open models the local leg (ADR 5) serves from a Mac with Metal, one per
+# line, tab separated:
+#
+#   name  tier  file  url  sha256  license  bytes
+#
+# name     what the README calls it
+# tier     "same" for a model the CI window already runs (the sha256 is then the
+#          one in the flagship's models/models.lock), "larger" for one that fits
+#          the Mac and not the runner
+# url      the publisher's file at a commit: .../resolve/<40 hex>/<file>, never a
+#          branch name
+# sha256   of the file, 64 hex
+# license  an SPDX id from the list in scripts/locallock.py
+#
+# The file is empty until a model has been checked against its publisher: no
+# row is written from memory. `scripts/locallock.py check` holds every row to
+# the rules above and `scripts/validate.sh local` runs it.

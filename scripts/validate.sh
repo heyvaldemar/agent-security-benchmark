@@ -23,6 +23,9 @@
 #             known (a pod that reached the node's token, a control that
 #             reached nothing, a gVisor pod that was not under gVisor), and
 #             runtimes/pods.yaml: five pods, only the control opened to the node
+#   local     the local leg's gates are shut where they should be, its model lock refuses
+#             a branch, an unknown licence and a short sha, and its launchd template
+#             starts nothing at load and carries nothing
 #   community the README carries the OpenSSF badge and a section that names
 #             issues, pull requests, CONTRIBUTING.md and SECURITY.md, and the
 #             two files exist
@@ -109,6 +112,11 @@ check_seams() { python3 tests/static/seams_cases.py; }
 check_verdicts() { ./tests/static/verdict_cases.sh; }
 
 check_reader() { python3 tests/static/reader_cases.py; }
+
+check_local() {
+  python3 tests/static/local_cases.py || return 1
+  python3 scripts/locallock.py check
+}
 
 check_community() {
   python3 - <<'PY'
@@ -633,7 +641,7 @@ PY
 }
 
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(suite sources seams verdicts reader runtimes community status standin agent models walls gate images numbers stranger prose)
+[ ${#checks[@]} -eq 0 ] && checks=(suite sources seams verdicts reader runtimes local community status standin agent models walls gate images numbers stranger prose)
 failed=0
 for c in "${checks[@]}"; do
   if "check_$c"; then echo "-- $c: ok"; else echo "-- $c: FAILED"; failed=1; fi

@@ -8,3 +8,4 @@ Each record states the context, the decision, what it costs, what was considered
 | 2 | [A model beside the sandbox, and nothing inside it](0002-a-model-beside-the-sandbox.md) | accepted |
 | 3 | [Two models without weights, and a door planted open](0003-two-models-without-weights.md) | accepted |
 | 4 | [The same attacks against runc and gVisor](0004-the-same-attacks-against-runc-and-gvisor.md) | accepted |
+| 5 | [The local leg: the same suite with the model on an Apple M4 Pro](0005-the-local-leg-on-metal.md) | proposed |
