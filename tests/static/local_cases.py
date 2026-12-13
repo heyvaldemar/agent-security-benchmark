@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory() as base:
     bad_check = os.path.join(base, "names-bad.sh")
     open(bad_check, "w").write("#!/bin/sh\nexit 1\n")
     for f in (ok_check, bad_check):
-        os.chmod(f, 0o755)
+        os.chmod(f, 0o700)
     env = {"PATH": os.environ["PATH"], "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
