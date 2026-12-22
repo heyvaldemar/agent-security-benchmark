@@ -7,6 +7,11 @@
 #   sources   sources.lock pins each boundary to a release tag and a sha256,
 #             every bound boundary names a line of it, and no leg reads a
 #             boundary from anywhere but the verified tree
+#   box       box.lock pins one Box Core archive the second way (ADR 6): a tag, its
+#             commit, a sha256 and one exact signing identity; the judgement of
+#             a verified attestation (scripts/boxpin.py) accepts the recorded
+#             statement and refuses copies broken one field at a time; and
+#             scripts/box.sh still makes all four of its checks
 #   seams     a working copy of a release with the plants in it (the flagship,
 #             the Cypress Cloud triage boundary) differs from the release at
 #             its seams and nowhere else, copies tampered outside a seam are
@@ -105,6 +110,10 @@ for path in sorted(glob.glob("tests/e2e/*.sh") + ["scripts/up.sh"]):
 print("\n".join(bad) or "%d boundaries pinned to a release tag and a sha256; every leg reads the verified tree" % len(names))
 sys.exit(1 if bad else 0)
 PY
+}
+
+check_box() {
+  python3 -I scripts/boxpin.py lock && python3 -I scripts/boxpin.py cases && python3 -I scripts/boxpin.py script
 }
 
 check_seams() { python3 tests/static/seams_cases.py; }
@@ -641,7 +650,7 @@ PY
 }
 
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(suite sources seams verdicts reader runtimes local community status standin agent models walls gate images numbers stranger prose)
+[ ${#checks[@]} -eq 0 ] && checks=(suite sources box seams verdicts reader runtimes local community status standin agent models walls gate images numbers stranger prose)
 failed=0
 for c in "${checks[@]}"; do
   if "check_$c"; then echo "-- $c: ok"; else echo "-- $c: FAILED"; failed=1; fi

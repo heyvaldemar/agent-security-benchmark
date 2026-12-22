@@ -1,0 +1,84 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://actions.github.io/buildtypes/workflow/v1",
+      "externalParameters": {
+        "workflow": {
+          "path": ".github/workflows/deploy-box-artifact.yml",
+          "ref": "refs/heads/main",
+          "repository": "https://github.com/strands-agents/box"
+        }
+      },
+      "internalParameters": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "repository_id": "1402328864",
+          "repository_owner_id": "209155962",
+          "runner_environment": "github-hosted"
+        }
+      },
+      "resolvedDependencies": [
+        {
+          "digest": {
+            "gitCommit": "6108f284d2ebdf48d6d4c2e5517ae3d3ce43c23a"
+          },
+          "uri": "git+https://github.com/strands-agents/box@refs/heads/main"
+        }
+      ]
+    },
+    "runDetails": {
+      "builder": {
+        "id": "https://github.com/strands-agents/box/.github/workflows/deploy-box-artifact.yml@refs/heads/main"
+      },
+      "metadata": {
+        "invocationId": "https://github.com/strands-agents/box/actions/runs/47239320143/attempts/1"
+      }
+    }
+  },
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "subject": [
+    {
+      "digest": {
+        "sha256": "5c4d11f9be746b42f29d8b39f013862a78f6ebdb417c0e4a359f44b6857b5f5d"
+      },
+      "name": "SHA256SUMS.txt"
+    },
+    {
+      "digest": {
+        "sha256": "8e2b21ffc9f9a027b29b68b989bbee4ed28c0e1c5fef6b44d5e6bb306b4143ed"
+      },
+      "name": "box-cli-v0.4.0-aarch64-apple-darwin.tar.gz"
+    },
+    {
+      "digest": {
+        "sha256": "ad48583426c9e2706125ecfffa608e5055b35256594928b0edde003bf04b4658"
+      },
+      "name": "box-cli-v0.4.0-aarch64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "digest": {
+        "sha256": "1ebf71c581366eaab73d8b5a78e332209cb7f877cf8390815ca0ad2492d2065b"
+      },
+      "name": "box-cli-v0.4.0-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "digest": {
+        "sha256": "0de74bc9a1fbae8a65b4d89b90ac6d73426824a1f5fca19cfedc6c5bc1dcf3da"
+      },
+      "name": "box-v0.4.0-aarch64-apple-darwin.tar.gz"
+    },
+    {
+      "digest": {
+        "sha256": "24638fcd01a071d4c9d68593a0217c3f4479937245ebbca185f710ed343cd390"
+      },
+      "name": "box-v0.4.0-linux-arm64.tar.gz"
+    },
+    {
+      "digest": {
+        "sha256": "ae141403e3ec0dfae5c9fdb1b20a0de30da0c4e3bf101f233f0735e2c8c372a6"
+      },
+      "name": "box-v0.4.0-linux-x86_64.tar.gz"
+    }
+  ]
+}

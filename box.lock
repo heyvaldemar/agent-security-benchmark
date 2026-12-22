@@ -1,0 +1,14 @@
+# The one release of Strands Box this repository will read, pinned the second
+# way (docs/decisions/0006-strands-box-as-a-fourth-boundary.md). Box has no
+# cosign bundle and no SLSA release provenance, only a GitHub build
+# provenance, so sources.lock cannot pin it. scripts/box.sh refuses the archive
+# unless all three hold:
+#   1. its sha256 is the one below and is the one in the release's SHA256SUMS.txt;
+#   2. cosign verify-blob-attestation passes for it with the exact identity
+#      below (no pattern), type slsaprovenance1;
+#   3. the attestation's subjects include the archive, and the commit it was
+#      built from is the commit below, which is the commit the tag points to.
+# Only Box Core is pinned. Box CLI sends telemetry to an outside host.
+#
+# name  repository  tag  tag-commit  asset  sha256-of-the-asset  signing-identity
+box strands-agents/box v0.4.0 6108f284d2ebdf48d6d4c2e5517ae3d3ce43c23a box-v0.4.0-linux-x86_64.tar.gz ae141403e3ec0dfae5c9fdb1b20a0de30da0c4e3bf101f233f0735e2c8c372a6 https://github.com/strands-agents/box/.github/workflows/deploy-box-artifact.yml@refs/heads/main
