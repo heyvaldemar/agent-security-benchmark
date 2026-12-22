@@ -142,3 +142,10 @@
 "local/push.sh"	"NAME='^run-[0-9]{1,20}\\.json(\\.sigstore\\.json)?$'"	"NAME='^.*$'"	"local"	"a push script that sends a file whatever its name"
 
 "local/push.sh"	"git push -q \"$REMOTE\""	"git push -q -f \"$REMOTE\""	"local"	"a push script that forces with the short flag"
+"box.lock"	"box strands-agents/box v0.4.0 "	"box strands-agents/box main "	"box"	"Strands Box pinned to a branch"
+"box.lock"	"deploy-box-artifact.yml@refs/heads/main"	"deploy-box-artifact.yml@refs/.*"	"box"	"a signing identity that is a pattern"
+"box.lock"	"box-v0.4.0-linux-x86_64.tar.gz ae14"	"box-cli-v0.4.0-x86_64-unknown-linux-gnu.tar.gz ae14"	"box"	"the Box CLI, which sends telemetry, pinned in place of Box Core"
+"tests/static/fixtures/box/statement.json"	"\"gitCommit\": \"6108f284d2ebdf48d6d4c2e5517ae3d3ce43c23a\""	"\"gitCommit\": \"0000000000000000000000000000000000000000\""	"box"	"a recorded attestation built from a commit the pinned tag does not point to"
+"scripts/boxpin.py"	"    if commits != {commit}:\n"	"    if False:\n"	"box"	"a judgement that no longer compares the build commit"
+"scripts/box.sh"	"cosign verify-blob-attestation \"$out"	"cosign verify-blob \"$out"	"box"	"a pin script that no longer verifies the attestation"
+"scripts/box.sh"	"git ls-remote"	"git remote"	"box"	"a pin script that no longer asks where the tag points"
