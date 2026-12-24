@@ -56,12 +56,12 @@ behind() {
 }
 heard() { grep -cx "/$1" "$W/heard"; }
 written_down() {
-  python3 -I - "$NIGHT" "$1" <<'PY'
+  python3 -I - "$NIGHT" "$1" "$PROBES" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("night", sys.argv[1])
 night = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(night)
-print(len((night.stopped(sys.argv[2]) or {}).get("at_start", set()) & set(night.PROBES)))
+print(len((night.stopped(sys.argv[2]) or {}).get("at_start", set()) & set(sys.argv[3].split())))
 PY
 }
 

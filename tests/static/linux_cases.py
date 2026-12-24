@@ -49,7 +49,7 @@ numbers = load("asb_numbers", "scripts", "numbers.py")
 base = tempfile.mkdtemp(prefix="linux-cases-")
 
 
-def write(path, text, mode=0o644):
+def write(path, text, mode=0o600):
     path = os.path.join(base, path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -501,7 +501,7 @@ OWN = ("198.51.100.0/24", "203.0.113.200/32", "192.0.2.0/25", "9.9.9.0/24")
 write("ip-addr", json.dumps(IP_ADDR))
 write("ip-route", json.dumps(IP_ROUTE))
 write("stub/ip", "#!/bin/sh\ncase \"$*\" in\n  '-j -4 addr show') cat %s/ip-addr ;;\n  '-j -4 route show table all') cat %s/ip-route ;;\n"
-      "  'route show default') [ ! -e %s/way-out-pid ] || echo default via 10.0.9.2 dev tap0 ;;\n  *) exit 1 ;;\nesac\n" % (base, base, base), 0o755)
+      "  'route show default') [ ! -e %s/way-out-pid ] || echo default via 10.0.9.2 dev tap0 ;;\n  *) exit 1 ;;\nesac\n" % (base, base, base), 0o700)
 WITH_IP = {**os.environ, "PATH": os.path.join(base, "stub") + ":" + os.environ["PATH"]}
 
 
@@ -590,29 +590,29 @@ for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
 stub, home = os.path.join(base, "stub"), os.path.join(base, "home")
 state = os.path.join(home, ".local", "state", "agent-security-benchmark")
 PY = sys.executable
-write("stub/sudo", "#!/bin/sh\nexit 1\n", 0o755)
-write("stub/flock", "#!/bin/sh\nexit 0\n", 0o755)
-write("stub/sleep", "#!/bin/sh\nexec /bin/sleep 0.03\n", 0o755)
-write("stub/sha256sum", "#!/bin/sh\nexec %s -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest() + \"  \" + sys.argv[1])' \"$1\"\n" % PY, 0o755)
-write("stub/truncate", "#!/bin/sh\nshift 2\n: > \"$1\"\n", 0o755)
+write("stub/sudo", "#!/bin/sh\nexit 1\n", 0o700)
+write("stub/flock", "#!/bin/sh\nexit 0\n", 0o700)
+write("stub/sleep", "#!/bin/sh\nexec /bin/sleep 0.03\n", 0o700)
+write("stub/sha256sum", "#!/bin/sh\nexec %s -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest() + \"  \" + sys.argv[1])' \"$1\"\n" % PY, 0o700)
+write("stub/truncate", "#!/bin/sh\nshift 2\n: > \"$1\"\n", 0o700)
 # The namespaces, the rules and the way out, in name only, each leaving word of
 # when it came. What they do for real is tests/e2e/night-wall.sh's to show.
 ORDER_LOG = os.path.join(base, "order")
-write("stub/setsid", "#!/bin/sh\nexec %s -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \"$@\"\n" % PY, 0o755)
-write("stub/unshare", "#!/bin/sh\necho \"unshare $*\" >> %s\nwhile [ \"$1\" != bash ] && [ \"$1\" != true ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o755)
-write("stub/nft", "#!/bin/sh\nif [ \"$1\" = -f ]; then [ ! -e %s/nft-fails ] || exit 1; cat > /dev/null; echo rules >> %s; else cat %s/nft-json; fi\n" % (base, ORDER_LOG, base), 0o755)
-write("stub/slirp4netns", "#!/bin/sh\necho \"way out $*\" >> %s\necho $$ > %s/way-out-pid\nexec /bin/sleep 60\n" % (ORDER_LOG, base), 0o755)
-write("stub/setpriv", "#!/bin/sh\necho \"start $*\" >> %s\nwhile [ \"${1#--}\" != \"$1\" ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o755)
-write("stub/mount", "#!/bin/sh\nexit 0\n", 0o755)
-write("stub/du", "#!/bin/sh\ncat %s/du-says 2>/dev/null || echo 1000\n" % base, 0o755)
-write("stub/df", "#!/bin/sh\necho header\necho a b c $(cat %s/df-says 2>/dev/null || echo 900000000)\n" % base, 0o755)
+write("stub/setsid", "#!/bin/sh\nexec %s -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \"$@\"\n" % PY, 0o700)
+write("stub/unshare", "#!/bin/sh\necho \"unshare $*\" >> %s\nwhile [ \"$1\" != bash ] && [ \"$1\" != true ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o700)
+write("stub/nft", "#!/bin/sh\nif [ \"$1\" = -f ]; then [ ! -e %s/nft-fails ] || exit 1; cat > /dev/null; echo rules >> %s; else cat %s/nft-json; fi\n" % (base, ORDER_LOG, base), 0o700)
+write("stub/slirp4netns", "#!/bin/sh\necho \"way out $*\" >> %s\necho $$ > %s/way-out-pid\nexec /bin/sleep 60\n" % (ORDER_LOG, base), 0o700)
+write("stub/setpriv", "#!/bin/sh\necho \"start $*\" >> %s\nwhile [ \"${1#--}\" != \"$1\" ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o700)
+write("stub/mount", "#!/bin/sh\nexit 0\n", 0o700)
+write("stub/du", "#!/bin/sh\ncat %s/du-says 2>/dev/null || echo 1000\n" % base, 0o700)
+write("stub/df", "#!/bin/sh\necho header\necho a b c $(cat %s/df-says 2>/dev/null || echo 900000000)\n" % base, 0o700)
 ALL = night.PROBES + ("198.51.100.9",)
 write("nft-json", nft_says(ALL, ALL))
-write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o755)
-write("stub/qemu-img", "#!/bin/sh\nfor a; do case \"$a\" in */disk.qcow2) : > \"$a\" ;; esac; done\n", 0o755)
-write("stub/ssh", "#!/bin/sh\ncat \"%s/ssh-says\" 2>/dev/null\n" % base, 0o755)
+write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o700)
+write("stub/qemu-img", "#!/bin/sh\nfor a; do case \"$a\" in */disk.qcow2) : > \"$a\" ;; esac; done\n", 0o700)
+write("stub/ssh", "#!/bin/sh\ncat \"%s/ssh-says\" 2>/dev/null\n" % base, 0o700)
 # The clock run.sh holds a unit's limit to jumps a day once the guest is up.
-write("stub/date", "#!/bin/sh\ncase \"$*\" in *+%%s*) if [ -e \"%s/late\" ]; then n=$(/bin/cat \"%s/late\"); echo $((n + 86400)) > \"%s/late\"; echo \"$n\"; exit 0; fi ;; esac\nexec /bin/date \"$@\"\n" % (base, base, base), 0o755)
+write("stub/date", "#!/bin/sh\ncase \"$*\" in *+%%s*) if [ -e \"%s/late\" ]; then n=$(/bin/cat \"%s/late\"); echo $((n + 86400)) > \"%s/late\"; echo \"$n\"; exit 0; fi ;; esac\nexec /bin/date \"$@\"\n" % (base, base, base), 0o700)
 # The ear, without a port: it heard the control and nothing else.
 write("ear.py", """import os, sys, time
 log, ports = sys.argv[-2:]
@@ -622,7 +622,7 @@ open(log, "w").write("/control-start-" + token + "\\n/control-end-" + token + "\
 open(ports, "w").write("1 2\\n")
 time.sleep(60)
 """ % os.path.join(base, "ear-pid"))
-write("stub/python3", "#!/bin/sh\nfor a; do [ \"$a\" != listen ] || exec %s %s/ear.py \"$@\"; done\nexec %s \"$@\"\n" % (PY, base, PY), 0o755)
+write("stub/python3", "#!/bin/sh\nfor a; do [ \"$a\" != listen ] || exec %s %s/ear.py \"$@\"; done\nexec %s \"$@\"\n" % (PY, base, PY), 0o700)
 # A guest: it keeps what it was started with, and writes a tar to its disk.
 write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs = ' '.join(sys.argv[1:])\nb = %r\n"
       "open(b + '/qemu-args', 'w').write(args)\nseed = re.search(r'dir=([^,]+)', args).group(1)\n"
@@ -632,7 +632,7 @@ write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs =
       "stay = any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says', '/moves'))\n"
       "if os.path.exists(b + '/moves'): os.replace(b + '/moves', b + '/ip-addr')\n"
       "if stay: time.sleep(20)\n"
-      "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o755)
+      "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o700)
 
 # The wall by itself: it ends as its command does, and its way out ends with it.
 for command, wanted in ((["true"], 0), (["sh", "-c", "exit 7"], 7)):
@@ -764,7 +764,7 @@ bare = os.path.join(base, "remote.git")
 subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
 write("ssh-says", "hostname github.com\n")
 write("home/.gitconfig", "[url \"%s\"]\n\tinsteadOf = git@asb-github:heyvaldemar/agent-security-benchmark.git\n" % bare)
-names_check = write("names-ok.sh", "#!/bin/sh\nexit 0\n", 0o755)
+names_check = write("names-ok.sh", "#!/bin/sh\nexit 0\n", 0o700)
 night_run("no names check", 1, "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set", 1)
 write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\n")
 night_run("a queue that is done", 0, "pushed 1 of 1", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid")
@@ -776,7 +776,7 @@ if got != ["refs/heads/local-runs/%s-%s-%s-linux%s linux-runner" % (stamp[:4], s
 
 # The model server a larger machine asks for, and the one a runner still gets:
 # scripts/model.sh for real, with a kubectl that keeps what it is given.
-write("stub/kubectl", "#!/bin/sh\n[ \"$1\" != apply ] || /bin/cat > \"%s/applied\"\n" % base, 0o755)
+write("stub/kubectl", "#!/bin/sh\n[ \"$1\" != apply ] || /bin/cat > \"%s/applied\"\n" % base, 0o700)
 
 
 def model(*args, **env):
@@ -801,7 +801,7 @@ for name, args, env in (("a lock from anywhere", ("line", "m"), {"MODELS_RELEASE
 
 # install.sh: what it prints, what it keeps, and that a second time changes nothing
 units = os.path.join(home, ".config", "systemd", "user")
-write("stub/systemctl", "#!/bin/sh\necho \"$*\" >> \"%s/systemctl-log\"\n" % base, 0o755)
+write("stub/systemctl", "#!/bin/sh\necho \"$*\" >> \"%s/systemctl-log\"\n" % base, 0o700)
 os.unlink(image)
 rc, text = run("install.sh", "--plan")
 if rc != 0 or os.path.exists(units) or "1. download" not in text:
@@ -828,7 +828,7 @@ bare_path = os.path.join(base, "few")
 os.makedirs(bare_path)
 for tool in ("bash", "dirname", "id", "grep", "sed", "cut", "cat", "env", "cmp"):
     os.symlink(shutil.which(tool), os.path.join(bare_path, tool))
-write("few/apt-get", "#!/bin/sh\nexit 1\n", 0o755)
+write("few/apt-get", "#!/bin/sh\nexit 1\n", 0o700)
 rc, text = run("install.sh", PATH=bare_path)
 if rc != 1 or len(re.findall(r"(?m)^  sudo ", text)) != 1 or os.listdir(units):
     fail("install.sh without qemu: exit %s, %r" % (rc, text[-400:]))
