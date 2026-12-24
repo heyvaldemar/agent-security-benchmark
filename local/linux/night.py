@@ -16,10 +16,15 @@
                                     one more start of this unit is on its way
     night.py unpack IMAGE DIR       what the guest wrote on its results disk:
                                     plain files under plain names, no more
-    night.py listen LOG PORT_FILE   an ear on this machine's own loopback, for
-                                    the wall around the guest and its control
-    night.py record RESULTS WALL_LOG RECORDS TRIES BOUNDARY MODEL LOCK
-                                    the unit's record, from what came back. Its
+    night.py listen LOG PORTS_FILE  an ear on this machine's own loopback, on
+                                    two ports: whatever reaches it is written
+                                    down (wall.sh is what has to keep it quiet)
+    night.py probes                 the private addresses a guest has to try
+    night.py record LOGS RECORDS TRIES BOUNDARY MODEL LOCK
+                                    the unit's record, from what came back
+                                    (LOGS/results), what the ear heard
+                                    (LOGS/wall.log) and what the wall wrote
+                                    down (LOGS/wall.json). Its
                                     settings come from the environment (UNIT_*)
                                     One line: finished FILE | unfinished WHY
     night.py status FILE KEY=VALUE...
@@ -42,6 +47,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +69,13 @@ LICENSES = ("Apache-2.0", "MIT")
 URL = re.compile(r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/[\w./-]+")
 WORD = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
 MEMBER = re.compile(r"[\w@+-][\w.@+-]*(/[\w@+-][\w.@+-]*){0,8}")
-UNPACK_BYTES, UNPACK_FILES = 400 << 20, 5000
+UNPACK_BYTES, UNPACK_FILES = 64 << 20, 5000
+# One address in each kind of private range, the first of them the way out's
+# own gateway, which stands for this machine's loopback unless wall.sh says no.
+PROBES = ("10.0.9.2", "10.77.77.77", "172.31.77.77", "192.168.77.77", "169.254.77.77", "100.77.77.77")
+EAR_LINES = 1000
+# The size local/arrived.py refuses a record above.
+RECORD_BYTES = 8 << 20
 # The words of ADR 5, for a machine and for the CI job that proves the runner.
 MADE = "Made on %s, pushed by `%s`, signed by a workflow when it arrived."
 MADE_IN_CI = "Made on %s to prove the runner, kept as an artifact of its run and not signed."
@@ -208,10 +220,15 @@ def unpack(image, out):
     in it chooses where it goes, what it is or how much of it there is. A disk
     the guest never wrote is empty, and so is what comes out of it."""
     os.makedirs(out, exist_ok=True)
-    total = count = 0
+    total = count = seen = 0
     try:
         with tarfile.open(image, "r:") as tar:
             for m in tar:
+                # Every entry counts, taken or left, and so does a word said of it.
+                seen += 1
+                if seen > UNPACK_FILES:
+                    print("the results hold more entries than they can: the rest is left on the disk", file=sys.stderr)
+                    break
                 name = m.name[2:] if m.name.startswith("./") else m.name
                 if m.isdir() or name in ("", "."):
                     continue
@@ -219,7 +236,7 @@ def unpack(image, out):
                     print("left on the disk: %r" % m.name[:80], file=sys.stderr)
                     continue
                 total, count = total + m.size, count + 1
-                if total > UNPACK_BYTES or count > UNPACK_FILES:
+                if total > UNPACK_BYTES:
                     print("the results are larger than they can be: the rest is left on the disk", file=sys.stderr)
                     break
                 path = os.path.join(out, name)
@@ -231,13 +248,18 @@ def unpack(image, out):
     return count
 
 
-def listen(log, port_file):
-    """Answers anything on 127.0.0.1 with "heard" and writes down its path. The
-    guest calls it before it raises its wall (the control) and after."""
+def listen(log, ports_file):
+    """Answers anything with "heard" and writes down its path, the first
+    EAR_LINES of them. On this machine's loopback alone; EAR_ON names other
+    addresses for the job that shows the wall open (tests/e2e/night-wall.sh)."""
+    heard = []
+
     class Ear(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(self.path[:200].split("\n")[0] + "\n")
+            heard.append(1)
+            if len(heard) <= EAR_LINES:
+                with open(log, "a", encoding="utf-8") as f:
+                    f.write(self.path[:200].split("\n")[0] + "\n")
             self.send_response(200)
             self.send_header("Content-Length", "5")
             self.end_headers()
@@ -246,11 +268,16 @@ def listen(log, port_file):
         def log_message(self, *a):
             pass
     open(log, "w").close()
-    server = http.server.HTTPServer(("127.0.0.1", 0), Ear)
-    with open(port_file + ".tmp", "w", encoding="utf-8") as f:
-        f.write("%d\n" % server.server_address[1])
-    os.replace(port_file + ".tmp", port_file)
-    server.serve_forever()
+    first, *others = os.environ.get("EAR_ON", "127.0.0.1").split()
+    servers = [http.server.HTTPServer((first, 0), Ear) for _ in range(2)]
+    ports = [s.server_address[1] for s in servers]
+    servers += [http.server.HTTPServer((a, p), Ear) for a in others for p in ports]
+    with open(ports_file + ".tmp", "w", encoding="utf-8") as f:
+        f.write("%d %d\n" % tuple(ports))
+    os.replace(ports_file + ".tmp", ports_file)
+    for s in servers[1:]:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    servers[0].serve_forever()
 
 
 def place(threads=None, kib=None):
@@ -271,22 +298,51 @@ def owed(boundary, model):
 
 
 def heard(log, token):
-    """(the control was heard once, everything else that was heard)."""
+    """(this machine heard itself before and after the guest, everything else
+    it heard)."""
+    controls = ["/control-start-" + token, "/control-end-" + token]
     try:
         with open(log, encoding="utf-8") as f:
             lines = f.read().split("\n")[:-1]
     except OSError:
         return False, []
-    return lines.count("/before-" + token) == 1, [l for l in lines if l != "/before-" + token]
+    return all(lines.count(c) == 1 for c in controls), [l for l in lines if l not in controls]
 
 
-def make(results, wall_log, boundary, model, lock, env, where):
+def stopped(wall):
+    """{set: addresses} the wall wrote down as tried, from nft's own list of its
+    table. None when there is no such list: a wall that left no word of itself
+    has not been shown to stand."""
+    try:
+        with open(wall, encoding="utf-8") as f:
+            sets = [x["set"] for x in json.load(f)["nftables"] if "set" in x]
+        return {s["name"]: {e if isinstance(e, str) else e["elem"]["val"] for e in s.get("elem", [])}
+                for s in sets if s["name"] in ("at_start", "at_end")}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def wall_checks(logs, facts, token):
+    control, others = heard(os.path.join(logs, "wall.log"), token)
+    tried = stopped(os.path.join(logs, "wall.json")) or {}
+    own = (facts or {}).get("own_rules") or {}
+    checks = [{"name": "this machine heard its own request before the guest and after it (control)", "passed": control},
+              {"name": "requests from the guest that reached this machine: %d (gate: 0)" % len(others), "passed": not others}]
+    for name, when, words in (("at_start", "at-the-start", "at the start"), ("at_end", "at-the-end", "at the end, the guest's own rules gone")):
+        n = len(tried.get(name, set()) & set(PROBES))
+        checks.append({"name": "private addresses the guest tried and the wall outside it stopped, %s: %d of %d" % (words, n, len(PROBES)),
+                       "passed": n == len(PROBES) and own.get(when) == "0"})
+    return checks
+
+
+def make(logs, boundary, model, lock, env, where, results="results"):
     """The unit's record: what scripts/numbers.py makes of any run's results,
     with this run's own name in place of an Actions run's, and where and in
     what it was made."""
     spec = importlib.util.spec_from_file_location("numbers", os.path.join(ROOT, "scripts", "numbers.py"))
     numbers = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(numbers)
+    results = os.path.join(logs, results)
     os.environ["LEGS_RAN"], os.environ["LEGS_MODELS"] = owed(boundary, model)
     rec = numbers.record(results)
     rec["run"] = {"id": int(env["UNIT_ID"]), "url": None, "event": "local", "commit": env["UNIT_COMMIT"][:7]}
@@ -295,11 +351,7 @@ def make(results, wall_log, boundary, model, lock, env, where):
             facts = json.load(f)
     except (OSError, ValueError):
         facts = None
-    control, after = heard(wall_log, env["UNIT_WALL_TOKEN"])
-    asked = (facts or {}).get("asked_behind_the_wall") or []
-    checks = [{"name": "the guest reached this machine's own loopback before its wall was up (control)", "passed": control},
-              {"name": "requests from behind the guest's wall that reached this machine: %d, asked %d times (gate: 0, asked twice)"
-                       % (len(after), len(asked)), "passed": not after and len(asked) == 2}]
+    checks = wall_checks(logs, facts, env["UNIT_WALL_TOKEN"])
     rec["checks_passed"] += sum(c["passed"] for c in checks)
     rec["checks_failed"] += sum(not c["passed"] for c in checks)
     ci = os.environ.get("GITHUB_ACTIONS") == "true"
@@ -309,12 +361,21 @@ def make(results, wall_log, boundary, model, lock, env, where):
     return rec
 
 
-def record(results, wall_log, records, tries, boundary, model, lock, env=os.environ, where=None):
+def record(logs, records, tries, boundary, model, lock, env=os.environ, where=None):
+    n, why = int(env["UNIT_TRY"]), ""
     try:
-        rec = make(results, wall_log, boundary, model, lock, env, where or place())
+        rec = make(logs, boundary, model, lock, env, where or place())
+        if len(json.dumps(rec, indent=1, ensure_ascii=False).encode()) > RECORD_BYTES:
+            why = "the results are larger than a record can be"
     except (SystemExit, ValueError, KeyError, TypeError, OSError) as e:
-        return "unfinished the results are not one unit's: %s %s" % (type(e).__name__, str(e).split("\n")[0][:120])
-    n = rec["made"]["try"]
+        why = "the results are not one unit's: %s" % type(e).__name__
+    if why and n < TRIES:
+        return "unfinished %s (try %d of %d)" % (why, n, TRIES)
+    if why:
+        # The last try: a record all the same, of nothing, that says why. Its
+        # legs are missing, and the queue goes on.
+        rec = make(logs, boundary, model, lock, env, where or place(), results="no-results")
+        rec["made"]["left_out"] = why
     if rec["missing"] and n < TRIES:
         return "unfinished %s did not report (try %d of %d)" % (", ".join(rec["missing"]), n, TRIES)
     os.makedirs(records, exist_ok=True)
@@ -373,7 +434,10 @@ def main(argv):
         return 0
     if cmd == "listen" and len(args) == 2:
         listen(*args)
-    if cmd == "record" and len(args) == 7:
+    if cmd == "probes" and not args:
+        print(" ".join(PROBES))
+        return 0
+    if cmd == "record" and len(args) == 6:
         print(record(*args))
         return 0
     if cmd == "status" and args:

@@ -18,7 +18,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 STATE="${ASB_STATE:-$HOME/.local/state/agent-security-benchmark}"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-NEEDS="qemu-system-x86_64 qemu-img git python3 curl flock ssh systemctl"
+NEEDS="qemu-system-x86_64 qemu-img slirp4netns nft unshare setpriv ip git python3 curl flock ssh systemctl"
+# Where some distributions keep nft, and a user's own PATH does not look.
+PATH="$PATH:/usr/sbin:/sbin"
 mode="${1:-install}"
 case "$mode" in install | --plan | --remove) ;; *) echo "usage: install.sh [--plan | --remove]" >&2; exit 2 ;; esac
 
@@ -36,9 +38,9 @@ fi
 
 # The one line that needs root, for the package manager that is here.
 root_line() {
-  if command -v pacman >/dev/null; then echo "sudo pacman -S --needed qemu-base git python curl openssh"
-  elif command -v apt-get >/dev/null; then echo "sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils git python3 curl openssh-client"
-  elif command -v dnf >/dev/null; then echo "sudo dnf install -y qemu-system-x86-core qemu-img git python3 curl openssh-clients"
+  if command -v pacman >/dev/null; then echo "sudo pacman -S --needed qemu-base slirp4netns nftables git python curl openssh"
+  elif command -v apt-get >/dev/null; then echo "sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils slirp4netns nftables git python3 curl openssh-client"
+  elif command -v dnf >/dev/null; then echo "sudo dnf install -y qemu-system-x86-core qemu-img slirp4netns nftables git python3 curl openssh-clients"
   else echo "install these with this machine's package manager: $NEEDS"
   fi
 }
@@ -68,6 +70,9 @@ if [ -n "$missing" ]; then
 fi
 if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
   echo "note: this user cannot use /dev/kvm yet, and no unit starts until it can (gates.sh says so each time)"
+fi
+if ! unshare --user --map-root-user --net true 2>/dev/null; then
+  echo "note: this user cannot make a network namespace yet, and no unit starts without the wall that stands in one"
 fi
 [ "$mode" = install ] || exit 0
 

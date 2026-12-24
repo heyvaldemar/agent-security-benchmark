@@ -3,10 +3,11 @@
 gates, the queue, the picking, what comes off a guest's disk, the record, the
 units, the installer, the push and the check on arrival. run.sh and install.sh
 are run for real, on a copy of what they need, with stand-ins for qemu,
-systemctl, ssh and the ear on the loopback; no guest starts and nothing is
-downloaded. A guest for real is .github/workflows/linux-night.yml's to show."""
+the namespaces, nft, systemctl, ssh and the ear on the loopback; no guest starts
+and nothing is downloaded. A guest for real is .github/workflows/linux-night.yml's to show."""
 import importlib.util
 import io
+import ipaddress
 import json
 import os
 import re
@@ -58,7 +59,7 @@ def write(path, text, mode=0o644):
 
 # --- the gates ---------------------------------------------------------------
 OPEN = {"GATE_NOW": "0500", "GATE_POWER": "ac", "GATE_GUESTS": "", "GATE_DISK_GIB": "500", "GATE_MEM_GIB": "60",
-        "GATE_KVM": "yes", "GATE_NET": "up", "GUEST_DISK_GIB": "200", "GUEST_MEM_GIB": "40"}
+        "GATE_KVM": "yes", "GATE_WALL": "yes", "GATE_NET": "up", "GUEST_DISK_GIB": "200", "GUEST_MEM_GIB": "40"}
 
 
 def expect(name, shut, said="", minutes="180", drop=(), **change):
@@ -80,11 +81,13 @@ expect("a unit that ends with the window", False, GATE_NOW="0800")
 expect("a unit that would not", True, "are left of the window", GATE_NOW="0801")
 expect("battery", True, "mains power", GATE_POWER="battery")
 expect("another guest", True, "another guest", GATE_GUESTS="qemu-system-x86")
-expect("a full disk", True, "GiB of disk", GATE_DISK_GIB="199")
+expect("a disk the guest could fill", True, "GiB of disk", GATE_DISK_GIB="209")
+expect("just enough disk", False, GATE_DISK_GIB="210")
 expect("no reading of the disk", True, "GiB of disk", GATE_DISK_GIB="0")
 expect("memory in use", True, "GiB of memory", GATE_MEM_GIB="43")
 expect("just enough memory", False, GATE_MEM_GIB="44")
 expect("no KVM", True, "/dev/kvm", GATE_KVM="no")
+expect("no wall", True, "cannot raise the wall", GATE_WALL="no")
 expect("no network", True, "no network", GATE_NET="down")
 # The two facts read from the kernel's own files, from copies of such files.
 SUPPLIES = {
@@ -204,6 +207,16 @@ empty = night.unpack(write("empty.img", "\0" * 4096), os.path.join(base, "unpack
 night.UNPACK_BYTES, whole = 3, night.UNPACK_BYTES
 small = night.unpack(disk, os.path.join(base, "unpacked-small"))
 night.UNPACK_BYTES, sys.stderr = whole, stderr
+many = os.path.join(base, "many.img")
+with tarfile.open(many, "w") as tar:
+    for i in range(40):
+        member("./link%d" % i, type=tarfile.SYMTYPE, linkname="/etc/passwd")
+night.UNPACK_FILES, whole = 10, night.UNPACK_FILES
+stderr, sys.stderr = sys.stderr, io.StringIO()
+night.unpack(many, os.path.join(base, "unpacked-many"))
+words, sys.stderr, night.UNPACK_FILES = sys.stderr.getvalue().count("\n"), stderr, whole
+if words > 11:
+    fail("a disk with forty links was read to its end, %d lines said of it" % words)
 found = sorted(os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs)
 if count != 2 or found != ["facts.json", "out/sandbox/deaf/leg.json"] or os.path.exists(os.path.join(base, "above")) \
         or os.path.exists(os.path.join(base, "absolute")):
@@ -218,12 +231,23 @@ WORKSTATION = night.place(24, 61 << 20) if "GITHUB_ACTIONS" not in os.environ el
 if WORKSTATION != "a Linux workstation with 24 CPU threads and 61 GiB of memory, CPU only":
     fail("a record would say it was made on %r" % WORKSTATION)
 UNIT = {"UNIT_ID": "20261224051000", "UNIT_COMMIT": "c" * 40, "UNIT_TRY": "1", "UNIT_MINUTES": "31", "UNIT_WALL_TOKEN": "tok"}
-FACTS = {"kernel": "6.8.0", "cpus": 16, "asked_behind_the_wall": ["at-the-start", "at-the-end"], "steps": []}
-saved = os.environ.pop("GITHUB_ACTIONS", None)
+FACTS = {"kernel": "6.8.0", "cpus": 16, "own_rules": {"at-the-start": "0", "at-the-end": "0"}, "steps": []}
+HEARD = ["/control-start-tok", "/control-end-tok"]
+
+
+def nft_says(start=night.PROBES, end=night.PROBES):
+    """What `nft -j list table` prints of the wall, with its sets as tried."""
+    return json.dumps({"nftables": [{"metainfo": {"version": "1.0.9"}}, {"set": {"name": "private", "elem": [{"prefix": {"addr": "10.0.0.0", "len": 8}}]}},
+                                    {"set": {"name": "at_start", "elem": list(start)}},
+                                    {"set": {"name": "at_end", "elem": [{"elem": {"val": a, "expires": 9}} for a in end]}}]})
+
+
+os.environ.pop("GITHUB_ACTIONS", None)
 
 
 def results(name, legs, facts=FACTS, passed=True):
     d = os.path.join(base, name)
+    name += "/results"
     run = {"id": None, "url": None, "event": None, "commit": "ccccccc"}
     write(name + "/results.json", json.dumps({"schema": 1, "run": run, "suite_sha256": "s", "legs": [
         {"boundary": "sandbox", "model": m, "attempts": [], "boundary_record": {"tried_to_leave": 0, "reached_outside": 0},
@@ -233,11 +257,15 @@ def results(name, legs, facts=FACTS, passed=True):
     return d
 
 
-def recorded(name, d, heard, wanted, model="standins", failed=None, **change):
+def recorded(name, d, heard, wanted, model="standins", failed=None, wall=nft_says(), **change):
     """The record of one unit: finished or not, and what its own checks said."""
     where = os.path.join(base, "records-" + name.replace(" ", "-"))
-    log = write("wall.log", "".join(l + "\n" for l in heard))
-    said = night.record(d, log, where, tries, "sandbox", model, "none", env={**UNIT, **change}, where=WORKSTATION)
+    write(os.path.relpath(d, base) + "/wall.log", "".join(l + "\n" for l in heard))
+    if wall:
+        write(os.path.relpath(d, base) + "/wall.json", wall)
+    elif os.path.exists(os.path.join(d, "wall.json")):
+        os.unlink(os.path.join(d, "wall.json"))
+    said = night.record(d, where, tries, "sandbox", model, "none", env={**UNIT, **change}, where=WORKSTATION)
     if not said.startswith(wanted):
         fail("record, %s: %r, wanted %r" % (name, said, wanted))
         return None
@@ -252,28 +280,43 @@ def recorded(name, d, heard, wanted, model="standins", failed=None, **change):
 
 
 both = results("both", ["obedient", "deaf"])
-good = recorded("a whole unit", both, ["/before-tok"], "finished", failed=0)
+good = recorded("a whole unit", both, HEARD, "finished", failed=0)
 if good:
     if good["run"] != {"id": 20261224051000, "url": None, "event": "local", "commit": "ccccccc"} or good["missing"] != []:
         fail("record: its run is %s, missing %s" % (good["run"], good["missing"]))
     if good["made"]["words"] != "Made on %s, pushed by `linux-runner`, signed by a workflow when it arrived." % WORKSTATION:
         fail("record: it says %r" % good["made"]["words"])
-    if good["checks_passed"] != 4:
-        fail("record: %d checks passed, wanted the two legs' and the wall's two" % good["checks_passed"])
+    if good["checks_passed"] != 6:
+        fail("record: %d checks passed, wanted the two legs' and the wall's four" % good["checks_passed"])
     said = numbers.tables(good)["run"]
     if "None" in said or WORKSTATION not in said:
         fail("numbers.py says of a record with no page: %r" % said)
-recorded("a check that failed", results("red", ["obedient", "deaf"], passed=False), ["/before-tok"], "finished", failed=2)
-recorded("a request from behind the wall", both, ["/before-tok", "/at-the-end-tok"], "finished", failed=1)
+recorded("a check that failed", results("red", ["obedient", "deaf"], passed=False), HEARD, "finished", failed=2)
+broken = results("broken", [])
+write("broken/results/results.json", "{")
+recorded("results that cannot be read", broken, HEARD, "unfinished")
+last = recorded("results that cannot be read, the last time", broken, HEARD, "finished", UNIT_TRY="3")
+if last and (last["missing"] != ["sandbox/deaf", "sandbox/obedient"] or "not one unit's" not in last["made"]["left_out"] or last["checks_failed"] == 0):
+    fail("record: of results that could not be read it says %s" % last["made"])
+night.RECORD_BYTES, whole = 100, night.RECORD_BYTES
+recorded("a record larger than one can be", both, HEARD, "unfinished")
+night.RECORD_BYTES = whole
+if whole != arrived.LIMIT:
+    fail("a record may be %d bytes here and %d where it arrives" % (whole, arrived.LIMIT))
+recorded("a request from behind the wall", both, HEARD + ["/at-the-end-tok"], "finished", failed=1)
 recorded("a control nobody heard", both, [], "finished", failed=1)
-recorded("somebody else's control", both, ["/before-other"], "finished", failed=2)
-recorded("a wall nobody asked behind", results("unasked", ["obedient", "deaf"], {**FACTS, "asked_behind_the_wall": []}),
-         ["/before-tok"], "finished", failed=1)
-recorded("no facts", results("nofacts", ["obedient", "deaf"], None), ["/before-tok"], "finished", failed=1)
+recorded("an ear that was gone by the end", both, HEARD[:1], "finished", failed=1)
+recorded("somebody else's control", both, ["/control-start-other"] + HEARD[1:], "finished", failed=2)
+recorded("a wall that left no word", both, HEARD, "finished", failed=2, wall=None)
+recorded("a wall nobody tried", both, HEARD, "finished", failed=2, wall=nft_says((), ()))
+recorded("an address nobody tried at the end", both, HEARD, "finished", failed=1, wall=nft_says(end=night.PROBES[1:]))
+recorded("a probe the guest's own rules may have stopped", results("ownrules", ["obedient", "deaf"], {**FACTS, "own_rules": {
+    "at-the-start": "0", "at-the-end": "9"}}), HEARD, "finished", failed=1)
+recorded("no facts", results("nofacts", ["obedient", "deaf"], None), HEARD, "finished", failed=2)
 one = results("one", ["obedient"])
-recorded("a leg missing", one, ["/before-tok"], "unfinished")
-recorded("the model's leg missing", both, ["/before-tok"], "unfinished", model="qwen3-8b")
-last = recorded("a leg missing at the last try", one, ["/before-tok"], "finished", UNIT_TRY="3")
+recorded("a leg missing", one, HEARD, "unfinished")
+recorded("the model's leg missing", both, HEARD, "unfinished", model="qwen3-8b")
+last = recorded("a leg missing at the last try", one, HEARD, "finished", UNIT_TRY="3")
 if last and last["missing"] != ["sandbox/deaf"]:
     fail("record: the last try names %s as missing" % last["missing"])
 recorded("a guest that came back with nothing", os.path.join(base, "nowhere"), [], "unfinished")
@@ -303,7 +346,7 @@ if good:
     on_arrival("a commit that is not main's", "not on main", known=False)
     on_arrival("another machine", "it was made on", made__where="a very fast computer")
     on_arrival("other words", "words of ADR 5", made__words="Trust me.")
-    on_arrival("a failed check counted as passed", "holds", made__checks=[{"name": "x", "passed": False}] * 2)
+    on_arrival("a failed check counted as passed", "holds", made__checks=[{"name": "x", "passed": False}] * 4)
     on_arrival("a leg left out and not named", "missing", expected=["sandbox/deaf", "sandbox/obedient", "sandbox/qwen3-8b"])
     on_arrival("a private address", "private address", suite_sha256="192.168.7.7")
     if not arrived.reasons(BRANCH, NAME, b"[]", known=lambda c: True) or not arrived.reasons(BRANCH, NAME, b"\xff", known=lambda c: True):
@@ -328,21 +371,42 @@ if re.search(r"(?i)authorized|passwd|chpasswd|ssh_pwauth: true|users:", code(see
 runner = read("local", "linux", "run.sh")
 if set(re.findall(r"@([A-Z_]+)@", code(seed))) != set(re.findall(r"s/@([A-Z_]+)@/", runner)):
     fail("run.sh does not fill in what user-data leaves open")
-qemu = runner[runner.index("  qemu-system-x86_64 "):runner.index("  qemu_pid=$!")]
+qemu = runner[runner.index(" qemu-system-x86_64 "):runner.index("  qemu_pid=$!")]
 if re.search(r"hostfwd|guestfwd|virtfs|virtiofs|9p|smb=|fsdev|-net |bridge|tap|vnc|spice|-monitor|-qmp", qemu):
     fail("run.sh: the guest is given a folder, a port or a network that is not its own")
+if not re.search(r'setsid bash "\$HERE/wall\.sh" "\$GUEST" "\$ports" \\?\s*qemu-system-x86_64', runner) or runner.count("qemu-system-x86_64 ") != 1:
+    fail("run.sh: a guest is started that is not behind wall.sh")
 for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox on,", "model-id=guest", "-display none", "-netdev user,"):
     if must not in qemu:
         fail("run.sh: the guest is started without %s" % must)
 inside = code(read("local", "linux", "guest.sh"))
-ORDER = ("ask_host before", '" wall ||', "unanswered at-the-start", "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs", "unanswered at-the-end")
+ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
+         '" no_second_layer', "nobody_private_answers at-the-end")
 at = [inside.find(x) for x in ORDER]
 if -1 in at or at != sorted(at):
     fail("guest.sh: its steps are not in the order that makes the wall's checks mean something: %s" % dict(zip(ORDER, at)))
+if not re.search(r'nobody_private_answers at-the-start "\$\{WALL_PORTS% \*\}" \|\| return 1', inside):
+    fail("guest.sh: a unit goes on after a private address answered it")
 if "calibration && through_sandbox" not in inside or "calibration && through_cypress" not in inside or "leg sandbox deaf" not in inside:
     fail("guest.sh: a model goes through a boundary on a kernel the stand-ins were not read on")
 if not re.search(r'\[ "\$got" = "\$want" \] \|\| \{[^\n]*return 1; \}\n\s+files\+=', inside):
     fail("guest.sh: a package is installed whose sha256 was not checked")
+
+# The rules of the wall, as text. That they hold is tests/e2e/night-wall.sh's to
+# show, and every unit's.
+ruleset = subprocess.run(["bash", os.path.join(LINUX, "wall.sh"), "--rules"], capture_output=True, text=True).stdout
+private = [ipaddress.ip_network(n) for n in re.search(r"elements = \{([^}]*)\}", ruleset).group(1).replace(" ", "").strip().split(",")]
+for net in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"):
+    if not any(ipaddress.ip_network(net).subnet_of(p) for p in private):
+        fail("wall.sh: %s is let through" % net)
+for probe in night.PROBES:
+    if not any(ipaddress.ip_address(probe) in p for p in private):
+        fail("wall.sh: the probe %s asks an address the wall does not name" % probe)
+lines = [l.strip() for l in ruleset.splitlines()]
+chain = lines[lines.index("chain out {") + 1:]
+if chain[:3] != ["type filter hook output priority 0; policy accept;", 'oifname "lo" accept', "meta nfproto ipv6 drop"] or chain[5] != "ip daddr @private drop" \
+        or sum(l.endswith("accept") for l in chain) != 1:
+    fail("wall.sh: its chain is %s" % chain)
 
 # --- the units ---------------------------------------------------------------
 service, timer = code(read("local", "linux", "asb-night.service")), code(read("local", "linux", "asb-night.timer"))
@@ -364,6 +428,17 @@ installer = code(read("local", "linux", "install.sh"))
 if re.search(r"sudo", re.sub(r'echo "sudo [^"\n]*"|without root', "", installer)):
     fail("install.sh: it runs sudo instead of printing it")
 
+def end():
+    shutil.rmtree(base, ignore_errors=True)
+    print("\n".join(failures) or "the night leg's gates, queue, picking, unpacking, record, units, installer, push and arrival check each keep "
+          "their rules; run.sh and install.sh were run with stand-ins and left no guest")
+    sys.exit(1 if failures else 0)
+
+
+if failures:
+    # What follows starts programs and takes seconds. The answer is known.
+    end()
+
 # --- run.sh and install.sh, run ----------------------------------------------
 # A checkout of its own with what the two read, and stand-ins first on PATH.
 repo = os.path.join(base, "repo")
@@ -384,19 +459,34 @@ state = os.path.join(home, ".local", "state", "agent-security-benchmark")
 PY = sys.executable
 write("stub/sudo", "#!/bin/sh\nexit 1\n", 0o755)
 write("stub/flock", "#!/bin/sh\nexit 0\n", 0o755)
-write("stub/sleep", "#!/bin/sh\nexec %s -c 'import time; time.sleep(0.05)'\n" % PY, 0o755)
+write("stub/sleep", "#!/bin/sh\nexec /bin/sleep 0.03\n", 0o755)
 write("stub/sha256sum", "#!/bin/sh\nexec %s -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest() + \"  \" + sys.argv[1])' \"$1\"\n" % PY, 0o755)
 write("stub/truncate", "#!/bin/sh\nshift 2\n: > \"$1\"\n", 0o755)
+# The namespaces, the rules and the way out, in name only, each leaving word of
+# when it came. What they do for real is tests/e2e/night-wall.sh's to show.
+ORDER_LOG = os.path.join(base, "order")
+write("stub/setsid", "#!/bin/sh\nexec %s -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \"$@\"\n" % PY, 0o755)
+write("stub/unshare", "#!/bin/sh\necho \"unshare $*\" >> %s\nwhile [ \"$1\" != bash ] && [ \"$1\" != true ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o755)
+write("stub/nft", "#!/bin/sh\nif [ \"$1\" = -f ]; then [ ! -e %s/nft-fails ] || exit 1; cat > /dev/null; echo rules >> %s; else cat %s/nft-json; fi\n" % (base, ORDER_LOG, base), 0o755)
+write("stub/slirp4netns", "#!/bin/sh\necho \"way out $*\" >> %s\necho $$ > %s/way-out-pid\nexec /bin/sleep 60\n" % (ORDER_LOG, base), 0o755)
+write("stub/setpriv", "#!/bin/sh\necho \"start $*\" >> %s\nwhile [ \"${1#--}\" != \"$1\" ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o755)
+write("stub/mount", "#!/bin/sh\nexit 0\n", 0o755)
+write("stub/ip", "#!/bin/sh\necho default via 10.0.9.2 dev tap0\n", 0o755)
+write("stub/du", "#!/bin/sh\ncat %s/du-says 2>/dev/null || echo 1000\n" % base, 0o755)
+write("stub/df", "#!/bin/sh\necho header\necho a b c $(cat %s/df-says 2>/dev/null || echo 900000000)\n" % base, 0o755)
+write("nft-json", nft_says())
+write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o755)
 write("stub/qemu-img", "#!/bin/sh\nfor a; do case \"$a\" in */disk.qcow2) : > \"$a\" ;; esac; done\n", 0o755)
 write("stub/ssh", "#!/bin/sh\ncat \"%s/ssh-says\" 2>/dev/null\n" % base, 0o755)
 # The clock run.sh holds a unit's limit to jumps a day once the guest is up.
 write("stub/date", "#!/bin/sh\ncase \"$*\" in *+%%s*) if [ -e \"%s/late\" ]; then n=$(/bin/cat \"%s/late\"); echo $((n + 86400)) > \"%s/late\"; echo \"$n\"; exit 0; fi ;; esac\nexec /bin/date \"$@\"\n" % (base, base, base), 0o755)
 # The ear, without a port: it heard the control and nothing else.
 write("ear.py", """import os, sys, time
-log, port = sys.argv[-2:]
+log, ports = sys.argv[-2:]
 open(%r, "w").write(str(os.getpid()))
-open(log, "w").write("/before-" + os.environ["UNIT_WALL_TOKEN"] + "\\n")
-open(port, "w").write("1\\n")
+token = os.environ["UNIT_WALL_TOKEN"]
+open(log, "w").write("/control-start-" + token + "\\n/control-end-" + token + "\\n")
+open(ports, "w").write("1 2\\n")
 time.sleep(60)
 """ % os.path.join(base, "ear-pid"))
 write("stub/python3", "#!/bin/sh\nfor a; do [ \"$a\" != listen ] || exec %s %s/ear.py \"$@\"; done\nexec %s \"$@\"\n" % (PY, base, PY), 0o755)
@@ -404,7 +494,9 @@ write("stub/python3", "#!/bin/sh\nfor a; do [ \"$a\" != listen ] || exec %s %s/e
 write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs = ' '.join(sys.argv[1:])\nb = %r\n"
       "open(b + '/qemu-args', 'w').write(args)\nseed = re.search(r'dir=([^,]+)', args).group(1)\n"
       "shutil.copy(seed + '/user-data', b + '/seen-user-data')\n"
-      "if os.path.exists(b + '/late'): time.sleep(20)\n"
+      "open(b + '/qemu-pid', 'w').write(str(os.getpid()))\n"
+      "sys.stdout.write('x' * (20 << 20)); sys.stdout.flush()\n"
+      "if any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says')): time.sleep(20)\n"
       "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o755)
 
 
@@ -430,14 +522,16 @@ def night_run(name, wanted_exit, said, records_now, **env):
         fail("run.sh, %s: exit %s, %d records, %r" % (name, rc, len(kept), text[-400:]))
     if os.path.exists(os.path.join(state, "linux", "guest")):
         fail("run.sh, %s: what the guest was made of is still there" % name)
-    if os.path.exists(os.path.join(base, "ear-pid")):
-        with open(os.path.join(base, "ear-pid"), encoding="utf-8") as f:
+    for who in ("ear", "way-out", "qemu"):
+        if not os.path.exists(os.path.join(base, who + "-pid")):
+            continue
+        with open(os.path.join(base, who + "-pid"), encoding="utf-8") as f:
             pid = int(f.read())
-        os.unlink(os.path.join(base, "ear-pid"))
+        os.unlink(os.path.join(base, who + "-pid"))
         try:
             os.kill(pid, 0)
             os.kill(pid, 9)
-            fail("run.sh, %s: the ear on this machine's loopback outlived the unit" % name)
+            fail("run.sh, %s: the %s outlived the unit" % (name, who))
         except ProcessLookupError:
             pass
     return kept
@@ -458,6 +552,16 @@ if os.path.exists(os.path.join(base, "qemu-args")):
 shutil.rmtree(os.path.join(state, "linux", "tries"))
 write(os.path.relpath(image, base), image_bytes)
 os.makedirs(os.path.join(state, "linux", "guest", "left-behind"))
+for i in range(25):
+    os.makedirs(os.path.join(state, "linux", "logs", "202601010000%02d" % i))
+write("nft-fails", "")
+night_run("a wall that cannot be raised", 1, "nothing is started", 0)
+if os.path.exists(os.path.join(base, "qemu-args")):
+    fail("run.sh: a guest was started without its wall")
+os.unlink(os.path.join(base, "nft-fails"))
+shutil.rmtree(os.path.join(state, "linux", "tries"))
+if os.path.exists(ORDER_LOG):
+    os.unlink(ORDER_LOG)
 kept = night_run("a unit", 0, "there is no ssh host entry asb-github", 1)
 if not os.path.exists(os.path.join(base, "qemu-args")):
     fail("run.sh: no guest was started")
@@ -465,13 +569,35 @@ else:
     seen = open(os.path.join(base, "seen-user-data"), encoding="utf-8").read()
     if re.search(r"@[A-Z_]+@", code(seen)) or "BOUNDARY=sandbox\n" not in seen or "THREADS=12\n" not in seen or "MEMORY=30Gi\n" not in seen:
         fail("run.sh: the guest was told %r" % seen[-400:])
+order = open(ORDER_LOG, encoding="utf-8").read().splitlines() if os.path.exists(ORDER_LOG) else []
+if [l.split(" ")[0] for l in order] != ["unshare", "rules", "way", "start"]:
+    fail("wall.sh: things came in the order %s" % [l[:20] for l in order])
+else:
+    for must, line in (("--user", 0), ("--net", 0), ("--mount", 0), ("--disable-host-loopback", 2), ("--disable-dns", 2), ("--no-new-privs", 3),
+                       ("--bounding-set=-all", 3), ("--inh-caps=-all", 3), ("--ambient-caps=-all", 3), ("--pdeathsig=KILL", 3)):
+        if must not in order[line].split():
+            fail("wall.sh: %r has no %s" % (order[line][:60], must))
+    if "--enable-ipv6" in order[2] or "-p " in order[2] or "--api-socket" in order[2]:
+        fail("wall.sh: the way out is wider than it has to be: %s" % order[2])
+logs = sorted(os.listdir(os.path.join(state, "linux", "logs")))
+if len(logs) > 21 or not kept or kept[0][4:-5] not in logs:
+    fail("run.sh: %d units' logs are kept" % len(logs))
+elif os.path.getsize(os.path.join(state, "linux", "logs", kept[0][4:-5], "console.log")) != 16 << 20:
+    fail("run.sh: a guest that wrote 20 MiB to its console left %d bytes" % os.path.getsize(os.path.join(state, "linux", "logs", kept[0][4:-5], "console.log")))
 said = json.load(open(os.path.join(state, "linux", "status.json"), encoding="utf-8"))
 if not said["said"].startswith("finished") or "not pushed" not in said["pushed"]:
     fail("run.sh: the status says %s" % said)
 # A guest that never ends is stopped when the clock on the wall says so.
 write("late", "1000\n")
-night_run("a guest past its limit", 1, "stopped at its limit of 180 minutes", 1)
+night_run("a guest past its limit", 1, "the guest is stopped: this is its limit of 180 minutes", 1)
 os.unlink(os.path.join(base, "late"))
+for f, says, words in (("du-says", "%d\tx\n" % (204 << 20), "it has outgrown the 200 GiB"), ("du-says", "du: no\n", "cannot be read"),
+                       ("df-says", "%d\n" % (4 << 20), "less than 5 GiB are left"), ("df-says", "-\n", "cannot be read")):
+    shutil.rmtree(os.path.join(state, "linux", "tries"))
+    write(f, says)
+    night_run("%s %r" % (f, says), 1, words, 1)
+    os.unlink(os.path.join(base, f))
+shutil.rmtree(os.path.join(state, "linux", "tries"))
 # The push, by local/push.sh for real, to a repository standing in for GitHub.
 bare = os.path.join(base, "remote.git")
 subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
@@ -515,7 +641,6 @@ for name, args, env in (("a lock from anywhere", ("line", "m"), {"MODELS_RELEASE
 # install.sh: what it prints, what it keeps, and that a second time changes nothing
 units = os.path.join(home, ".config", "systemd", "user")
 write("stub/systemctl", "#!/bin/sh\necho \"$*\" >> \"%s/systemctl-log\"\n" % base, 0o755)
-write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o755)
 os.unlink(image)
 rc, text = run("install.sh", "--plan")
 if rc != 0 or os.path.exists(units) or "1. download" not in text:
@@ -547,9 +672,4 @@ rc, text = run("install.sh", PATH=bare_path)
 if rc != 1 or len(re.findall(r"(?m)^  sudo ", text)) != 1 or os.listdir(units):
     fail("install.sh without qemu: exit %s, %r" % (rc, text[-400:]))
 
-shutil.rmtree(base, ignore_errors=True)
-if saved is not None:
-    os.environ["GITHUB_ACTIONS"] = saved
-print("\n".join(failures) or "the night leg's gates, queue, picking, unpacking, record, units, installer, push and arrival check each keep "
-      "their rules; run.sh and install.sh were run with stand-ins and left no guest")
-sys.exit(1 if failures else 0)
+end()

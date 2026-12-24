@@ -33,7 +33,8 @@
 #             starts nothing at load and carries nothing
 #   linux     the night leg on a Linux workstation (ADR 7): its gates shut and open, its
 #             queue's lines held to its rules and to the verified locks they name, the
-#             guest given no folder, no port and no login, what comes off its disk
+#             guest given no folder, no port and no login, the wall outside it and
+#             the limits on what it can grow here, what comes off its disk
 #             and into a record, the units, the installer, and what a workflow
 #             checks before it signs a record on arrival; run.sh and install.sh
 #             are run with stand-ins (tests/static/linux_cases.py)

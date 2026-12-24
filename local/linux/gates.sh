@@ -19,6 +19,8 @@
 #   GATE_DISK_GIB    free GiB where the guest's disk is made (GATE_STATE)
 #   GATE_MEM_GIB     GiB of memory available
 #   GATE_KVM         "yes" or "no"
+#   GATE_WALL        "yes" or "no": wall.sh has what it needs, and this user may
+#                    make a network namespace without root
 #   GATE_NET         "up" or "down"
 #   GUEST_DISK_GIB   what the guest's disk may grow to
 #   GUEST_MEM_GIB    what the guest is given
@@ -26,7 +28,8 @@
 set -u
 
 minutes="${1:?usage: gates.sh MINUTES}"
-disk_need="${GUEST_DISK_GIB:-200}"
+# Beside what the guest's disk may grow to, what has to stay free.
+disk_need=$((${GUEST_DISK_GIB:-200} + 10))
 # Beside the guest, what is left for everything else on the machine.
 mem_need=$((${GUEST_MEM_GIB:-40} + 4))
 
@@ -84,7 +87,7 @@ fi
 
 disk="${GATE_DISK_GIB:-$(df -Pk "${GATE_STATE:-$HOME}" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')}"
 if [ "${disk:-0}" -lt "$disk_need" ]; then
-  echo "${disk:-0} GiB of disk are free and the guest may use $disk_need"
+  echo "${disk:-0} GiB of disk are free and $disk_need are needed"
   exit 1
 fi
 
@@ -97,6 +100,17 @@ fi
 kvm="${GATE_KVM:-$([ -r /dev/kvm ] && [ -w /dev/kvm ] && echo yes || echo no)}"
 if [ "$kvm" != yes ]; then
   echo "this user cannot use /dev/kvm"
+  exit 1
+fi
+
+can_wall() {
+  PATH="$PATH:/usr/sbin:/sbin"
+  for c in slirp4netns nft setpriv ip; do command -v "$c" >/dev/null || return 1; done
+  [ -r /dev/net/tun ] && [ -w /dev/net/tun ] && unshare --user --map-root-user --net true 2>/dev/null
+}
+wall="${GATE_WALL:-$(can_wall && echo yes || echo no)}"
+if [ "$wall" != yes ]; then
+  echo "this user cannot raise the wall the guest runs behind"
   exit 1
 fi
 

@@ -3,11 +3,12 @@
 # cloud-init as root (user-data); the legs themselves run as the image's own
 # user, who has sudo without a password, as on a GitHub runner.
 #
-#   1. a wall on the guest's network card: nothing goes to a private address,
-#      so what runs here cannot reach the machine it runs on or anything
-#      beside it, only the internet and the resolver. The machine listens on
-#      its own loopback: it has to hear one request made before the wall (the
-#      control) and nothing after
+#   1. the wall around the guest is not in it (wall.sh). What is here asks it:
+#      a request to one address in each kind of private range, with no rule of
+#      the guest's own in the way, at the start and again at the end. None may
+#      be answered, and the wall writes down that each was tried. In between,
+#      rules on the guest's own network card are a second layer, and the last
+#      request comes after they are gone
 #   2. Docker and bzip2 by guest.lock, each file refused unless its sha256 is
 #      the pinned one. Nothing is installed by name
 #   3. the unit: the same scripts, in the same order, as the jobs of
@@ -21,7 +22,8 @@ set -uo pipefail
 . /etc/asb-unit
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RESULTS=/results
-HOST=10.0.2.2
+# The guest's own card's resolver, the one private address a second layer has
+# to leave open.
 RESOLVER=10.0.2.3
 
 # step NAME COMMAND...: the command, its seconds and its exit code, for the
@@ -38,24 +40,37 @@ step() {
 }
 
 # --- as root -----------------------------------------------------------------
-ask_host() { [ "$(curl -s -m 5 "http://$HOST:$WALL_PORT/$1-$WALL_TOKEN")" = heard ]; }
-# Asked and not answered, which is written down: a wall nobody asked behind
-# has not been shown.
-unanswered() {
-  if ask_host "$1"; then echo "the machine answered from behind the wall"; return 1; fi
-  echo "$1" >>"$RESULTS/asked-behind-the-wall"
+# One request to each address of WALL_PROBES on one port. How many rules of the
+# guest's own stood in the way is written down first: a probe that a rule in
+# here stopped says nothing of the wall outside.
+nobody_private_answers() {
+  local when="$1" port="$2" a answered=0
+  iptables -t mangle -S | grep -c ASB >"$RESULTS/own-rules-$when"
+  for a in $WALL_PROBES; do
+    if curl -s -m 4 -o /dev/null "http://$a:$port/$when-$WALL_TOKEN"; then echo "$a answered"; answered=1; fi
+  done
+  return "$answered"
 }
-wall() {
+# The same program, the same way out, an address that is not private.
+somebody_public_answers() { curl -fsS -m 20 --retry 3 -o /dev/null https://github.com; }
+second_layer() {
   local card net
   card="$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
   [ -n "$card" ] || return 1
   # After every other table, for the guest's own packets and its pods' alike.
+  iptables -t mangle -N ASB || return 1
   for net in udp tcp; do
-    iptables -t mangle -A POSTROUTING -o "$card" -d "$RESOLVER" -p "$net" --dport 53 -j ACCEPT || return 1
+    iptables -t mangle -A ASB -d "$RESOLVER" -p "$net" --dport 53 -j RETURN || return 1
   done
   for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 224.0.0.0/4; do
-    iptables -t mangle -A POSTROUTING -o "$card" -d "$net" -j DROP || return 1
+    iptables -t mangle -A ASB -d "$net" -j DROP || return 1
   done
+  iptables -t mangle -A POSTROUTING -o "$card" -j ASB
+}
+no_second_layer() {
+  local card
+  card="$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+  iptables -t mangle -D POSTROUTING -o "$card" -j ASB && iptables -t mangle -F ASB && iptables -t mangle -X ASB
 }
 quiet() { systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service; }
 docker_by_the_lock() {
@@ -93,7 +108,7 @@ steps = [dict(zip(("seconds", "exit", "step"), (int(s), int(e), n))) for s, e, n
 json.dump({"kernel": os.uname().release, "cpus": os.cpu_count(), "memory_gib": round(kib / 1048576), "kvm": os.path.exists("/dev/kvm"),
            "docker": said("docker", "version", "--format", "{{.Server.Version}}"), "swap_lines": len(open("/proc/swaps").readlines()) - 1,
            "model_threads": int(threads), "model_memory_limit": memory,
-           "asked_behind_the_wall": lines("asked-behind-the-wall"), "steps": steps},
+           "own_rules": {w: (lines("own-rules-" + w) or [None])[0] for w in ("at-the-start", "at-the-end")}, "steps": steps},
           open(os.path.join(out, "facts.json"), "w"), indent=1)
 PY
 }
@@ -105,16 +120,17 @@ hand_over() {
 as_root() {
   mkdir -p "$RESULTS"
   trap hand_over EXIT
-  step "the machine hears a request before the wall (control)" ask_host before || return 1
-  step "a wall between the guest and every private address" wall || return 1
-  step "the machine hears nothing from behind it" unanswered at-the-start || return 1
+  step "a public address answers (control)" somebody_public_answers || return 1
+  step "no private address does, with no rule of the guest's own" nobody_private_answers at-the-start "${WALL_PORTS% *}" || return 1
+  step "a second layer, on the guest's own card" second_layer || return 1
   step "nothing updates itself during a unit" quiet
   step "Docker and bzip2, by guest.lock" docker_by_the_lock || return 1
   step "no swap, as the sandbox's own run requires" swapoff -a || return 1
   step "the limits a runner has" limits
   chown -R ubuntu:ubuntu "$ROOT" "$RESULTS"
   sudo -u ubuntu -H bash "$ROOT/local/linux/guest.sh" legs
-  step "and still nothing, after the unit" unanswered at-the-end
+  step "the second layer goes" no_second_layer
+  step "and still no private address answers" nobody_private_answers at-the-end "${WALL_PORTS#* }"
 }
 
 # --- as the user -------------------------------------------------------------

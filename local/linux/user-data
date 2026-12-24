@@ -16,7 +16,8 @@ write_files:
       UNIT_COMMIT=@COMMIT@
       THREADS=@THREADS@
       MEMORY=@MEMORY@
-      WALL_PORT=@WALL_PORT@
+      WALL_PORTS="@WALL_PORTS@"
+      WALL_PROBES="@WALL_PROBES@"
       WALL_TOKEN=@WALL_TOKEN@
 runcmd:
   - [bash, -c, "exec >/dev/ttyS0 2>&1; mkdir -p /opt/asb && tar -xf /dev/disk/by-id/virtio-asb-input -C /opt/asb && bash /opt/asb/local/linux/guest.sh; sync; systemctl poweroff"]

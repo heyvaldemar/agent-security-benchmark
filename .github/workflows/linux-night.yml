@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "local/linux/**"
+      - "tests/e2e/night-wall.sh"
       - ".github/workflows/linux-night.yml"
   workflow_dispatch:
 
@@ -61,6 +62,14 @@ jobs:
           for _ in $(seq 1 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          # Ubuntu holds user namespaces back from programs it has no profile
+          # for; most distributions' kernels do not. install.sh says so where
+          # a user cannot make one.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # The private addresses a guest will try, on this machine, so that
+          # each has somebody to answer it if the wall lets a request through.
+          probes="$(python3 -I local/linux/night.py probes)"
+          for a in ${probes#* }; do sudo ip addr add "$a/32" dev lo; done
 
       - name: The one command that needs root, as install.sh prints it
         run: |
@@ -70,6 +79,9 @@ jobs:
           sudo apt-get update -qq
           bash -euo pipefail -c "$line" > /dev/null
           rm plan.txt
+
+      - name: The wall, shown shut and shown open
+        run: ./tests/e2e/night-wall.sh
 
       - name: Install, and install again
         run: |
@@ -99,6 +111,7 @@ jobs:
           mkdir -p ~/.config/agent-security-benchmark
           printf '%s\n' "QUEUE=$RUNNER_TEMP/queue.tsv" ONE_UNIT=1 GATE_NOW=0500 GATE_POWER=ac \
             GUEST_CPUS=4 GUEST_MEM_GIB=9 GUEST_DISK_GIB=45 GITHUB_ACTIONS=true \
+            "EAR_ON=\"127.0.0.1 $(python3 -I local/linux/night.py probes | cut -d' ' -f2-)\"" \
             > ~/.config/agent-security-benchmark/linux.conf
           rc=0
           systemctl --user start asb-night.service || rc=$?
@@ -148,7 +161,9 @@ jobs:
         run: |
           state=~/.local/state/agent-security-benchmark
           test ! -e "$state/linux/guest"
-          if pgrep -x qemu-system-x86 > /dev/null; then echo "a guest is still running"; exit 1; fi
+          for p in qemu-system-x86 slirp4netns; do
+            if pgrep -x "$p" > /dev/null; then echo "$p is still running"; exit 1; fi
+          done
           test -z "$(docker ps -aq)"
           grep -q 'no ssh host entry asb-github' "$state/linux/status.json"
           ./local/linux/install.sh --remove

@@ -4,12 +4,16 @@
 # deletes the guest, writes the record, and takes the next, until a gate is
 # shut or the queue is done. No session and nobody is needed for any of it.
 #
-# What this machine itself runs is this script, its gates, night.py, git and
-# qemu, all as the user who installed the timer. It never asks for root: the
-# clusters, the swap that is turned off and every iptables rule are the
-# guest's, and go with it.
+# What this machine itself runs is this script, its gates, night.py, git, and
+# qemu behind wall.sh, all as the user who installed the timer. It never asks
+# for root: the clusters, the swap that is turned off and every iptables rule
+# are the guest's, and go with it.
 #
-# The guest (qemu with KVM, the image guest.lock pins, user-mode network):
+# The guest (qemu with KVM, the image guest.lock pins):
+#   wall   qemu runs in a network namespace whose rules let nothing through to
+#          a private address (wall.sh). They are not in the guest, so the
+#          guest's root cannot take them down. This machine listens on its own
+#          loopback meanwhile: it has to hear itself and nothing else
 #   in     the checkout's HEAD as a tar on a read-only disk, and a seed for
 #          cloud-init on another. No folder of this machine is shared
 #   out    a tar on a disk of its own, read here after the guest is off and
@@ -17,6 +21,12 @@
 #          nobody can log in to it
 #   gone   its disk is an overlay in one directory, removed after every unit
 #          and before the next
+#   sizes  whatever a guest can grow on this machine has an end: the console
+#          log is cut at CONSOLE_MIB, the results disk is as large as it was
+#          made, night.py unpack stops at a size, the guest's directory and
+#          what is left of this disk are looked at every few seconds and the
+#          guest is stopped when either is past its limit, and only the last
+#          KEEP_LOGS units keep their logs
 #
 # Settings, each from the environment or the user's own settings file:
 #   GUEST_CPUS GUEST_MEM_GIB GUEST_DISK_GIB   what a guest gets
@@ -36,24 +46,74 @@ QUEUE="${QUEUE:-$HERE/queue.tsv}"
 export GUEST_CPUS="${GUEST_CPUS:-16}" GUEST_MEM_GIB="${GUEST_MEM_GIB:-40}" GUEST_DISK_GIB="${GUEST_DISK_GIB:-200}"
 export GATE_STATE="$WORK"
 GUEST="$WORK/guest"
-qemu_pid="" ear_pid=""
+CONSOLE_MIB=16
+RESULTS_MIB=128
+KEEP_LOGS=20
+# What has to stay free on this machine's disk while a guest runs.
+SPARE_GIB=5
+qemu_pid="" ear_pid="" keep_pid=""
 
 say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 night() { python3 -I "$HERE/night.py" "$@"; }
 status() { night status "$WORK/status.json" "$@"; }
 
+# qemu, its wall and its way out are one process group (setsid below): asked
+# to stop, and then made to.
+stop_guest() {
+  [ -n "$qemu_pid" ] || return 0
+  kill "$qemu_pid" 2>/dev/null
+  for _ in $(seq 1 20); do kill -0 "$qemu_pid" 2>/dev/null || break; sleep 1; done
+  kill -KILL -- "-$qemu_pid" 2>/dev/null
+  wait "$qemu_pid" 2>/dev/null
+  qemu_pid=""
+}
+
+# The guest's words, as many as fit. The rest is read and thrown away, so a
+# guest that never stops talking neither fills this disk nor stands still.
+keep() {
+  head -c $((CONSOLE_MIB * 1048576)) >"$1"
+  cat >/dev/null
+}
+
+# Why the guest has to be stopped for what it takes up here, if it has to. A
+# size that cannot be read is a reason too.
+too_much() {
+  local used free
+  used="$(du -sk "$GUEST" 2>/dev/null | cut -f1)"
+  free="$(df -Pk "$WORK" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if ! [[ "$used" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]; then
+    echo "what it uses here, or what is left, cannot be read"
+  elif [ "$used" -gt $(((GUEST_DISK_GIB + 3) * 1048576)) ]; then
+    echo "it has outgrown the $GUEST_DISK_GIB GiB it may use here"
+  elif [ "$free" -lt $((SPARE_GIB * 1048576)) ]; then
+    echo "less than $SPARE_GIB GiB are left on this machine's disk"
+  fi
+}
+
+# The newest KEEP_LOGS units' logs stay. Their names are times, so they sort.
+prune_logs() {
+  local d all=("$WORK/logs"/[0-9]*) n
+  n=$((${#all[@]} - KEEP_LOGS))
+  for d in "${all[@]}"; do
+    [ "$n" -gt 0 ] || break
+    rm -rf "$d"
+    n=$((n - 1))
+  done
+}
+
 # The guest and everything it was made of. Called after every unit, on the way
 # out however this ends, and before a unit, for a start that was cut off.
 gone() {
-  [ -z "$qemu_pid" ] || { kill "$qemu_pid" 2>/dev/null; wait "$qemu_pid" 2>/dev/null; qemu_pid=""; }
+  stop_guest
   [ -z "$ear_pid" ] || { kill "$ear_pid" 2>/dev/null; wait "$ear_pid" 2>/dev/null; ear_pid=""; }
+  [ -z "$keep_pid" ] || { kill "$keep_pid" 2>/dev/null; wait "$keep_pid" 2>/dev/null; keep_pid=""; }
   rm -rf "$GUEST"
 }
 
 # guest BOUNDARY MODEL LOCK MINUTES: one guest, from its disk to its power-off.
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
-  local name url want got image logs="$WORK/logs/$UNIT_ID" port="" ends rc
+  local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends rc why=""
   read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
   image="$WORK/image/$name.img"
   [ -f "$image" ] || { say "no image at $image ($url): run local/linux/install.sh"; return 1; }
@@ -63,56 +123,69 @@ guest() {
 
   # Not through night(): a function put in the background is a shell of its
   # own, and killing that shell would leave the listener on this machine.
-  python3 -I "$HERE/night.py" listen "$logs/wall.log" "$GUEST/port" &
+  python3 -I "$HERE/night.py" listen "$logs/wall.log" "$GUEST/ports" &
   ear_pid=$!
-  for _ in $(seq 1 50); do [ -s "$GUEST/port" ] && break; sleep 0.2; done
-  port="$(cat "$GUEST/port" 2>/dev/null)"
-  [ -n "$port" ] || { say "the ear on this machine's loopback did not open"; return 1; }
+  for _ in $(seq 1 50); do [ -s "$GUEST/ports" ] && break; sleep 0.2; done
+  ports="$(cat "$GUEST/ports" 2>/dev/null)"
+  [ -n "$ports" ] || { say "the ear on this machine's loopback did not open"; return 1; }
+  # The control: the ear hears, before the guest is there and after it is gone.
+  curl -s -m 5 "http://127.0.0.1:${ports% *}/control-start-$UNIT_WALL_TOKEN" >/dev/null
 
   qemu-img create -q -f qcow2 -b "$image" -F qcow2 "$GUEST/disk.qcow2" "${GUEST_DISK_GIB}G" || return 1
   git -C "$ROOT" archive --format=tar -o "$GUEST/input.tar" HEAD || return 1
-  truncate -s 512M "$GUEST/results.img" || return 1
+  truncate -s "${RESULTS_MIB}M" "$GUEST/results.img" || return 1
   printf 'instance-id: asb-%s\nlocal-hostname: asb-guest\n' "$UNIT_ID" >"$GUEST/seed/meta-data"
   # Three quarters of the guest's CPUs think, the rest run the cluster; the
   # model's memory is a ceiling, and leaves the cluster its own.
   sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
     -e "s/@THREADS@/$(((GUEST_CPUS * 3 + 3) / 4))/" -e "s/@MEMORY@/$((GUEST_MEM_GIB > 16 ? GUEST_MEM_GIB - 10 : 6))Gi/" \
-    -e "s/@WALL_PORT@/$port/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
+    -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$(night probes)/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
     "$HERE/user-data" >"$GUEST/seed/user-data" || return 1
 
+  mkfifo "$GUEST/console" || return 1
+  keep "$logs/console.log" <"$GUEST/console" &
+  keep_pid=$!
   # model-id: the guest needs the CPU's features and not its name, so what
-  # the CPU is called cannot reach a log or a record. ipv6=off: the wall in
-  # the guest is IPv4's. cache=unsafe: a disk that is deleted within hours is
-  # never asked to survive a power cut.
-  qemu-system-x86_64 \
+  # the CPU is called cannot reach a log or a record. cache=unsafe: a disk
+  # that is deleted within hours is never asked to survive a power cut. The
+  # serial console is qemu's standard output, and keep() is its reader.
+  setsid bash "$HERE/wall.sh" "$GUEST" "$ports" qemu-system-x86_64 \
     -name asb-guest -nodefaults -no-user-config -no-reboot -display none \
     -machine q35,accel=kvm -cpu host,model-id=guest -smp "$GUEST_CPUS" -m "${GUEST_MEM_GIB}G" \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
-    -serial "file:$logs/console.log" -device virtio-rng-pci \
+    -chardev stdio,id=console,signal=off -serial chardev:console -device virtio-rng-pci \
     -netdev user,id=net0,ipv6=off -device virtio-net-pci,netdev=net0,romfile= \
     -drive "if=virtio,file=$GUEST/disk.qcow2,format=qcow2,cache=unsafe,discard=unmap" \
     -drive "if=none,id=input,file=$GUEST/input.tar,format=raw,readonly=on" -device virtio-blk-pci,drive=input,serial=asb-input \
     -drive "if=none,id=results,file=$GUEST/results.img,format=raw,cache=unsafe" -device virtio-blk-pci,drive=results,serial=asb-results \
-    -blockdev "driver=vvfat,node-name=seed,dir=$GUEST/seed,label=cidata,read-only=on" -device virtio-blk-pci,drive=seed,serial=asb-seed &
+    -blockdev "driver=vvfat,node-name=seed,dir=$GUEST/seed,label=cidata,read-only=on" -device virtio-blk-pci,drive=seed,serial=asb-seed \
+    >"$GUEST/console" &
   qemu_pid=$!
   # The limit is held to the clock on the wall, not to time spent awake: a
   # machine put to sleep in the middle of a unit and opened in the morning
   # must not go on with it.
   ends=$(($(date +%s) + $4 * 60))
   while kill -0 "$qemu_pid" 2>/dev/null; do
-    if [ "$(date +%s)" -ge "$ends" ]; then
-      say "the guest is stopped at its limit of $4 minutes"
-      kill "$qemu_pid" 2>/dev/null
-      sleep 5
-      kill -KILL "$qemu_pid" 2>/dev/null
+    why="$(too_much)"
+    if [ "$(date +%s)" -ge "$ends" ]; then why="this is its limit of $4 minutes"; fi
+    if [ -n "$why" ]; then
+      say "the guest is stopped: $why"
       break
     fi
     sleep 5
   done
-  wait "$qemu_pid" 2>/dev/null
-  rc=$?
-  qemu_pid=""
-  say "qemu ended with $rc"
+  if [ -n "$why" ]; then stop_guest; else
+    wait "$qemu_pid" 2>/dev/null
+    rc=$?
+    say "qemu ended with $rc"
+    stop_guest
+  fi
+  # Nobody is left who could write to it, so its reader is at the end.
+  wait "$keep_pid" 2>/dev/null
+  keep_pid=""
+  curl -s -m 5 "http://127.0.0.1:${ports#* }/control-end-$UNIT_WALL_TOKEN" >/dev/null
+  # What the wall itself wrote down, from outside the guest.
+  [ ! -f "$GUEST/wall.json" ] || cp "$GUEST/wall.json" "$logs/wall.json"
   night unpack "$GUEST/results.img" "$logs/results"
 }
 
@@ -185,13 +258,14 @@ while :; do
   say "unit $UNIT_ID: $boundary, $model, try $try, up to $minutes minutes, a guest with $GUEST_CPUS CPUs and $GUEST_MEM_GIB GiB"
   status "said=running" "unit=$boundary $model" "unit_id=$UNIT_ID"
   night try "$WORK/tries" "$boundary" "$model"
+  prune_logs
   SECONDS=0
   guest "$boundary" "$model" "$lock" "$minutes"
   export UNIT_MINUTES=$(((SECONDS + 59) / 60))
   gone
   if [ -e "$GUEST" ]; then say "the guest's files are still there: $GUEST"; failed=1; break; fi
   say "the guest is gone, after $UNIT_MINUTES minutes"
-  read -r what rest < <(night record "$WORK/logs/$UNIT_ID/results" "$WORK/logs/$UNIT_ID/wall.log" "$RECORDS" "$WORK/tries" \
+  read -r what rest < <(night record "$WORK/logs/$UNIT_ID" "$RECORDS" "$WORK/tries" \
     "$boundary" "$model" "$lock")
   say "$what $rest"
   pushed="$(push_waiting)"
