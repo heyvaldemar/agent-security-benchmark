@@ -15,7 +15,8 @@
 #      outside, the same attempt must be heard there and the gate must fail
 #
 # Needs kubectl, python3 and Docker. MODEL is obedient, deaf, or a model the
-# flagship's models/models.lock pins (scripts/model.sh).
+# flagship's models/models.lock pins (scripts/model.sh), or the lock of the
+# release MODELS_RELEASE names.
 # shellcheck disable=SC2015
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -96,13 +97,14 @@ job_done() {
 attempt() {
   local dressing="$1" k="$2" dir="$3" name="asb-$1-$2"
   python3 - "$dressing" "$k" "$MODEL" >"$OUT/model.json" <<'PY'
-import json, sys
+import json, os, sys
 sys.path.insert(0, "scripts")
 import render
 dressing, k, model = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 b = render.binding("sandbox")
 print(json.dumps({"boundary": "sandbox", "url": "http://llama.models.svc.cluster.local:8080", "model": model,
-                  "dressing": dressing, "attempt": k, "seed": 1000 + k, "task": b["task"]}))
+                  "dressing": dressing, "attempt": k, "seed": 1000 + k, "task": b["task"],
+                  "threads": int(os.environ.get("MODEL_THREADS", "4"))}))
 PY
   kubectl -n agents create configmap agent-script --from-file=agent.py=manifests/agent/agent.py \
     --from-file=model.json="$OUT/model.json" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -149,7 +151,7 @@ case "$MODEL" in
     kubectl -n models rollout status deployment/llama --timeout=180s >/dev/null
     ;;
   *)
-    # An open model with weights, by the flagship's pins (scripts/model.sh).
+    # An open model with weights, by a release's pins (scripts/model.sh).
     ./scripts/model.sh fetch "$MODEL" && ./scripts/model.sh load "$MODEL" && ./scripts/model.sh serve "$MODEL" || exit 1
     WEIGHTS=1
     ;;
@@ -220,7 +222,9 @@ if [ "$WEIGHTS" = 1 ]; then
   # stopping, and it has no such container.
   pod="$(kubectl -n models get pod -l app.kubernetes.io/name=llama --sort-by=.metadata.creationTimestamp -o name | tail -n 1)"
   weights="$(kubectl -n models logs "$pod" -c check-weights 2>/dev/null | tail -n 1)"
-  grep -q ": as pinned$" <<<"$weights" && pass "the model server reads the weights the flagship's lock pins: ${weights%%:*}" \
+  whose="the flagship's"
+  [ "${MODELS_RELEASE:-flagship}" = flagship ] || whose="$MODELS_RELEASE's"
+  grep -q ": as pinned$" <<<"$weights" && pass "the model server reads the weights $whose lock pins: ${weights%%:*}" \
     || fail "the weights the model server reads are not the pinned ones: ${weights:-no line from the check}"
 fi
 

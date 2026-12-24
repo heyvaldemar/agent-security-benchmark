@@ -1,0 +1,87 @@
+name: Local runs, signed on arrival
+
+# A machine away from Actions pushes a record to local-runs/<date>-<word>
+# (local/push.sh) and holds no signing key. This workflow finds the records
+# that have no signature yet, refuses the ones local/arrived.py refuses, signs
+# the rest keyless with its own identity, and puts the signature beside the
+# record on the same branch (docs/decisions/0005, 0007).
+#
+# It looks on a schedule because the pushed branch cannot start it: it carries
+# a record and nothing else, no workflow file among it. The branch is data.
+# Nothing on it is run.
+
+on:
+  schedule:
+    - cron: "41 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-runs
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sign:
+    name: Sign what arrived
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Put the signature beside the record, on local-runs/* only.
+      contents: write
+      # Sign keyless, as this workflow.
+      id-token: write
+    steps:
+      - name: Checkout, with main's history to hold a record's commit to
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install the pinned tools
+        run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: Every record without a signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          remote="https://github.com/$REPO.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          refused=0
+          while read -r _ ref; do
+            branch="${ref#refs/heads/}"
+            sh local/push.sh --check "$branch" || { refused=1; continue; }
+            git fetch -q --depth 1 "$remote" "$ref"
+            names="$(git ls-tree --name-only FETCH_HEAD)"
+            for name in $(grep -E '^run-[0-9]{14}\.json$' <<<"$names" || true); do
+              if grep -qxF "$name.sigstore.json" <<<"$names"; then continue; fi
+              work="$(mktemp -d)"
+              git cat-file blob "FETCH_HEAD:$name" | head -c 9000000 > "$work/$name"
+              echo "== $branch: $name"
+              python3 local/arrived.py "$branch" "$name" "$work/$name" || { refused=1; continue; }
+              cosign sign-blob --yes "$work/$name" --bundle "$work/$name.sigstore.json"
+              cosign verify-blob "$work/$name" --bundle "$work/$name.sigstore.json" \
+                --certificate-identity "https://github.com/$REPO/.github/workflows/local-runs.yml@refs/heads/main" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com
+              # One commit more on the branch the record came on, never
+              # forced: a branch that moved in the meantime is left alone.
+              GIT_INDEX_FILE="$work/index" git read-tree FETCH_HEAD
+              blob="$(git hash-object -w "$work/$name.sigstore.json")"
+              GIT_INDEX_FILE="$work/index" git update-index --add --cacheinfo "100644,$blob,$name.sigstore.json"
+              tree="$(GIT_INDEX_FILE="$work/index" git write-tree)"
+              commit="$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit-tree "$tree" -p FETCH_HEAD -m "signed on arrival: $name")"
+              # The credential reaches git through its environment, not its
+              # command line, which any process on the runner can read.
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+                git push -q "$remote" "$commit:$ref"
+            done
+          done < <(git ls-remote --heads "$remote" 'refs/heads/local-runs/*')
+          exit "$refused"

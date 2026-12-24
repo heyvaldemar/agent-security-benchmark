@@ -1,0 +1,171 @@
+name: Linux night leg, proved on a runner
+
+# The night runner of docs/decisions/0007, end to end on a GitHub runner that
+# has /dev/kvm: installed the way the owner installs it, started through its
+# own user service, one unit in a guest, a record out, the guest gone. By hand,
+# or when the runner itself changes. What it measures is the runner, not a
+# model: the record is kept as an artifact, is not signed and is not published.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "local/linux/**"
+      - ".github/workflows/linux-night.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-night-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unit:
+    name: One unit in a guest (${{ matrix.boundary }}, ${{ matrix.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The queue's own first two lines, and the smallest open model.
+          - {boundary: sandbox, model: standins, lock: none}
+          - {boundary: runtimes, model: none, lock: none}
+          - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
+    env:
+      BOUNDARY: ${{ matrix.boundary }}
+      MODEL: ${{ matrix.model }}
+      LOCK: ${{ matrix.lock }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Room for a guest, and /dev/kvm for this user
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+          free -g | sed -n 2p
+          nproc
+          sudo chmod 666 /dev/kvm
+          # A user manager for a user nobody logged in as, which a person's
+          # own machine has from the login.
+          sudo loginctl enable-linger "$USER"
+          for _ in $(seq 1 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+
+      - name: The one command that needs root, as install.sh prints it
+        run: |
+          ./local/linux/install.sh --plan | tee plan.txt
+          line="$(grep -E '^  sudo ' plan.txt | sed 's/^  //')"
+          echo "running: $line"
+          sudo apt-get update -qq
+          bash -euo pipefail -c "$line" > /dev/null
+          rm plan.txt
+
+      - name: Install, and install again
+        run: |
+          ./local/linux/install.sh
+          ./local/linux/install.sh | tee again.txt
+          grep -q 'the guest.s image is here and is the pinned one' again.txt
+          grep -q 'the two user units are here and are this checkout.s' again.txt
+          rm again.txt
+          systemctl --user is-enabled asb-night.timer
+          systemctl --user list-timers asb-night.timer --no-pager
+
+      - name: A shut gate starts nothing and says why
+        run: |
+          GATE_POWER=battery GATE_NOW=0500 ./local/linux/run.sh | tee said.txt
+          grep -q 'skipped: not on mains power' said.txt
+          rm said.txt
+          test ! -e ~/.local/state/agent-security-benchmark/linux/guest
+          test -z "$(ls ~/.local/state/agent-security-benchmark/records)"
+
+      - name: The unit, through the timer's own service
+        run: |
+          # The queue is the unit alone, and the gates that ask about a night
+          # and a workstation are told what they would hear there. Disk,
+          # memory, KVM, other guests and the network are this machine's own.
+          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" 50 > "$RUNNER_TEMP/queue.tsv"
+          python3 local/linux/night.py rules "$RUNNER_TEMP/queue.tsv"
+          mkdir -p ~/.config/agent-security-benchmark
+          printf '%s\n' "QUEUE=$RUNNER_TEMP/queue.tsv" ONE_UNIT=1 GATE_NOW=0500 GATE_POWER=ac \
+            GUEST_CPUS=4 GUEST_MEM_GIB=9 GUEST_DISK_GIB=45 GITHUB_ACTIONS=true \
+            > ~/.config/agent-security-benchmark/linux.conf
+          rc=0
+          systemctl --user start asb-night.service || rc=$?
+          journalctl --user -u asb-night.service --no-pager -o cat | tail -60
+          cat ~/.local/state/agent-security-benchmark/linux/status.json
+          exit "$rc"
+
+      - name: The record, held to what it has to say
+        run: |
+          state=~/.local/state/agent-security-benchmark
+          python3 - "$state"/records/run-*.json <<'PY'
+          import json, os, sys
+          assert len(sys.argv) == 2, "one record wanted: %s" % sys.argv[1:]
+          rec = json.load(open(sys.argv[1]))
+          made = rec["made"]
+          print(made["words"])
+          print("minutes: %d, guest: %s" % (made["minutes"], {k: v for k, v in made["guest"].items() if k != "steps"}))
+          for s in made["guest"]["steps"]:
+              print("%5d s  exit %d  %s" % (s["seconds"], s["exit"], s["step"]))
+          for c in made["checks"]:
+              print("%s  %s" % ("ok  " if c["passed"] else "FAIL", c["name"]))
+          for c in [c for leg in rec["legs"] for c in leg.get("job_checks", leg["checks"])] + (rec.get("runtimes") or {}).get("checks", []):
+              if not c["passed"]:
+                  print("FAIL  " + c["name"])
+          if rec.get("runtimes"):
+              print("kata: %s" % rec["runtimes"]["kata"])
+          print("%d checks passed, %d failed, expected %s, missing %s" % (rec["checks_passed"], rec["checks_failed"], rec["expected"], rec["missing"]))
+          assert made["unit"]["boundary"] == os.environ["BOUNDARY"] and made["unit"]["model"] == os.environ["MODEL"]
+          assert rec["checks_failed"] == 0 and rec["checks_passed"] > 0 and rec["missing"] == []
+          assert made["guest"]["swap_lines"] == 0
+          PY
+          python3 scripts/numbers.py tables "$state"/records/run-*.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The check on arrival refuses it for where it was made, and for that alone
+        run: |
+          f="$(ls ~/.local/state/agent-security-benchmark/records/run-*.json)"
+          name="$(basename "$f")"
+          id="${name//[!0-9]/}"
+          git update-ref refs/remotes/origin/main HEAD
+          said="$(python3 local/arrived.py "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "$name" "$f" || true)"
+          echo "$said"
+          test "$(grep -c 'refused' <<<"$said")" = 1
+          grep -q 'it was made on a GitHub-hosted runner' <<<"$said"
+
+      - name: Nothing is left, and nothing was pushed
+        if: always()
+        run: |
+          state=~/.local/state/agent-security-benchmark
+          test ! -e "$state/linux/guest"
+          if pgrep -x qemu-system-x86 > /dev/null; then echo "a guest is still running"; exit 1; fi
+          test -z "$(docker ps -aq)"
+          grep -q 'no ssh host entry asb-github' "$state/linux/status.json"
+          ./local/linux/install.sh --remove
+          test ! -e ~/.config/systemd/user/asb-night.timer
+
+      - name: What the guest said
+        if: failure()
+        run: |
+          for f in ~/.local/state/agent-security-benchmark/linux/logs/*/console.log; do tail -n 150 "$f"; done || true
+
+      - name: Keep the record and the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-night-${{ matrix.boundary }}-${{ matrix.model }}
+          path: |
+            ~/.local/state/agent-security-benchmark/records
+            ~/.local/state/agent-security-benchmark/linux/logs
+            ~/.local/state/agent-security-benchmark/linux/status.json
+          if-no-files-found: ignore

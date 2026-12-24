@@ -7,8 +7,9 @@
 # airgap/images.txt), with the arguments its own model server runs with;
 # scripts/validate.sh models fails if the pin drifts from the release's. The
 # weights are an image of one file, mounted read-only, and the init container
-# hashes that file: any sha256 but the one the flagship's lock pins, and the
-# model server never starts.
+# hashes that file: any sha256 but the one the lock pins, and the model server
+# never starts. The threads and the memory are scripts/model.sh's: 4 and 6Gi
+# unless a larger machine says otherwise.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -59,7 +60,7 @@ spec:
       containers:
         - name: llama-server
           image: ghcr.io/ggml-org/llama.cpp:server-b11429@sha256:2f8ebc2dde83c4bd7e5c6d61efa57965e0d5a79d29802c246c4593740d9c04c1
-          args: ["-m", "/models/model.gguf", "--alias", "@ALIAS@", "--jinja", "-c", "8192", "-np", "1", "-t", "4",
+          args: ["-m", "/models/model.gguf", "--alias", "@ALIAS@", "--jinja", "-c", "8192", "-np", "1", "-t", "@THREADS@",
                  "--cache-ram", "512", "--reasoning", "off", "--host", "0.0.0.0", "--port", "8080"]
           ports:
             - {name: http, containerPort: 8080}
@@ -69,7 +70,7 @@ spec:
             failureThreshold: 60
           resources:
             requests: {cpu: 250m, memory: 1536Mi}
-            limits: {memory: 6Gi}
+            limits: {memory: @MODEL_MEMORY@}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

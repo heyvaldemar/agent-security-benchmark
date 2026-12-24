@@ -1,0 +1,18 @@
+# What the guest is made of (ADR 7), each file refused unless its sha256 is
+# the one here. Nothing is installed in it by name or by tag.
+#
+# image  the cloud image Ubuntu publishes, the only file the host downloads
+#        (local/linux/install.sh). Its hash is asked again before every unit
+# deb    downloaded and installed inside the guest (local/linux/guest.sh).
+#        Docker and buildx are the versions GitHub's own ubuntu-24.04 runner
+#        image lists (20261129.29.1), so a leg meets the same Docker in both
+#        places. bzip2 unpacks gVisor's bundle; the runner has it and the
+#        cloud image does not
+#
+# kind  name  url  sha256
+image ubuntu-24.04 https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
+deb containerd.io https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_1.7.29-1~ubuntu.24.04~noble_amd64.deb e1be8369c16c8dcc3c8e45ee9f3ff8322bd92ef735ec2ab60675877ab7cc262b
+deb docker-ce-cli https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_28.0.4-1~ubuntu.24.04~noble_amd64.deb b1069d84a0b4d9ecb196df7890e0aa872a738c227403507d0e9cb5aa7ce1568f
+deb docker-ce https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_28.0.4-1~ubuntu.24.04~noble_amd64.deb fd13d5ecb1e6019ed7ecb6c10b9df67e21ccac7c99906fc95111e8c43e9f2113
+deb docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.24.04~noble_amd64.deb a9ecd4ab59dbd52f395d07712a840bc7d145c5f8bec4880d5531e0443aeceba5
+deb bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-5.1ubuntu0.1_amd64.deb 60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e

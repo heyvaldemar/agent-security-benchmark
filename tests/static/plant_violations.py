@@ -25,9 +25,15 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # What a copy leaves behind: the git directory, a run's output, the pinned
-# tools and the downloaded archives. Nothing a check reads: the recorded legs
-# under tests/static/fixtures are logs, and they travel with the copy.
-IGNORE = shutil.ignore_patterns(".git", "out", "bin", "release", "kubeconfig", "work", "models")
+# tools, the downloaded archives and the models' weights (.cache/models, not a
+# release's own models/, whose lock a check reads). Nothing a check reads: the
+# recorded legs under tests/static/fixtures are logs, and they travel with the
+# copy.
+NAMES = shutil.ignore_patterns(".git", "out", "bin", "release", "kubeconfig", "work")
+
+
+def IGNORE(directory, names):
+    return NAMES(directory, names) | ({"models"} if os.path.basename(directory) == ".cache" else set())
 
 
 def unplanted():

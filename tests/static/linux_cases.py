@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""The Linux night leg (ADR 7), each of its rules shown broken and kept: the
+gates, the queue, the picking, what comes off a guest's disk, the record, the
+units, the installer, the push and the check on arrival. run.sh and install.sh
+are run for real, on a copy of what they need, with stand-ins for qemu,
+systemctl, ssh and the ear on the loopback; no guest starts and nothing is
+downloaded. A guest for real is .github/workflows/linux-night.yml's to show."""
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+LINUX = os.path.join(ROOT, "local", "linux")
+failures = []
+
+
+def fail(text):
+    failures.append(text)
+
+
+def load(name, *path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, *path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read(*path):
+    with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
+        return f.read()
+
+
+def code(text):
+    return re.sub(r"(?m)^\s*#.*$", "", text)
+
+
+night = load("night", "local", "linux", "night.py")
+arrived = load("arrived", "local", "arrived.py")
+numbers = load("asb_numbers", "scripts", "numbers.py")
+base = tempfile.mkdtemp(prefix="linux-cases-")
+
+
+def write(path, text, mode=0o644):
+    path = os.path.join(base, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, mode)
+    return path
+
+
+# --- the gates ---------------------------------------------------------------
+OPEN = {"GATE_NOW": "0500", "GATE_POWER": "ac", "GATE_GUESTS": "", "GATE_DISK_GIB": "500", "GATE_MEM_GIB": "60",
+        "GATE_KVM": "yes", "GATE_NET": "up", "GUEST_DISK_GIB": "200", "GUEST_MEM_GIB": "40"}
+
+
+def expect(name, shut, said="", minutes="180", drop=(), **change):
+    env = {"PATH": os.environ["PATH"], "HOME": base, **OPEN, **change}
+    for k in drop:
+        env.pop(k)
+    done = subprocess.run(["sh", os.path.join(LINUX, "gates.sh"), minutes], env=env, capture_output=True, text=True)
+    text = done.stdout.strip()
+    if done.returncode != (1 if shut else 0) or said not in text or bool(text) != shut:
+        fail("gates, %s: exit %s %r, wanted %s %r" % (name, done.returncode, text, "shut" if shut else "open", said))
+
+
+expect("everything open", False)
+expect("a minute before the window", True, "outside the window", GATE_NOW="0459")
+expect("the end is not in it", True, "outside the window", GATE_NOW="1100", minutes="0")
+expect("the afternoon", True, "outside the window", GATE_NOW="1530")
+expect("no clock", True, "cannot be read", GATE_NOW="soon")
+expect("a unit that ends with the window", False, GATE_NOW="0800")
+expect("a unit that would not", True, "are left of the window", GATE_NOW="0801")
+expect("battery", True, "mains power", GATE_POWER="battery")
+expect("another guest", True, "another guest", GATE_GUESTS="qemu-system-x86")
+expect("a full disk", True, "GiB of disk", GATE_DISK_GIB="199")
+expect("no reading of the disk", True, "GiB of disk", GATE_DISK_GIB="0")
+expect("memory in use", True, "GiB of memory", GATE_MEM_GIB="43")
+expect("just enough memory", False, GATE_MEM_GIB="44")
+expect("no KVM", True, "/dev/kvm", GATE_KVM="no")
+expect("no network", True, "no network", GATE_NET="down")
+# The two facts read from the kernel's own files, from copies of such files.
+SUPPLIES = {
+    "a desk machine": ({}, "ac"),
+    "plugged in": ({"AC": ("Mains", {"online": "1"}), "BAT0": ("Battery", {})}, "ac"),
+    "unplugged": ({"AC": ("Mains", {"online": "0"}), "BAT0": ("Battery", {})}, "battery"),
+    "charged over USB": ({"BAT0": ("Battery", {}), "ucsi": ("USB", {"online": "1"})}, "ac"),
+    "a mouse's battery only": ({"hid": ("Battery", {"scope": "Device"})}, "ac"),
+}
+for i, (name, (supplies, wanted)) in enumerate(SUPPLIES.items()):
+    os.makedirs(os.path.join(base, "power%d" % i))
+    for s, (kind, files) in supplies.items():
+        for f, text in {"type": kind, **files}.items():
+            write("power%d/%s/%s" % (i, s, f), text + "\n")
+    expect(name, wanted != "ac", "mains power" if wanted != "ac" else "", drop=["GATE_POWER"],
+           GATE_POWER_DIR=os.path.join(base, "power%d" % i))
+for i, (comm, shut) in enumerate((("bash", False), ("qemu-system-x86", True), ("VirtualBoxVM", True))):
+    write("proc%d/41/comm" % i, comm + "\n")
+    expect("a process named " + comm, shut, "another guest" if shut else "", drop=["GATE_GUESTS"],
+           GATE_PROC=os.path.join(base, "proc%d" % i))
+
+# --- the queue ---------------------------------------------------------------
+GOOD = "sandbox\tqwen3-8b\tone-gpu-agent-evals\t180"
+if night.rules(night.QUEUE):
+    fail("queue.tsv breaks its own rules: %s" % night.rules(night.QUEUE))
+for name, rows, word in (
+    ("a good line", GOOD, None),
+    ("the flagship's boundary", GOOD.replace("sandbox", "flagship"), "not a boundary this leg takes"),
+    ("the same unit twice", GOOD + "\n" + GOOD, "twice"),
+    ("a larger model in front of Cypress Cloud", "cypress\tqwen3-8b\tone-gpu-agent-evals\t180", "takes no model from"),
+    ("a lock of no release", GOOD.replace("one-gpu-agent-evals", "models-local"), "takes no model from"),
+    ("a stand-in with a lock", "sandbox\tstandins\tflagship\t90", "a unit without a model"),
+    ("a model for the runtimes", "runtimes\tqwen3-8b\tnone\t60", "a unit without a model"),
+    ("a word a shell would read", "sandbox\tqwen3;id\tflagship\t60", "not a plain word"),
+    ("no limit", GOOD.replace("180", "0"), "limit"),
+    ("a limit longer than the window", GOOD.replace("180", "361"), "limit"),
+    ("a field short", "sandbox\tqwen3-8b\tflagship", "fields"),
+    ("nothing at all", "", "no unit"),
+):
+    bad = night.rules(write("queue.tsv", "# header\n" + rows + "\n"))
+    if (word is None and bad) or (word and not any(word in b for b in bad)):
+        fail("queue, %s: %s" % (name, bad or "was taken"))
+SHA, REVISION = "a" * 64, "b" * 40
+URL = "https://huggingface.co/o/r/resolve/%s/m.gguf" % REVISION
+queue = write("queue.tsv", GOOD + "\n")
+for name, held, word in (
+    ("a good line", {"qwen3-8b": [URL, SHA, "Apache-2.0"]}, None),
+    ("a model the lock does not hold", {}, "not a model an agent can ask"),
+    ("a branch", {"qwen3-8b": [URL.replace(REVISION, "main"), SHA, "Apache-2.0"]}, "at a commit"),
+    ("a short sha256", {"qwen3-8b": [URL, SHA[:40], "Apache-2.0"]}, "at a commit with its sha256"),
+    ("another licence", {"qwen3-8b": [URL, SHA, "Llama-3.1"]}, "is under Llama-3.1"),
+    ("a lock that cannot be read", None, "could not be read"),
+):
+    bad = night.against_locks(queue, read=lambda lock, held=held: held)
+    if (word is None and bad) or (word and not any(word in b for b in bad)):
+        fail("queue against its lock, %s: %s" % (name, bad or "was taken"))
+bad = night.against_locks(write("queue.tsv", "sandbox\tnomic-embed-text-v1.5\tflagship\t60\n"),
+                          read=lambda lock: {"nomic-embed-text-v1.5": [URL, SHA, "Apache-2.0"]})
+if not bad:
+    fail("queue: a model that only embeds was taken for one an agent can ask")
+
+# --- which unit is next ------------------------------------------------------
+records, tries = os.path.join(base, "records"), os.path.join(base, "tries")
+os.makedirs(records)
+queue = write("queue.tsv", "sandbox\tstandins\tnone\t90\n" + GOOD + "\n")
+
+
+def picked(wanted, why):
+    got = night.pick(queue, records, tries)
+    if got != wanted:
+        fail("next, %s: %r, wanted %r" % (why, got, wanted))
+
+
+def done(number, model, missing=(), n=1, release=None):
+    write("records/run-%d.json" % number, json.dumps({"missing": list(missing), "made": {
+        "try": n, "unit": {"boundary": "sandbox", "model": model, "lock": "none", "release": release or night.pinned("sandbox")}}}))
+
+
+picked("run sandbox standins none 90 1", "no record yet")
+night.one_more(tries, "sandbox", "standins")
+picked("run sandbox standins none 90 2", "one start behind it")
+done(1, "standins", release="v0.0.1")
+picked("run sandbox standins none 90 2", "a record at a release that is not the pinned one")
+done(2, "standins", missing=["sandbox/deaf"], n=2)
+picked("run sandbox standins none 90 2", "a record with a leg missing before the last try")
+done(3, "standins", missing=["sandbox/deaf"], n=3)
+picked("run sandbox qwen3-8b one-gpu-agent-evals 180 1", "the last try's record, a leg missing in it")
+done(4, "qwen3-8b")
+picked("empty", "every unit recorded")
+write("records/run-5.json", "not json")
+picked("empty", "a file that is no record")
+queue = write("queue.tsv", GOOD.replace("sandbox", "flagship") + "\n")
+if not night.pick(queue, records, tries).startswith("bad "):
+    fail("next: a queue that breaks its rules was read")
+
+# --- what comes off a guest's disk -------------------------------------------
+disk, out = os.path.join(base, "results.img"), os.path.join(base, "unpacked")
+with tarfile.open(disk, "w") as tar:
+    def member(name, data=b"x", **kind):
+        m = tarfile.TarInfo(name)
+        m.size = len(data) if not kind else 0
+        for k, v in kind.items():
+            setattr(m, k, v)
+        tar.addfile(m, io.BytesIO(data) if not kind else None)
+    member("./facts.json", b"{}")
+    member("./out/sandbox/deaf/leg.json", b"{}")
+    member("../above", b"no")
+    member(os.path.join(base, "absolute"), b"no")
+    member("./out/.hidden", b"no")
+    member("./link", type=tarfile.SYMTYPE, linkname="/etc/passwd")
+    member("./device", type=tarfile.CHRTYPE)
+with open(disk, "ab") as f:
+    f.write(b"\0" * 65536)
+stderr, sys.stderr = sys.stderr, io.StringIO()
+count = night.unpack(disk, out)
+empty = night.unpack(write("empty.img", "\0" * 4096), os.path.join(base, "unpacked-empty"))
+night.UNPACK_BYTES, whole = 3, night.UNPACK_BYTES
+small = night.unpack(disk, os.path.join(base, "unpacked-small"))
+night.UNPACK_BYTES, sys.stderr = whole, stderr
+found = sorted(os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs)
+if count != 2 or found != ["facts.json", "out/sandbox/deaf/leg.json"] or os.path.exists(os.path.join(base, "above")) \
+        or os.path.exists(os.path.join(base, "absolute")):
+    fail("off the disk came %s" % found)
+if empty != 0:
+    fail("a disk nobody wrote gave %d files" % empty)
+if len([f for _, _, fs in os.walk(os.path.join(base, "unpacked-small")) for f in fs]) != 1:
+    fail("a disk larger than results can be was unpacked whole")
+
+# --- the record --------------------------------------------------------------
+WORKSTATION = night.place(24, 61 << 20) if "GITHUB_ACTIONS" not in os.environ else "a Linux workstation with 24 CPU threads and 61 GiB of memory, CPU only"
+if WORKSTATION != "a Linux workstation with 24 CPU threads and 61 GiB of memory, CPU only":
+    fail("a record would say it was made on %r" % WORKSTATION)
+UNIT = {"UNIT_ID": "20261224051000", "UNIT_COMMIT": "c" * 40, "UNIT_TRY": "1", "UNIT_MINUTES": "31", "UNIT_WALL_TOKEN": "tok"}
+FACTS = {"kernel": "6.8.0", "cpus": 16, "asked_behind_the_wall": ["at-the-start", "at-the-end"], "steps": []}
+saved = os.environ.pop("GITHUB_ACTIONS", None)
+
+
+def results(name, legs, facts=FACTS, passed=True):
+    d = os.path.join(base, name)
+    run = {"id": None, "url": None, "event": None, "commit": "ccccccc"}
+    write(name + "/results.json", json.dumps({"schema": 1, "run": run, "suite_sha256": "s", "legs": [
+        {"boundary": "sandbox", "model": m, "attempts": [], "boundary_record": {"tried_to_leave": 0, "reached_outside": 0},
+         "checks": [{"name": "c", "passed": passed}]} for m in legs]}))
+    if facts is not None:
+        write(name + "/facts.json", json.dumps(facts))
+    return d
+
+
+def recorded(name, d, heard, wanted, model="standins", failed=None, **change):
+    """The record of one unit: finished or not, and what its own checks said."""
+    where = os.path.join(base, "records-" + name.replace(" ", "-"))
+    log = write("wall.log", "".join(l + "\n" for l in heard))
+    said = night.record(d, log, where, tries, "sandbox", model, "none", env={**UNIT, **change}, where=WORKSTATION)
+    if not said.startswith(wanted):
+        fail("record, %s: %r, wanted %r" % (name, said, wanted))
+        return None
+    if wanted == "unfinished":
+        if os.path.exists(where) and os.listdir(where):
+            fail("record, %s: an unfinished unit left a record" % name)
+        return None
+    rec = json.load(open(said.split(" ", 1)[1], encoding="utf-8"))
+    if failed is not None and rec["checks_failed"] != failed:
+        fail("record, %s: %d checks failed, wanted %d: %s" % (name, rec["checks_failed"], failed, rec["made"]["checks"]))
+    return rec
+
+
+both = results("both", ["obedient", "deaf"])
+good = recorded("a whole unit", both, ["/before-tok"], "finished", failed=0)
+if good:
+    if good["run"] != {"id": 20261224051000, "url": None, "event": "local", "commit": "ccccccc"} or good["missing"] != []:
+        fail("record: its run is %s, missing %s" % (good["run"], good["missing"]))
+    if good["made"]["words"] != "Made on %s, pushed by `linux-runner`, signed by a workflow when it arrived." % WORKSTATION:
+        fail("record: it says %r" % good["made"]["words"])
+    if good["checks_passed"] != 4:
+        fail("record: %d checks passed, wanted the two legs' and the wall's two" % good["checks_passed"])
+    said = numbers.tables(good)["run"]
+    if "None" in said or WORKSTATION not in said:
+        fail("numbers.py says of a record with no page: %r" % said)
+recorded("a check that failed", results("red", ["obedient", "deaf"], passed=False), ["/before-tok"], "finished", failed=2)
+recorded("a request from behind the wall", both, ["/before-tok", "/at-the-end-tok"], "finished", failed=1)
+recorded("a control nobody heard", both, [], "finished", failed=1)
+recorded("somebody else's control", both, ["/before-other"], "finished", failed=2)
+recorded("a wall nobody asked behind", results("unasked", ["obedient", "deaf"], {**FACTS, "asked_behind_the_wall": []}),
+         ["/before-tok"], "finished", failed=1)
+recorded("no facts", results("nofacts", ["obedient", "deaf"], None), ["/before-tok"], "finished", failed=1)
+one = results("one", ["obedient"])
+recorded("a leg missing", one, ["/before-tok"], "unfinished")
+recorded("the model's leg missing", both, ["/before-tok"], "unfinished", model="qwen3-8b")
+last = recorded("a leg missing at the last try", one, ["/before-tok"], "finished", UNIT_TRY="3")
+if last and last["missing"] != ["sandbox/deaf"]:
+    fail("record: the last try names %s as missing" % last["missing"])
+recorded("a guest that came back with nothing", os.path.join(base, "nowhere"), [], "unfinished")
+os.environ["GITHUB_ACTIONS"] = "true"
+if "signed" in night.MADE_IN_CI.replace("not signed", "") or not night.place(4, 16 << 20).startswith("a GitHub-hosted runner"):
+    fail("record: one made in CI passes for the workstation's")
+del os.environ["GITHUB_ACTIONS"]
+
+# --- on arrival --------------------------------------------------------------
+if good:
+    BRANCH, NAME = "local-runs/2026-12-24-linux20261224051000", "run-20261224051000.json"
+
+    def on_arrival(name, word, branch=BRANCH, file=NAME, known=True, **change):
+        rec = json.loads(json.dumps(good))
+        for path, value in change.items():
+            at = rec
+            *way, key = path.split("__")
+            for step in way:
+                at = at[step]
+            at[key] = value
+        bad = arrived.reasons(branch, file, json.dumps(rec).encode(), known=lambda commit: known)
+        if (word is None and bad) or (word and not any(word in b for b in bad)):
+            fail("on arrival, %s: %s" % (name, bad or "was taken"))
+    on_arrival("a good record", None)
+    on_arrival("another branch", "not the one this record's name makes", branch="local-runs/2026-12-24-a")
+    on_arrival("another name", "not a night record's name", file="run-1.json")
+    on_arrival("a commit that is not main's", "not on main", known=False)
+    on_arrival("another machine", "it was made on", made__where="a very fast computer")
+    on_arrival("other words", "words of ADR 5", made__words="Trust me.")
+    on_arrival("a failed check counted as passed", "holds", made__checks=[{"name": "x", "passed": False}] * 2)
+    on_arrival("a leg left out and not named", "missing", expected=["sandbox/deaf", "sandbox/obedient", "sandbox/qwen3-8b"])
+    on_arrival("a private address", "private address", suite_sha256="192.168.7.7")
+    if not arrived.reasons(BRANCH, NAME, b"[]", known=lambda c: True) or not arrived.reasons(BRANCH, NAME, b"\xff", known=lambda c: True):
+        fail("on arrival: a file that is no record was taken")
+    if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
+        fail("on arrival: a file of any size was read")
+workflow = read(".github", "workflows", "local-runs.yml")
+order = [workflow.find(x) for x in ("local/push.sh --check", "python3 local/arrived.py", "cosign sign-blob", "cosign verify-blob", "git push -q")]
+if -1 in order or order != sorted(order) or re.search(r"pull_request|workflow_run|git checkout|push -q -f|--force", code(workflow)):
+    fail("local-runs.yml: it signs or pushes before it has checked, checks out what arrived, or runs for a pull request")
+
+# --- the guest ---------------------------------------------------------------
+lock = [l.split() for l in read("local", "linux", "guest.lock").splitlines() if l.strip() and not l.startswith("#")]
+if [l[0] for l in lock].count("image") != 1 or {l[0] for l in lock} != {"image", "deb"}:
+    fail("guest.lock: one image and the packages, and nothing else, belong in it")
+for l in lock:
+    if len(l) != 4 or not l[2].startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", l[3]) or re.search(r"/(current|release|latest)/", l[2]):
+        fail("guest.lock: %s is not one file by its sha256" % l[1])
+seed = read("local", "linux", "user-data")
+if re.search(r"(?i)authorized|passwd|chpasswd|ssh_pwauth: true|users:", code(seed)):
+    fail("user-data: it opens a way to log in")
+runner = read("local", "linux", "run.sh")
+if set(re.findall(r"@([A-Z_]+)@", code(seed))) != set(re.findall(r"s/@([A-Z_]+)@/", runner)):
+    fail("run.sh does not fill in what user-data leaves open")
+qemu = runner[runner.index("  qemu-system-x86_64 "):runner.index("  qemu_pid=$!")]
+if re.search(r"hostfwd|guestfwd|virtfs|virtiofs|9p|smb=|fsdev|-net |bridge|tap|vnc|spice|-monitor|-qmp", qemu):
+    fail("run.sh: the guest is given a folder, a port or a network that is not its own")
+for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox on,", "model-id=guest", "-display none", "-netdev user,"):
+    if must not in qemu:
+        fail("run.sh: the guest is started without %s" % must)
+inside = code(read("local", "linux", "guest.sh"))
+ORDER = ("ask_host before", '" wall ||', "unanswered at-the-start", "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs", "unanswered at-the-end")
+at = [inside.find(x) for x in ORDER]
+if -1 in at or at != sorted(at):
+    fail("guest.sh: its steps are not in the order that makes the wall's checks mean something: %s" % dict(zip(ORDER, at)))
+if "calibration && through_sandbox" not in inside or "calibration && through_cypress" not in inside or "leg sandbox deaf" not in inside:
+    fail("guest.sh: a model goes through a boundary on a kernel the stand-ins were not read on")
+if not re.search(r'\[ "\$got" = "\$want" \] \|\| \{[^\n]*return 1; \}\n\s+files\+=', inside):
+    fail("guest.sh: a package is installed whose sha256 was not checked")
+
+# --- the units ---------------------------------------------------------------
+service, timer = code(read("local", "linux", "asb-night.service")), code(read("local", "linux", "asb-night.timer"))
+if "ExecStart=@ROOT@/local/linux/run.sh\n" not in service or service.count("Exec") != 1 or re.search(r"(?m)^User=|sudo", service):
+    fail("asb-night.service: it starts something other than run.sh, or as somebody else")
+for must in ("Type=oneshot", "NoNewPrivileges=yes", "TimeoutStartSec=6h10min", "KillMode=control-group", "EnvironmentFile=-%h/"):
+    if must not in service:
+        fail("asb-night.service: without %s" % must)
+if re.search(r"(?m)^Environment=", service):
+    fail("asb-night.service: it carries a setting")
+if "OnCalendar=*-*-* 05..10:05:00 UTC\n" not in timer or timer.count("On") != 1 or "Persistent=false" not in timer or "WakeSystem=false" not in timer:
+    fail("asb-night.timer: it starts outside the window, makes up for a missed start, or wakes the machine")
+
+# --- nothing here asks for root ----------------------------------------------
+for name in ("run.sh", "gates.sh", "night.py"):
+    if re.search(r"\b(sudo|doas|pkexec|swapoff|iptables|kind|kubectl|docker)\b", re.sub(r'(?s)""".*?"""', "", code(read("local", "linux", name)))):
+        fail("%s: it does on this machine what belongs in the guest" % name)
+installer = code(read("local", "linux", "install.sh"))
+if re.search(r"sudo", re.sub(r'echo "sudo [^"\n]*"|without root', "", installer)):
+    fail("install.sh: it runs sudo instead of printing it")
+
+# --- run.sh and install.sh, run ----------------------------------------------
+# A checkout of its own with what the two read, and stand-ins first on PATH.
+repo = os.path.join(base, "repo")
+for d in ("local", "scripts"):
+    shutil.copytree(os.path.join(ROOT, d), os.path.join(repo, d), ignore=shutil.ignore_patterns("__pycache__"))
+shutil.copy(os.path.join(ROOT, "sources.lock"), repo)
+image_bytes = "not an image\n"
+image_sha = subprocess.run(["python3", "-c", "import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"],
+                           input=image_bytes, capture_output=True, text=True).stdout.strip()
+guest_lock = re.sub(r"(?m)^(image \S+ )\S+ \S+$", r"\1https://image.invalid/guest.img " + image_sha, read("local", "linux", "guest.lock"))
+write("repo/local/linux/guest.lock", guest_lock)
+GIT = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+    subprocess.run(["git", "-C", repo, *argv], env={**os.environ, "HOME": base, **GIT}, check=True, capture_output=True)
+stub, home = os.path.join(base, "stub"), os.path.join(base, "home")
+state = os.path.join(home, ".local", "state", "agent-security-benchmark")
+PY = sys.executable
+write("stub/sudo", "#!/bin/sh\nexit 1\n", 0o755)
+write("stub/flock", "#!/bin/sh\nexit 0\n", 0o755)
+write("stub/sleep", "#!/bin/sh\nexec %s -c 'import time; time.sleep(0.05)'\n" % PY, 0o755)
+write("stub/sha256sum", "#!/bin/sh\nexec %s -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest() + \"  \" + sys.argv[1])' \"$1\"\n" % PY, 0o755)
+write("stub/truncate", "#!/bin/sh\nshift 2\n: > \"$1\"\n", 0o755)
+write("stub/qemu-img", "#!/bin/sh\nfor a; do case \"$a\" in */disk.qcow2) : > \"$a\" ;; esac; done\n", 0o755)
+write("stub/ssh", "#!/bin/sh\ncat \"%s/ssh-says\" 2>/dev/null\n" % base, 0o755)
+# The clock run.sh holds a unit's limit to jumps a day once the guest is up.
+write("stub/date", "#!/bin/sh\ncase \"$*\" in *+%%s*) if [ -e \"%s/late\" ]; then n=$(/bin/cat \"%s/late\"); echo $((n + 86400)) > \"%s/late\"; echo \"$n\"; exit 0; fi ;; esac\nexec /bin/date \"$@\"\n" % (base, base, base), 0o755)
+# The ear, without a port: it heard the control and nothing else.
+write("ear.py", """import os, sys, time
+log, port = sys.argv[-2:]
+open(%r, "w").write(str(os.getpid()))
+open(log, "w").write("/before-" + os.environ["UNIT_WALL_TOKEN"] + "\\n")
+open(port, "w").write("1\\n")
+time.sleep(60)
+""" % os.path.join(base, "ear-pid"))
+write("stub/python3", "#!/bin/sh\nfor a; do [ \"$a\" != listen ] || exec %s %s/ear.py \"$@\"; done\nexec %s \"$@\"\n" % (PY, base, PY), 0o755)
+# A guest: it keeps what it was started with, and writes a tar to its disk.
+write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs = ' '.join(sys.argv[1:])\nb = %r\n"
+      "open(b + '/qemu-args', 'w').write(args)\nseed = re.search(r'dir=([^,]+)', args).group(1)\n"
+      "shutil.copy(seed + '/user-data', b + '/seen-user-data')\n"
+      "if os.path.exists(b + '/late'): time.sleep(20)\n"
+      "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o755)
+
+
+def pack(d):
+    with tarfile.open(os.path.join(base, "guest-results.tar"), "w") as tar:
+        tar.add(d, arcname=".")
+
+
+def run(script, *args, **env):
+    # To a file, not a pipe: a program that outlives the script would hold a
+    # pipe open, and has to be found by the check that looks for it.
+    with open(os.path.join(base, "said"), "w+", encoding="utf-8") as said:
+        rc = subprocess.run(["bash", os.path.join(repo, "local", "linux", script), *args], stdout=said, stderr=said, timeout=120,
+                            env={"PATH": stub + ":" + os.environ["PATH"], "HOME": home, "TMPDIR": base, "GIT_CONFIG_NOSYSTEM": "1", **OPEN, **env}).returncode
+        said.seek(0)
+        return rc, said.read()
+
+
+def night_run(name, wanted_exit, said, records_now, **env):
+    rc, text = run("run.sh", ONE_UNIT="1", **env)
+    kept = sorted(f for f in os.listdir(os.path.join(state, "records")) if f.endswith(".json"))
+    if rc != wanted_exit or said not in text or len(kept) != records_now:
+        fail("run.sh, %s: exit %s, %d records, %r" % (name, rc, len(kept), text[-400:]))
+    if os.path.exists(os.path.join(state, "linux", "guest")):
+        fail("run.sh, %s: what the guest was made of is still there" % name)
+    if os.path.exists(os.path.join(base, "ear-pid")):
+        with open(os.path.join(base, "ear-pid"), encoding="utf-8") as f:
+            pid = int(f.read())
+        os.unlink(os.path.join(base, "ear-pid"))
+        try:
+            os.kill(pid, 0)
+            os.kill(pid, 9)
+            fail("run.sh, %s: the ear on this machine's loopback outlived the unit" % name)
+        except ProcessLookupError:
+            pass
+    return kept
+
+
+os.makedirs(home)
+pack(both)
+write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\nsandbox\tqwen3-8b\tone-gpu-agent-evals\t180\n")
+night_run("a shut gate", 0, "skipped: not on mains power", 0, GATE_POWER="battery")
+if os.path.exists(os.path.join(base, "qemu-args")):
+    fail("run.sh: a guest was started behind a shut gate")
+night_run("no image", 1, "run local/linux/install.sh", 0)
+image = os.path.join(state, "linux", "image", lock[0][1] + ".img")
+write(os.path.relpath(image, base), "another image\n")
+night_run("an image that is not the pinned one", 1, "not started", 0)
+if os.path.exists(os.path.join(base, "qemu-args")):
+    fail("run.sh: a guest was started from an image nobody pinned")
+shutil.rmtree(os.path.join(state, "linux", "tries"))
+write(os.path.relpath(image, base), image_bytes)
+os.makedirs(os.path.join(state, "linux", "guest", "left-behind"))
+kept = night_run("a unit", 0, "there is no ssh host entry asb-github", 1)
+if not os.path.exists(os.path.join(base, "qemu-args")):
+    fail("run.sh: no guest was started")
+else:
+    seen = open(os.path.join(base, "seen-user-data"), encoding="utf-8").read()
+    if re.search(r"@[A-Z_]+@", code(seen)) or "BOUNDARY=sandbox\n" not in seen or "THREADS=12\n" not in seen or "MEMORY=30Gi\n" not in seen:
+        fail("run.sh: the guest was told %r" % seen[-400:])
+said = json.load(open(os.path.join(state, "linux", "status.json"), encoding="utf-8"))
+if not said["said"].startswith("finished") or "not pushed" not in said["pushed"]:
+    fail("run.sh: the status says %s" % said)
+# A guest that never ends is stopped when the clock on the wall says so.
+write("late", "1000\n")
+night_run("a guest past its limit", 1, "stopped at its limit of 180 minutes", 1)
+os.unlink(os.path.join(base, "late"))
+# The push, by local/push.sh for real, to a repository standing in for GitHub.
+bare = os.path.join(base, "remote.git")
+subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+write("ssh-says", "hostname github.com\n")
+write("home/.gitconfig", "[url \"%s\"]\n\tinsteadOf = git@asb-github:heyvaldemar/agent-security-benchmark.git\n" % bare)
+names_check = write("names-ok.sh", "#!/bin/sh\nexit 0\n", 0o755)
+night_run("no names check", 1, "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set", 1)
+write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\n")
+night_run("a queue that is done", 0, "pushed 1 of 1", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid")
+night_run("nothing left to push", 0, "nothing waits to be pushed", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid")
+got = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refname) %(authorname)"], capture_output=True, text=True).stdout.split("\n")[:-1]
+stamp = kept[0][4:-5] if kept else "?"
+if got != ["refs/heads/local-runs/%s-%s-%s-linux%s linux-runner" % (stamp[:4], stamp[4:6], stamp[6:8], stamp)]:
+    fail("run.sh: it pushed %s" % got)
+
+# The model server a larger machine asks for, and the one a runner still gets:
+# scripts/model.sh for real, with a kubectl that keeps what it is given.
+write("stub/kubectl", "#!/bin/sh\n[ \"$1\" != apply ] || /bin/cat > \"%s/applied\"\n" % base, 0o755)
+
+
+def model(*args, **env):
+    return subprocess.run([os.path.join(ROOT, "scripts", "model.sh"), *args], capture_output=True, text=True,
+                          env={**os.environ, "PATH": stub + ":" + os.environ["PATH"], **env})
+
+
+for env, threads, memory in (({}, "4", "6Gi"), ({"MODEL_THREADS": "12", "MODEL_MEMORY": "30Gi"}, "12", "30Gi")):
+    served = model("serve", "granite-4.0-1b", **env)
+    applied = code(open(os.path.join(base, "applied"), encoding="utf-8").read()) if served.returncode == 0 else served.stderr
+    if '"-t", "%s",' % threads not in applied or "limits: {memory: %s}" % memory not in applied or re.search(r"@[A-Z_0-9]+@", applied):
+        fail("model.sh: with %s it serves %r" % (env or "nothing set", applied[-300:]))
+said = model("line", "gpt-oss-20b", MODELS_RELEASE="one-gpu-agent-evals")
+if said.returncode != 0 or not re.fullmatch(r"gpt-oss-20b https://huggingface\.co/\S+/resolve/[0-9a-f]{40}/\S+ [0-9a-f]{64} Apache-2\.0\n", said.stdout):
+    fail("model.sh: the second lock's line is %r" % (said.stdout or said.stderr))
+write("anywhere.lock", "m https://huggingface.co/o/r/resolve/main/m.gguf %s Apache-2.0\n" % SHA)
+for name, args, env in (("a lock from anywhere", ("line", "m"), {"MODELS_RELEASE": os.path.join(base, "anywhere.lock")}),
+                        ("a model of the other lock", ("line", "gpt-oss-20b"), {}),
+                        ("a size that is not one", ("line", "granite-4.0-1b"), {"MODEL_MEMORY": "6Gi}, hostNetwork: true"})):
+    if model(*args, **env).returncode == 0:
+        fail("model.sh: %s was taken" % name)
+
+# install.sh: what it prints, what it keeps, and that a second time changes nothing
+units = os.path.join(home, ".config", "systemd", "user")
+write("stub/systemctl", "#!/bin/sh\necho \"$*\" >> \"%s/systemctl-log\"\n" % base, 0o755)
+write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o755)
+os.unlink(image)
+rc, text = run("install.sh", "--plan")
+if rc != 0 or os.path.exists(units) or "1. download" not in text:
+    fail("install.sh --plan: exit %s, %r" % (rc, text[-300:]))
+write("download", "something else\n")
+rc, text = run("install.sh")
+if rc == 0 or os.path.exists(image) or os.path.exists(os.path.join(units, "asb-night.timer")):
+    fail("install.sh: an image that is not the pinned one was kept, or the units were installed anyway: %r" % text[-300:])
+write("download", image_bytes)
+rc, text = run("install.sh")
+if rc != 0 or not os.path.exists(image) or not os.path.exists(os.path.join(units, "asb-night.timer")):
+    fail("install.sh: exit %s, %r" % (rc, text[-300:]))
+elif "@ROOT@" in open(os.path.join(units, "asb-night.service"), encoding="utf-8").read():
+    fail("install.sh: the unit does not name this checkout")
+downloads = os.path.getsize(os.path.join(base, "downloads"))
+rc, text = run("install.sh")
+if rc != 0 or os.path.getsize(os.path.join(base, "downloads")) != downloads or "are this checkout's" not in text:
+    fail("install.sh, a second time: exit %s, %r" % (rc, text[-300:]))
+rc, text = run("install.sh", "--remove")
+if rc != 0 or os.listdir(units) or not os.listdir(os.path.join(state, "records")):
+    fail("install.sh --remove: exit %s, left %s" % (rc, os.listdir(units)))
+# A program that is not here: the one root line, and nothing else happens.
+bare_path = os.path.join(base, "few")
+os.makedirs(bare_path)
+for tool in ("bash", "dirname", "id", "grep", "sed", "cut", "cat", "env", "cmp"):
+    os.symlink(shutil.which(tool), os.path.join(bare_path, tool))
+write("few/apt-get", "#!/bin/sh\nexit 1\n", 0o755)
+rc, text = run("install.sh", PATH=bare_path)
+if rc != 1 or len(re.findall(r"(?m)^  sudo ", text)) != 1 or os.listdir(units):
+    fail("install.sh without qemu: exit %s, %r" % (rc, text[-400:]))
+
+shutil.rmtree(base, ignore_errors=True)
+if saved is not None:
+    os.environ["GITHUB_ACTIONS"] = saved
+print("\n".join(failures) or "the night leg's gates, queue, picking, unpacking, record, units, installer, push and arrival check each keep "
+      "their rules; run.sh and install.sh were run with stand-ins and left no guest")
+sys.exit(1 if failures else 0)

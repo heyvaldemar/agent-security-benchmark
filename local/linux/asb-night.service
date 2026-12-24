@@ -1,0 +1,21 @@
+# A template (ADR 7). install.sh puts the checkout's path in place of @ROOT@
+# and writes it among the user's own units; nothing here runs as root.
+[Unit]
+Description=agent-security-benchmark: the next units of the night queue
+ConditionPathExists=@ROOT@/local/linux/run.sh
+
+[Service]
+Type=oneshot
+ExecStart=@ROOT@/local/linux/run.sh
+# The user's own settings, if there are any. Named here, never written here.
+EnvironmentFile=-%h/.config/agent-security-benchmark/linux.conf
+# No program started from here gains a right the user does not have, sudo's
+# included.
+NoNewPrivileges=yes
+UMask=0077
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+# The window and what it takes to stop. Everything the unit started goes with it.
+TimeoutStartSec=6h10min
+KillMode=control-group

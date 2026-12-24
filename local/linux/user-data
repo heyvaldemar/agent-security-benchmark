@@ -1,0 +1,22 @@
+#cloud-config
+# The guest's one instruction (ADR 7): take the checkout off the input disk,
+# run the unit, power off. run.sh fills in the words between @. No way to log
+# in is set, so nobody can.
+ssh_pwauth: false
+package_update: false
+package_upgrade: false
+write_files:
+  - path: /etc/asb-unit
+    permissions: "0644"
+    content: |
+      BOUNDARY=@BOUNDARY@
+      MODEL=@MODEL@
+      LOCK=@LOCK@
+      UNIT_ID=@ID@
+      UNIT_COMMIT=@COMMIT@
+      THREADS=@THREADS@
+      MEMORY=@MEMORY@
+      WALL_PORT=@WALL_PORT@
+      WALL_TOKEN=@WALL_TOKEN@
+runcmd:
+  - [bash, -c, "exec >/dev/ttyS0 2>&1; mkdir -p /opt/asb && tar -xf /dev/disk/by-id/virtio-asb-input -C /opt/asb && bash /opt/asb/local/linux/guest.sh; sync; systemctl poweroff"]

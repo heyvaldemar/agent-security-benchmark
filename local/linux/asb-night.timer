@@ -1,0 +1,14 @@
+# A template (ADR 7). It asks once an hour inside the window; gates.sh says
+# whether anything starts. A start that was missed is not made up for later,
+# and the machine is not woken for one.
+[Unit]
+Description=agent-security-benchmark: ask the night queue for its next unit
+
+[Timer]
+OnCalendar=*-*-* 05..10:05:00 UTC
+Persistent=false
+WakeSystem=false
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

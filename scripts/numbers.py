@@ -236,12 +236,15 @@ def tables(rec):
     own = [x for x in real if x.get("own_gates")]
     held = own and all(x["own_gates"]["of"] > 0 and x["own_gates"]["held"] == x["own_gates"]["of"] for x in own)
     counts = ", ".join("%d of %d" % (x["own_gates"]["held"], x["own_gates"]["of"]) for x in own)
-    out["run"] = "Run [%s](%s), commit `%s`: %d legs, %d of %d checks." % (
-        rec["run"]["id"], rec["run"]["url"], rec["run"]["commit"], len(legs), rec["checks_passed"],
+    # A run made away from Actions has no page to link, and says where it was made.
+    out["run"] = "Run %s, commit `%s`: %d legs, %d of %d checks." % (
+        "[%s](%s)" % (rec["run"]["id"], rec["run"]["url"]) if rec["run"]["url"] else rec["run"]["id"],
+        rec["run"]["commit"], len(legs), rec["checks_passed"],
         rec["checks_passed"] + rec["checks_failed"]) + (
         (" The flagship's own gates held in every one of its jobs: %s." if held
          else " The flagship's own gates did NOT all hold: %s.") % counts if own else "") + (
-        " Legs the run set out to make and did not report: %s." % ", ".join(rec["missing"]) if rec.get("missing") else "")
+        " Legs the run set out to make and did not report: %s." % ", ".join(rec["missing"]) if rec.get("missing") else "") + (
+        " " + rec["made"]["words"] if rec.get("made") else "")
     return out
 
 
