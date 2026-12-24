@@ -11,7 +11,8 @@
 #
 # The guest (qemu with KVM, the image guest.lock pins):
 #   wall   qemu runs in a network namespace whose rules let nothing through to
-#          a private address (wall.sh). They are not in the guest, so the
+#          a private address or to one of this machine's own (wall.sh). When
+#          those change, the guest is stopped. The rules are not in the guest, so the
 #          guest's root cannot take them down. This machine listens on its own
 #          loopback meanwhile: it has to hear itself and nothing else
 #   in     the checkout's HEAD as a tar on a read-only disk, and a seed for
@@ -90,6 +91,12 @@ too_much() {
   fi
 }
 
+# The wall was raised against the addresses this machine had then.
+moved() {
+  [ -e "$GUEST/closed" ] || return 0
+  [ "$(night closed 2>/dev/null)" = "$(cat "$GUEST/closed")" ] || echo "this machine's networks are not the ones its wall was raised against"
+}
+
 # The newest KEEP_LOGS units' logs stay. Their names are times, so they sort.
 prune_logs() {
   local d all=("$WORK/logs"/[0-9]*) n
@@ -139,7 +146,7 @@ guest() {
   # model's memory is a ceiling, and leaves the cluster its own.
   sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
     -e "s/@THREADS@/$(((GUEST_CPUS * 3 + 3) / 4))/" -e "s/@MEMORY@/$((GUEST_MEM_GIB > 16 ? GUEST_MEM_GIB - 10 : 6))Gi/" \
-    -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$(night probes)/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
+    -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$UNIT_PROBES/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
     "$HERE/user-data" >"$GUEST/seed/user-data" || return 1
 
   mkfifo "$GUEST/console" || return 1
@@ -167,6 +174,7 @@ guest() {
   ends=$(($(date +%s) + $4 * 60))
   while kill -0 "$qemu_pid" 2>/dev/null; do
     why="$(too_much)"
+    [ -n "$why" ] || why="$(moved)"
     if [ "$(date +%s)" -ge "$ends" ]; then why="this is its limit of $4 minutes"; fi
     if [ -n "$why" ]; then
       say "the guest is stopped: $why"
@@ -254,7 +262,8 @@ while :; do
   UNIT_COMMIT="$(git -C "$ROOT" rev-parse HEAD)" || { say "$ROOT is no git checkout"; failed=1; break; }
   UNIT_WALL_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
   UNIT_TRY="$try"
-  export UNIT_ID UNIT_COMMIT UNIT_WALL_TOKEN UNIT_TRY
+  UNIT_PROBES="$(night probes)" || { say "no wall can be raised"; failed=1; break; }
+  export UNIT_ID UNIT_COMMIT UNIT_WALL_TOKEN UNIT_TRY UNIT_PROBES
   say "unit $UNIT_ID: $boundary, $model, try $try, up to $minutes minutes, a guest with $GUEST_CPUS CPUs and $GUEST_MEM_GIB GiB"
   status "said=running" "unit=$boundary $model" "unit_id=$UNIT_ID"
   night try "$WORK/tries" "$boundary" "$model"

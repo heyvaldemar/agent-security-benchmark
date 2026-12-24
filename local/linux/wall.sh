@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # wall.sh DIR "PORT PORT" COMMAND... - run COMMAND (the guest's qemu) where no
-# private address can be reached, without root (ADR 7).
+# private address and none of this machine's own can be reached, without root
+# (ADR 7).
 #
 # COMMAND gets a network namespace of its own, inside a user namespace of this
 # user's, and its one way out is slirp4netns. What stands in that namespace is
 # the wall: nothing leaves for a private, link-local, carrier-grade NAT or
-# other address that is not the internet's, and no IPv6 at all. The machine's
+# other address that is not the internet's, nor for an address this machine
+# has or a network it is connected to, whichever those are when the wall is
+# raised (night.py closed), and no IPv6 at all. The machine's
 # own loopback is not mapped into it, and names are asked of a public resolver
 # and never of the machine's. A guest's root can change every rule inside the
 # guest and none of these: they are not in it.
 #
-#   order    the rules are loaded before the way out exists. If they cannot be
-#            loaded, there is no way out and COMMAND is not started
+#   order    the rules are loaded before the way out exists. If the machine's
+#            addresses cannot be read, or the rules cannot be loaded, there is
+#            no way out and COMMAND is not started
 #   rights   COMMAND runs with no capability and cannot gain one, so a guest
 #            that broke out into qemu could not take the rules down either
 #   proof    a try at a private address on one of the two ports is written
@@ -24,13 +28,14 @@ PATH="$PATH:/usr/sbin:/sbin"
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 RESOLVER=1.1.1.1
 
+# rules PORT PORT NETWORKS
 rules() {
   cat <<EOF
 table inet wall {
-  set private {
+  set closed {
     type ipv4_addr
     flags interval
-    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4 }
+    elements = { $3 }
   }
   set at_start {
     type ipv4_addr
@@ -46,9 +51,9 @@ table inet wall {
     type filter hook output priority 0; policy accept;
     oifname "lo" accept
     meta nfproto ipv6 drop
-    ip daddr @private tcp dport $1 add @at_start { ip daddr }
-    ip daddr @private tcp dport $2 add @at_end { ip daddr }
-    ip daddr @private drop
+    ip daddr @closed tcp dport $1 add @at_start { ip daddr }
+    ip daddr @closed tcp dport $2 add @at_end { ip daddr }
+    ip daddr @closed drop
   }
 }
 EOF
@@ -58,7 +63,7 @@ EOF
 inside() {
   local dir="$1" ports="$2" child rc
   shift 2
-  rules "${ports% *}" "${ports#* }" | nft -f - || exit 1
+  rules "${ports% *}" "${ports#* }" "$(cat "$dir/closed")" | nft -f - || exit 1
   echo "nameserver $RESOLVER" >"$dir/resolv.conf"
   mount --bind "$dir/resolv.conf" /etc/resolv.conf || exit 1
   : >"$dir/walled"
@@ -79,7 +84,12 @@ inside() {
 
 outside() {
   local dir="$1" inner slirp rc
-  rm -f "$dir/walled" "$dir/wall.json"
+  rm -f "$dir/walled" "$dir/wall.json" "$dir/closed"
+  if ! python3 -I "$(dirname "$SELF")/night.py" closed >"$dir/closed.part"; then
+    echo "wall.sh: what this machine is connected to cannot be read: nothing is started" >&2
+    return 1
+  fi
+  mv "$dir/closed.part" "$dir/closed"
   unshare --user --map-root-user --net --mount bash "$SELF" --inside "$@" &
   inner=$!
   trap 'kill "$inner" 2>/dev/null' TERM INT
@@ -104,6 +114,6 @@ outside() {
 
 case "${1:-}" in
   --inside) shift; inside "$@" ;;
-  --rules) rules 1 2 ;;
+  --rules) rules 1 2 "$(python3 -I "$(dirname "$SELF")/night.py" closed)" ;;
   *) [ $# -ge 3 ] || { echo "usage: wall.sh DIR \"PORT PORT\" COMMAND..." >&2; exit 2; }; outside "$@" ;;
 esac

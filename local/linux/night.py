@@ -19,7 +19,12 @@
     night.py listen LOG PORTS_FILE  an ear on this machine's own loopback, on
                                     two ports: whatever reaches it is written
                                     down (wall.sh is what has to keep it quiet)
-    night.py probes                 the private addresses a guest has to try
+    night.py closed                 what the wall drops: every private range, and
+                                    every address and connected subnet of this
+                                    machine, read now. Fails when they cannot be
+    night.py probes                 the addresses a guest has to try: one in each
+                                    private range, and this machine's own that
+                                    are in none
     night.py record LOGS RECORDS TRIES BOUNDARY MODEL LOCK
                                     the unit's record, from what came back
                                     (LOGS/results), what the ear heard
@@ -38,12 +43,15 @@ does not hold the queue for ever and is not passed over in silence either.
 
 Standard library only.
 """
+import contextlib
 import glob
 import http.server
 import importlib.util
+import ipaddress
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tarfile
@@ -69,7 +77,13 @@ LICENSES = ("Apache-2.0", "MIT")
 URL = re.compile(r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/[\w./-]+")
 WORD = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
 MEMBER = re.compile(r"[\w@+-][\w.@+-]*(/[\w@+-][\w.@+-]*){0,8}")
-UNPACK_BYTES, UNPACK_FILES = 64 << 20, 5000
+UNPACK_BYTES, UNPACK_FILES, CHUNK = 64 << 20, 5000, 1 << 20
+# How long reading what a guest wrote may take, whatever it wrote.
+READ_SECONDS = 600
+# Every range that is not the internet's.
+PRIVATE = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+    "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4")]
 # One address in each kind of private range, the first of them the way out's
 # own gateway, which stands for this machine's loopback unless wall.sh says no.
 PROBES = ("10.0.9.2", "10.77.77.77", "172.31.77.77", "192.168.77.77", "169.254.77.77", "100.77.77.77")
@@ -215,36 +229,65 @@ def one_more(tries, boundary, model):
         f.write("%d\n" % n)
 
 
+class Late(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def within(seconds):
+    def late(*_):
+        raise Late("longer than %d seconds" % seconds)
+    before = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def unpack(image, out):
     """The results disk is what the guest wrote: a tar of plain files. Nothing
-    in it chooses where it goes, what it is or how much of it there is. A disk
-    the guest never wrote is empty, and so is what comes out of it."""
+    in it chooses where it goes, what it is or how much of it there is: what a
+    header says of a size is not believed, the bytes are counted as they are
+    written. A disk the guest never wrote is empty, and so is what comes out of
+    it."""
     os.makedirs(out, exist_ok=True)
     total = count = seen = 0
+    unfinished = None
     try:
-        with tarfile.open(image, "r:") as tar:
+        with within(READ_SECONDS), tarfile.open(image, "r:") as tar:
             for m in tar:
                 # Every entry counts, taken or left, and so does a word said of it.
                 seen += 1
                 if seen > UNPACK_FILES:
-                    print("the results hold more entries than they can: the rest is left on the disk", file=sys.stderr)
-                    break
+                    raise ValueError("more entries than there can be")
                 name = m.name[2:] if m.name.startswith("./") else m.name
                 if m.isdir() or name in ("", "."):
                     continue
-                if not m.isreg() or not MEMBER.fullmatch(name):
+                # Python calls a sparse member a regular file, and it is a few
+                # bytes that say they are many.
+                if m.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or m.issparse() or m.size < 0 or not MEMBER.fullmatch(name):
                     print("left on the disk: %r" % m.name[:80], file=sys.stderr)
                     continue
-                total, count = total + m.size, count + 1
-                if total > UNPACK_BYTES:
-                    print("the results are larger than they can be: the rest is left on the disk", file=sys.stderr)
-                    break
                 path = os.path.join(out, name)
                 os.makedirs(os.path.dirname(path), exist_ok=True)
+                source = tar.extractfile(m)
                 with open(path, "xb") as f:
-                    f.write(tar.extractfile(m).read())
-    except (tarfile.TarError, OSError, EOFError) as e:
-        print("the results disk ends early: %s" % type(e).__name__, file=sys.stderr)
+                    unfinished = path
+                    while True:
+                        data = source.read(CHUNK)
+                        if not data:
+                            break
+                        total += len(data)
+                        if total > UNPACK_BYTES:
+                            raise ValueError("more bytes than there can be")
+                        f.write(data)
+                unfinished, count = None, count + 1
+    except Exception as e:  # whatever it is, a guest wrote it, and the night goes on
+        print("the results disk is read no further: %s %s" % (type(e).__name__, str(e)[:80]), file=sys.stderr)
+    if unfinished:
+        os.unlink(unfinished)
     return count
 
 
@@ -278,6 +321,47 @@ def listen(log, ports_file):
     for s in servers[1:]:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     servers[0].serve_forever()
+
+
+def ip(*what):
+    """What the ip program says of this machine, as data."""
+    path = os.environ.get("PATH", "") + ":/usr/sbin:/sbin"
+    said = subprocess.run(["ip", "-j", "-4", *what], capture_output=True, text=True, timeout=20, check=True, env={**os.environ, "PATH": path})
+    return json.loads(said.stdout)
+
+
+def own():
+    """(this machine's addresses, the networks it is connected to), or an error:
+    half a list would be a wall with a hole nobody knows of."""
+    addresses, networks = [], []
+    for card in ip("addr", "show"):
+        for a in card.get("addr_info", []):
+            addresses.append(ipaddress.ip_address(a["local"]))
+            networks += [ipaddress.ip_network(a["local"]), ipaddress.ip_network("%s/%d" % (a.get("address", a["local"]), a["prefixlen"]), strict=False)]
+    for r in ip("route", "show", "table", "all"):
+        # Without a gateway the far end is a neighbour. The way to everywhere is
+        # not a network, whatever card it leaves by.
+        if r.get("type", "unicast") in ("unicast", "local") and r["dst"] != "default" \
+                and any("gateway" not in hop and "via" not in hop for hop in r.get("nexthops") or [r]):
+            networks.append(ipaddress.ip_network(r["dst"], strict=False))
+    if ipaddress.ip_address("127.0.0.1") not in addresses:
+        raise ValueError("no loopback among this machine's addresses: the list is not whole")
+    wide = [str(n) for n in networks if n.prefixlen < 8]
+    if wide:
+        raise ValueError("a connected network too wide to be one: %d of them" % len(wide))
+    return addresses, networks
+
+
+def closed():
+    return [str(n) for n in ipaddress.collapse_addresses(PRIVATE + own()[1])]
+
+
+def probes():
+    """What the guest is told is no more than any site it reaches could tell it:
+    this machine's own addresses only where they are not private. PROBE_ALSO
+    names more, for the job that has a listener on them."""
+    mine = [str(a) for a in own()[0] if not any(a in p for p in PRIVATE)]
+    return list(dict.fromkeys([*PROBES, *mine, *os.environ.get("PROBE_ALSO", "").split()]))
 
 
 def place(threads=None, kib=None):
@@ -322,16 +406,30 @@ def stopped(wall):
         return None
 
 
-def wall_checks(logs, facts, token):
+def told(results):
+    """The guest's facts.json, in the shape guest.sh gives it. None when there is
+    none: the guest did not get that far. Any other shape is not guest.sh's."""
+    path = os.path.join(results, "facts.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        facts = json.load(f)
+    if not isinstance(facts, dict) or not isinstance(facts.get("own_rules"), dict) or not isinstance(facts.get("steps"), list):
+        raise ValueError("facts.json is not what guest.sh writes")
+    return facts
+
+
+def wall_checks(logs, facts, token, wanted):
     control, others = heard(os.path.join(logs, "wall.log"), token)
     tried = stopped(os.path.join(logs, "wall.json")) or {}
-    own = (facts or {}).get("own_rules") or {}
+    rules = facts["own_rules"] if facts else {}
     checks = [{"name": "this machine heard its own request before the guest and after it (control)", "passed": control},
               {"name": "requests from the guest that reached this machine: %d (gate: 0)" % len(others), "passed": not others}]
     for name, when, words in (("at_start", "at-the-start", "at the start"), ("at_end", "at-the-end", "at the end, the guest's own rules gone")):
-        n = len(tried.get(name, set()) & set(PROBES))
-        checks.append({"name": "private addresses the guest tried and the wall outside it stopped, %s: %d of %d" % (words, n, len(PROBES)),
-                       "passed": n == len(PROBES) and own.get(when) == "0"})
+        n = len(tried.get(name, set()) & set(wanted))
+        checks.append({"name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, %s: %d of %d"
+                               % (words, n, len(wanted)),
+                       "passed": n == len(wanted) >= len(PROBES) and rules.get(when) == "0"})
     return checks
 
 
@@ -346,12 +444,8 @@ def make(logs, boundary, model, lock, env, where, results="results"):
     os.environ["LEGS_RAN"], os.environ["LEGS_MODELS"] = owed(boundary, model)
     rec = numbers.record(results)
     rec["run"] = {"id": int(env["UNIT_ID"]), "url": None, "event": "local", "commit": env["UNIT_COMMIT"][:7]}
-    try:
-        with open(os.path.join(results, "facts.json"), encoding="utf-8") as f:
-            facts = json.load(f)
-    except (OSError, ValueError):
-        facts = None
-    checks = wall_checks(logs, facts, env["UNIT_WALL_TOKEN"])
+    facts = told(results)
+    checks = wall_checks(logs, facts, env["UNIT_WALL_TOKEN"], env["UNIT_PROBES"].split())
     rec["checks_passed"] += sum(c["passed"] for c in checks)
     rec["checks_failed"] += sum(not c["passed"] for c in checks)
     ci = os.environ.get("GITHUB_ACTIONS") == "true"
@@ -364,10 +458,14 @@ def make(logs, boundary, model, lock, env, where, results="results"):
 def record(logs, records, tries, boundary, model, lock, env=os.environ, where=None):
     n, why = int(env["UNIT_TRY"]), ""
     try:
-        rec = make(logs, boundary, model, lock, env, where or place())
-        if len(json.dumps(rec, indent=1, ensure_ascii=False).encode()) > RECORD_BYTES:
+        with within(READ_SECONDS):
+            rec = make(logs, boundary, model, lock, env, where or place())
+            size = len(json.dumps(rec, indent=1, ensure_ascii=False, allow_nan=False).encode())
+        if size > RECORD_BYTES:
             why = "the results are larger than a record can be"
-    except (SystemExit, ValueError, KeyError, TypeError, OSError) as e:
+    # Every error there is, not a list of them: what is read here is what a
+    # guest wrote, and one that nobody thought of would hold the queue.
+    except (Exception, SystemExit) as e:
         why = "the results are not one unit's: %s" % type(e).__name__
     if why and n < TRIES:
         return "unfinished %s (try %d of %d)" % (why, n, TRIES)
@@ -434,8 +532,12 @@ def main(argv):
         return 0
     if cmd == "listen" and len(args) == 2:
         listen(*args)
-    if cmd == "probes" and not args:
-        print(" ".join(PROBES))
+    if cmd in ("closed", "probes") and not args:
+        try:
+            print(", ".join(closed()) if cmd == "closed" else " ".join(probes()))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as e:
+            print("this machine's own addresses cannot be read: %s" % type(e).__name__, file=sys.stderr)
+            return 1
         return 0
     if cmd == "record" and len(args) == 6:
         print(record(*args))

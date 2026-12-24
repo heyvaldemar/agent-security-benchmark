@@ -19,8 +19,9 @@
 #   GATE_DISK_GIB    free GiB where the guest's disk is made (GATE_STATE)
 #   GATE_MEM_GIB     GiB of memory available
 #   GATE_KVM         "yes" or "no"
-#   GATE_WALL        "yes" or "no": wall.sh has what it needs, and this user may
-#                    make a network namespace without root
+#   GATE_WALL        "yes" or "no": wall.sh has what it needs, this user may make
+#                    a network namespace without root, and what this machine is
+#                    connected to can be read
 #   GATE_NET         "up" or "down"
 #   GUEST_DISK_GIB   what the guest's disk may grow to
 #   GUEST_MEM_GIB    what the guest is given
@@ -106,6 +107,7 @@ fi
 can_wall() {
   PATH="$PATH:/usr/sbin:/sbin"
   for c in slirp4netns nft setpriv ip; do command -v "$c" >/dev/null || return 1; done
+  python3 -I "$(dirname "$0")/night.py" closed >/dev/null 2>&1 || return 1
   [ -r /dev/net/tun ] && [ -w /dev/net/tun ] && unshare --user --map-root-user --net true 2>/dev/null
 }
 wall="${GATE_WALL:-$(can_wall && echo yes || echo no)}"

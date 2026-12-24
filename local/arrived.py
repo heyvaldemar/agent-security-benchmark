@@ -67,7 +67,7 @@ def reasons(branch, name, data, known=on_main):
             bad.append("the legs it names as missing are not the ones it lacks")
         if not re.fullmatch(r"[0-9a-f]{7}", run["commit"]) or not known(run["commit"]):
             bad.append("the commit it names is not on main")
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
         return bad + ["it is not a record: %s" % type(e).__name__]
     if PRIVATE.search(data.decode("utf-8")):
         bad.append("it carries a private address or a path in somebody's home")

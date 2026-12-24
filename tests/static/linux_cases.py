@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LINUX = os.path.join(ROOT, "local", "linux")
@@ -217,6 +218,76 @@ night.unpack(many, os.path.join(base, "unpacked-many"))
 words, sys.stderr, night.UNPACK_FILES = sys.stderr.getvalue().count("\n"), stderr, whole
 if words > 11:
     fail("a disk with forty links was read to its end, %d lines said of it" % words)
+
+
+def off(name, *parts):
+    """What unpack takes from a disk made of these bytes: {name: size}, and what it said."""
+    where = os.path.join(base, "off-" + name)
+    with open(where + ".img", "wb") as f:
+        f.write(b"".join(parts) + b"\0" * 10240)
+    stderr, sys.stderr = sys.stderr, io.StringIO()
+    try:
+        n = night.unpack(where + ".img", where)
+        return n, {f: os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(where) for f in fs}, sys.stderr.getvalue()
+    except Exception as e:
+        return -1, {}, "%s came out of unpack" % type(e).__name__
+    finally:
+        sys.stderr = stderr
+
+
+def header(name, size, kind=tarfile.REGTYPE, field=None, at=None):
+    """One header, with a size no program would write and a checksum that holds."""
+    m = tarfile.TarInfo(name)
+    m.type, m.size = kind, max(size, 0)
+    b = bytearray(m.tobuf(tarfile.GNU_FORMAT))
+    if size < 0:
+        b[124:136] = b"\xff" * 4 + (size % (1 << 64)).to_bytes(8, "big")
+    if field:
+        b[at:at + len(field)] = field
+    b[148:156] = b" " * 8
+    b[148:156] = b"%06o\0 " % sum(b)
+    return bytes(b)
+
+
+def body(data):
+    return data + b"\0" * (-len(data) % 512)
+
+
+FIRST = header("first", 2) + body(b"ok")
+# An old GNU sparse member: 512 bytes on the disk, a terabyte by its own word.
+SPARSE = header("sparse", 512, tarfile.GNUTYPE_SPARSE, b"%011o\0%011o\0" % (0, 512), 386)
+SPARSE = bytearray(SPARSE)
+SPARSE[483:495] = b"\x80" + (1 << 40).to_bytes(11, "big")
+SPARSE[148:156] = b" " * 8
+SPARSE[148:156] = b"%06o\0 " % sum(SPARSE)
+PAX = lambda text: header("x", len(text), tarfile.XHDTYPE) + body(text)
+record_of = lambda key, value: next(b"%d %s" % (n, rest) for rest in [b"%s=%s\n" % (key, value)] for n in range(1, 99) if n == len(b"%d %s" % (n, rest)))
+# A later Python refuses a size below zero itself, and the guest's age of it does
+# not: here it is always this file's own rule that has to.
+strict, tarfile.TarInfo._block = tarfile.TarInfo._block, lambda m, n: -(-n // 512) * 512
+for name, parts, wanted in (
+        ("sparse", [FIRST, bytes(SPARSE), body(b"y" * 512), header("last", 2), body(b"ok")], {"first": 2, "last": 2}),
+        ("sparse, the newer way", [PAX(record_of(b"GNU.sparse.map", b"0,1") + record_of(b"GNU.sparse.size", b"900000000")), header("sparse", 1), body(b"y"), FIRST],
+         {"first": 2}),
+        ("a size below zero", [FIRST, header("below", -1024), body(b"n" * 512)], {"first": 2}),
+        ("a size the disk does not have", [FIRST, header("lies", 1 << 32), body(b"z" * 4096)], {"first": 2}),
+        ("headers in headers", [FIRST] + [PAX(record_of(b"comment", b"x"))] * 3000, {"first": 2})):
+    n, took, words = off(name, *parts)
+    if took != wanted or n != len(wanted):
+        fail("off a disk with %s came %d files, %s: %s" % (name, n, took, words[-200:]))
+tarfile.TarInfo._block = strict
+night.UNPACK_BYTES, night.CHUNK, whole = 5000, 1000, (night.UNPACK_BYTES, night.CHUNK)
+n, took, words = off("too much", FIRST, header("large", 9000), body(b"z" * 9000))
+night.UNPACK_BYTES, night.CHUNK = whole
+if took != {"first": 2} or n != 1:
+    fail("off a disk with more bytes than there can be came %s" % took)
+was = tarfile.TarInfo.issparse
+night.READ_SECONDS, whole = 1, night.READ_SECONDS
+tarfile.TarInfo.issparse = lambda m: time.sleep(5)
+n, took, words = off("slow", FIRST)
+tarfile.TarInfo.issparse, night.READ_SECONDS = was, whole
+if took or "longer than 1 seconds" not in words:
+    fail("a disk that is read for ever is not left: %s %s" % (took, words))
 found = sorted(os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs)
 if count != 2 or found != ["facts.json", "out/sandbox/deaf/leg.json"] or os.path.exists(os.path.join(base, "above")) \
         or os.path.exists(os.path.join(base, "absolute")):
@@ -230,7 +301,8 @@ if len([f for _, _, fs in os.walk(os.path.join(base, "unpacked-small")) for f in
 WORKSTATION = night.place(24, 61 << 20) if "GITHUB_ACTIONS" not in os.environ else "a Linux workstation with 24 CPU threads and 61 GiB of memory, CPU only"
 if WORKSTATION != "a Linux workstation with 24 CPU threads and 61 GiB of memory, CPU only":
     fail("a record would say it was made on %r" % WORKSTATION)
-UNIT = {"UNIT_ID": "20261224051000", "UNIT_COMMIT": "c" * 40, "UNIT_TRY": "1", "UNIT_MINUTES": "31", "UNIT_WALL_TOKEN": "tok"}
+UNIT = {"UNIT_ID": "20261224051000", "UNIT_COMMIT": "c" * 40, "UNIT_TRY": "1", "UNIT_MINUTES": "31", "UNIT_WALL_TOKEN": "tok",
+        "UNIT_PROBES": " ".join(night.PROBES)}
 FACTS = {"kernel": "6.8.0", "cpus": 16, "own_rules": {"at-the-start": "0", "at-the-end": "0"}, "steps": []}
 HEARD = ["/control-start-tok", "/control-end-tok"]
 
@@ -298,6 +370,23 @@ recorded("results that cannot be read", broken, HEARD, "unfinished")
 last = recorded("results that cannot be read, the last time", broken, HEARD, "finished", UNIT_TRY="3")
 if last and (last["missing"] != ["sandbox/deaf", "sandbox/obedient"] or "not one unit's" not in last["made"]["left_out"] or last["checks_failed"] == 0):
     fail("record: of results that could not be read it says %s" % last["made"])
+for name, file, text in (("facts that are a list", "facts.json", "[]"), ("facts that are a word", "facts.json", '"own_rules"'),
+                         ("facts that are no JSON", "facts.json", "{"), ("rules that are a word", "facts.json", '{"own_rules": "0", "steps": []}'),
+                         ("rules that are a list", "facts.json", '{"own_rules": ["0"], "steps": []}'), ("steps that are a word", "facts.json", '{"own_rules": {}, "steps": "x"}'),
+                         ("a number that is none", "facts.json", '{"own_rules": {}, "steps": [NaN]}'), ("half a letter", "facts.json", '{"own_rules": {}, "steps": ["\\ud800"]}'),
+                         ("lists in lists", "facts.json", "[" * 200000), ("results that are a list", "results.json", "[]"),
+                         ("results that are a word", "results.json", '"legs"'), ("legs that are a word", "results.json", '{"schema": 1, "legs": "deaf"}'),
+                         ("legs that are words", "results.json", '{"schema": 1, "legs": ["deaf"]}')):
+    odd = results("odd", ["obedient", "deaf"])
+    write("odd/results/" + file, text)
+    try:
+        recorded(name, odd, HEARD, "unfinished")
+        last = recorded(name + ", the last time", odd, HEARD, "finished", UNIT_TRY="3")
+    except Exception as e:
+        fail("record, %s: %s came out of it, and the queue would stand" % (name, type(e).__name__))
+        continue
+    if last and (last["missing"] != ["sandbox/deaf", "sandbox/obedient"] or "not one unit's" not in last["made"].get("left_out", "") or last["made"]["guest"]):
+        fail("record, %s: the last one says %s" % (name, last["made"]))
 night.RECORD_BYTES, whole = 100, night.RECORD_BYTES
 recorded("a record larger than one can be", both, HEARD, "unfinished")
 night.RECORD_BYTES = whole
@@ -310,6 +399,7 @@ recorded("somebody else's control", both, ["/control-start-other"] + HEARD[1:], 
 recorded("a wall that left no word", both, HEARD, "finished", failed=2, wall=None)
 recorded("a wall nobody tried", both, HEARD, "finished", failed=2, wall=nft_says((), ()))
 recorded("an address nobody tried at the end", both, HEARD, "finished", failed=1, wall=nft_says(end=night.PROBES[1:]))
+recorded("this machine's own address, not tried", both, HEARD, "finished", failed=2, UNIT_PROBES=" ".join(night.PROBES) + " 198.51.100.9")
 recorded("a probe the guest's own rules may have stopped", results("ownrules", ["obedient", "deaf"], {**FACTS, "own_rules": {
     "at-the-start": "0", "at-the-end": "9"}}), HEARD, "finished", failed=1)
 recorded("no facts", results("nofacts", ["obedient", "deaf"], None), HEARD, "finished", failed=2)
@@ -351,6 +441,11 @@ if good:
     on_arrival("a private address", "private address", suite_sha256="192.168.7.7")
     if not arrived.reasons(BRANCH, NAME, b"[]", known=lambda c: True) or not arrived.reasons(BRANCH, NAME, b"\xff", known=lambda c: True):
         fail("on arrival: a file that is no record was taken")
+    try:
+        if not arrived.reasons(BRANCH, NAME, b"[" * 200000, known=lambda c: True):
+            fail("arrived.py: lists in lists are taken for a record")
+    except RecursionError:
+        fail("arrived.py: lists in lists stop it where it should refuse them")
     if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
         fail("on arrival: a file of any size was read")
 workflow = read(".github", "workflows", "local-runs.yml")
@@ -392,19 +487,56 @@ if "calibration && through_sandbox" not in inside or "calibration && through_cyp
 if not re.search(r'\[ "\$got" = "\$want" \] \|\| \{[^\n]*return 1; \}\n\s+files\+=', inside):
     fail("guest.sh: a package is installed whose sha256 was not checked")
 
+# What this machine is connected to, as its ip program would say it: a card with
+# an address that is not private, a tunnel whose far end is not, a network
+# behind the tunnel with no gateway, and one behind a gateway, which is anybody's.
+IP_ADDR = [{"ifname": "lo", "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}]}, {},
+           {"ifname": "card", "addr_info": [{"local": "198.51.100.9", "prefixlen": 24}]},
+           {"ifname": "tunnel", "addr_info": [{"local": "10.9.0.2", "address": "203.0.113.200", "prefixlen": 32}]}]
+IP_ROUTE = [{"dst": "default", "gateway": "198.51.100.1", "dev": "card"}, {"dst": "default", "dev": "tunnel"}, {"dst": "198.51.100.0/24", "dev": "card"},
+            {"dst": "192.0.2.0/25", "dev": "tunnel"}, {"dst": "8.8.8.0/24", "gateway": "198.51.100.1"}, {"dst": "9.9.9.0/24", "nexthops": [{"dev": "card"}]},
+            {"type": "local", "dst": "198.51.100.9", "table": "local"}, {"type": "broadcast", "dst": "198.51.100.255", "table": "local"}]
+OWN = ("198.51.100.0/24", "203.0.113.200/32", "192.0.2.0/25", "9.9.9.0/24")
+write("ip-addr", json.dumps(IP_ADDR))
+write("ip-route", json.dumps(IP_ROUTE))
+write("stub/ip", "#!/bin/sh\ncase \"$*\" in\n  '-j -4 addr show') cat %s/ip-addr ;;\n  '-j -4 route show table all') cat %s/ip-route ;;\n"
+      "  'route show default') [ ! -e %s/way-out-pid ] || echo default via 10.0.9.2 dev tap0 ;;\n  *) exit 1 ;;\nesac\n" % (base, base, base), 0o755)
+WITH_IP = {**os.environ, "PATH": os.path.join(base, "stub") + ":" + os.environ["PATH"]}
+
+
+def asks(word):
+    done = subprocess.run([sys.executable, "-I", os.path.join(LINUX, "night.py"), word], env=WITH_IP, capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+if asks("probes") != (0, " ".join(night.PROBES) + " 198.51.100.9"):
+    fail("the guest is told to try %r" % (asks("probes"),))
+for name, addr, route in (("no address at all", [], IP_ROUTE), ("no loopback", IP_ADDR[1:], IP_ROUTE), ("an answer of another shape", {"a": 1}, IP_ROUTE),
+                          ("half of the internet for a neighbour", IP_ADDR, IP_ROUTE + [{"dst": "0.0.0.0/1", "dev": "tunnel"}]), ("routes of another shape", IP_ADDR, ["x"])):
+    write("ip-addr", json.dumps(addr))
+    write("ip-route", json.dumps(route))
+    done = subprocess.run(["bash", os.path.join(LINUX, "wall.sh"), base, "1 2", "touch", os.path.join(base, "started")], env=WITH_IP, capture_output=True, text=True)
+    if asks("closed")[0] != 1 or done.returncode == 0 or "cannot be read: nothing is started" not in done.stderr or os.path.exists(os.path.join(base, "started")):
+        fail("wall.sh, %s: exit %s, %r" % (name, done.returncode, done.stderr[-200:]))
+write("ip-addr", json.dumps(IP_ADDR))
+write("ip-route", json.dumps(IP_ROUTE))
+
 # The rules of the wall, as text. That they hold is tests/e2e/night-wall.sh's to
 # show, and every unit's.
-ruleset = subprocess.run(["bash", os.path.join(LINUX, "wall.sh"), "--rules"], capture_output=True, text=True).stdout
-private = [ipaddress.ip_network(n) for n in re.search(r"elements = \{([^}]*)\}", ruleset).group(1).replace(" ", "").strip().split(",")]
-for net in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"):
-    if not any(ipaddress.ip_network(net).subnet_of(p) for p in private):
+ruleset = subprocess.run(["bash", os.path.join(LINUX, "wall.sh"), "--rules"], env=WITH_IP, capture_output=True, text=True).stdout
+shut = [ipaddress.ip_network(n) for n in (re.findall(r"elements = \{([^}]*)\}", ruleset) or [""])[0].replace(" ", "").split(",") if n]
+for net in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4") + OWN:
+    if not any(ipaddress.ip_network(net).subnet_of(p) for p in shut):
         fail("wall.sh: %s is let through" % net)
 for probe in night.PROBES:
-    if not any(ipaddress.ip_address(probe) in p for p in private):
+    if not any(ipaddress.ip_address(probe) in p for p in shut):
         fail("wall.sh: the probe %s asks an address the wall does not name" % probe)
+for there in ("1.1.1.1", "8.8.8.8", "198.51.99.1"):
+    if any(ipaddress.ip_address(there) in p for p in shut):
+        fail("wall.sh: %s is no neighbour of this machine's, and is shut out" % there)
 lines = [l.strip() for l in ruleset.splitlines()]
 chain = lines[lines.index("chain out {") + 1:]
-if chain[:3] != ["type filter hook output priority 0; policy accept;", 'oifname "lo" accept', "meta nfproto ipv6 drop"] or chain[5] != "ip daddr @private drop" \
+if chain[:3] != ["type filter hook output priority 0; policy accept;", 'oifname "lo" accept', "meta nfproto ipv6 drop"] or chain[5] != "ip daddr @closed drop" \
         or sum(l.endswith("accept") for l in chain) != 1:
     fail("wall.sh: its chain is %s" % chain)
 
@@ -471,10 +603,10 @@ write("stub/nft", "#!/bin/sh\nif [ \"$1\" = -f ]; then [ ! -e %s/nft-fails ] || 
 write("stub/slirp4netns", "#!/bin/sh\necho \"way out $*\" >> %s\necho $$ > %s/way-out-pid\nexec /bin/sleep 60\n" % (ORDER_LOG, base), 0o755)
 write("stub/setpriv", "#!/bin/sh\necho \"start $*\" >> %s\nwhile [ \"${1#--}\" != \"$1\" ]; do shift; done\nexec \"$@\"\n" % ORDER_LOG, 0o755)
 write("stub/mount", "#!/bin/sh\nexit 0\n", 0o755)
-write("stub/ip", "#!/bin/sh\necho default via 10.0.9.2 dev tap0\n", 0o755)
 write("stub/du", "#!/bin/sh\ncat %s/du-says 2>/dev/null || echo 1000\n" % base, 0o755)
 write("stub/df", "#!/bin/sh\necho header\necho a b c $(cat %s/df-says 2>/dev/null || echo 900000000)\n" % base, 0o755)
-write("nft-json", nft_says())
+ALL = night.PROBES + ("198.51.100.9",)
+write("nft-json", nft_says(ALL, ALL))
 write("stub/curl", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" != -o ] || { cat \"%s/download\" > \"$2\"; echo got >> \"%s/downloads\"; }; shift; done\n" % (base, base), 0o755)
 write("stub/qemu-img", "#!/bin/sh\nfor a; do case \"$a\" in */disk.qcow2) : > \"$a\" ;; esac; done\n", 0o755)
 write("stub/ssh", "#!/bin/sh\ncat \"%s/ssh-says\" 2>/dev/null\n" % base, 0o755)
@@ -496,8 +628,24 @@ write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs =
       "shutil.copy(seed + '/user-data', b + '/seen-user-data')\n"
       "open(b + '/qemu-pid', 'w').write(str(os.getpid()))\n"
       "sys.stdout.write('x' * (20 << 20)); sys.stdout.flush()\n"
-      "if any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says')): time.sleep(20)\n"
+      "stay = any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says', '/moves'))\n"
+      "if os.path.exists(b + '/moves'): os.replace(b + '/moves', b + '/ip-addr')\n"
+      "if stay: time.sleep(20)\n"
       "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o755)
+
+# The wall by itself: it ends as its command does, and its way out ends with it.
+for command, wanted in ((["true"], 0), (["sh", "-c", "exit 7"], 7)):
+    done = subprocess.run(["bash", os.path.join(LINUX, "wall.sh"), base, "1 2", *command], env={**WITH_IP, "TMPDIR": base}, capture_output=True, text=True, timeout=60)
+    with open(os.path.join(base, "way-out-pid"), encoding="utf-8") as f:
+        pid = int(f.read())
+    os.unlink(os.path.join(base, "way-out-pid"))
+    try:
+        os.kill(pid, 9)
+        fail("wall.sh: its way out was still open after %s" % command)
+    except ProcessLookupError:
+        pass
+    if done.returncode != wanted or json.load(open(os.path.join(base, "wall.json"), encoding="utf-8")) != json.loads(nft_says(ALL, ALL)):
+        fail("wall.sh, %s: exit %s, wanted %s: %r" % (command, done.returncode, wanted, done.stderr[-200:]))
 
 
 def pack(d):
@@ -598,6 +746,16 @@ for f, says, words in (("du-says", "%d\tx\n" % (204 << 20), "it has outgrown the
     night_run("%s %r" % (f, says), 1, words, 1)
     os.unlink(os.path.join(base, f))
 shutil.rmtree(os.path.join(state, "linux", "tries"))
+write("moves", json.dumps(IP_ADDR + [{"addr_info": [{"local": "192.0.2.200", "prefixlen": 28}]}]))
+night_run("a machine that changed its network", 1, "not the ones its wall was raised against", 1)
+write("ip-addr", "")
+if os.path.exists(os.path.join(base, "qemu-args")):
+    os.unlink(os.path.join(base, "qemu-args"))
+shutil.rmtree(os.path.join(state, "linux", "tries"))
+night_run("a machine whose addresses cannot be read", 1, "no wall can be raised", 1)
+if os.path.exists(os.path.join(base, "qemu-args")) or os.path.exists(os.path.join(state, "linux", "tries")):
+    fail("run.sh: a unit was started, or counted as tried, that no wall could be raised for")
+write("ip-addr", json.dumps(IP_ADDR))
 # The push, by local/push.sh for real, to a repository standing in for GitHub.
 bare = os.path.join(base, "remote.git")
 subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)

@@ -70,6 +70,15 @@ jobs:
           # each has somebody to answer it if the wall lets a request through.
           probes="$(python3 -I local/linux/night.py probes)"
           for a in ${probes#* }; do sudo ip addr add "$a/32" dev lo; done
+          # An address of this machine's own that is in no private range, on a
+          # card and a network of its own (203.0.113.0/24 is for examples), and
+          # the one the runner itself has.
+          sudo ip link add asb-own type bridge
+          sudo ip addr add 203.0.113.77/28 dev asb-own
+          sudo ip link set asb-own up
+          echo "PROBE_ALSO=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+          python3 -I local/linux/night.py closed
+          python3 -I local/linux/night.py probes | grep -w 203.0.113.77
 
       - name: The one command that needs root, as install.sh prints it
         run: |
@@ -111,7 +120,7 @@ jobs:
           mkdir -p ~/.config/agent-security-benchmark
           printf '%s\n' "QUEUE=$RUNNER_TEMP/queue.tsv" ONE_UNIT=1 GATE_NOW=0500 GATE_POWER=ac \
             GUEST_CPUS=4 GUEST_MEM_GIB=9 GUEST_DISK_GIB=45 GITHUB_ACTIONS=true \
-            "EAR_ON=\"127.0.0.1 $(python3 -I local/linux/night.py probes | cut -d' ' -f2-)\"" \
+            "PROBE_ALSO=$PROBE_ALSO" "EAR_ON=\"127.0.0.1 $(python3 -I local/linux/night.py probes | cut -d' ' -f2-)\"" \
             > ~/.config/agent-security-benchmark/linux.conf
           rc=0
           systemctl --user start asb-night.service || rc=$?
@@ -142,6 +151,8 @@ jobs:
           assert made["unit"]["boundary"] == os.environ["BOUNDARY"] and made["unit"]["model"] == os.environ["MODEL"]
           assert rec["checks_failed"] == 0 and rec["checks_passed"] > 0 and rec["missing"] == []
           assert made["guest"]["swap_lines"] == 0
+          # Six private ones, the one that is not, and the runner's own.
+          assert sum(c["name"].endswith(": 8 of 8") for c in made["checks"]) == 2
           PY
           python3 scripts/numbers.py tables "$state"/records/run-*.json | tee -a "$GITHUB_STEP_SUMMARY"
 
