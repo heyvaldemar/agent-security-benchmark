@@ -1,7 +1,9 @@
 #cloud-config
 # The guest's one instruction (ADR 7): take the checkout off the input disk,
 # run the unit, power off. run.sh fills in the words between @. No way to log
-# in is set, so nobody can.
+# in is set, so nobody can. The console's own login prompt goes first: when it
+# starts, it hangs up everything that writes to the console, and the first of
+# the unit's scripts that says a word fails.
 ssh_pwauth: false
 package_update: false
 package_upgrade: false
@@ -20,4 +22,5 @@ write_files:
       WALL_PROBES="@WALL_PROBES@"
       WALL_TOKEN=@WALL_TOKEN@
 runcmd:
+  - [systemctl, mask, --now, serial-getty@ttyS0.service]
   - [bash, -c, "exec >/dev/ttyS0 2>&1; mkdir -p /opt/asb && tar -xf /dev/disk/by-id/virtio-asb-input -C /opt/asb && bash /opt/asb/local/linux/guest.sh; sync; systemctl poweroff"]

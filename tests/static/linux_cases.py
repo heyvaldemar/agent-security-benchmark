@@ -463,6 +463,8 @@ for l in lock:
 seed = read("local", "linux", "user-data")
 if re.search(r"(?i)authorized|passwd|chpasswd|ssh_pwauth: true|users:", code(seed)):
     fail("user-data: it opens a way to log in")
+if not 0 < code(seed).find("[systemctl, mask, --now, serial-getty@ttyS0.service]") < code(seed).find("exec >/dev/ttyS0"):
+    fail("user-data: the console's login prompt can hang up the unit that writes to it")
 runner = read("local", "linux", "run.sh")
 if set(re.findall(r"@([A-Z_]+)@", code(seed))) != set(re.findall(r"s/@([A-Z_]+)@/", runner)):
     fail("run.sh does not fill in what user-data leaves open")

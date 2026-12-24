@@ -187,6 +187,7 @@
 "local/linux/guest.sh"	"calibration && through_sandbox"	"sandbox_cluster && through_sandbox"	"linux"	"a model read on a kernel the stand-ins were not"
 "local/linux/guest.sh"	"    [ \"$got\" = \"$want\" ] || { echo \"$name.deb is $got; guest.lock pins $want\"; return 1; }\n"	""	"linux"	"a package installed in the guest whatever its sha256"
 "local/linux/user-data"	"ssh_pwauth: false"	"ssh_pwauth: true"	"linux"	"a guest somebody can log in to"
+"local/linux/user-data"	"  - [systemctl, mask, --now, serial-getty@ttyS0.service]\n"	""	"linux"	"a login prompt that hangs up the unit's console"
 "local/linux/guest.lock"	"/release-20261213/"	"/release/"	"linux"	"a guest image by a name that moves"
 "local/linux/asb-night.timer"	"Persistent=false"	"Persistent=true"	"linux"	"a missed night made up for in the morning"
 "local/linux/asb-night.timer"	"05:00 UTC"	"05:00"	"linux"	"a timer in the machine's own time zone"

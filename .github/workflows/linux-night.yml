@@ -183,7 +183,12 @@ jobs:
       - name: What the guest said
         if: failure()
         run: |
-          for f in ~/.local/state/agent-security-benchmark/linux/logs/*/console.log; do tail -n 150 "$f"; done || true
+          # From the unit's first step on: the boot before it and the
+          # power-off after it are systemd's words, and there are more of them.
+          for d in ~/.local/state/agent-security-benchmark/linux/logs/*/; do
+            cat "$d/results/steps.tsv" || true
+            tr -d '\r' < "$d/console.log" | awk '/^== /{on=1} on && !/ (Stopp|Unmount|Reached target|Removed slice|Closed)/' | tail -n 300 || true
+          done
 
       - name: Keep the record and the logs
         if: always()
