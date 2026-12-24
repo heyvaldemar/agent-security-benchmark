@@ -18,6 +18,9 @@
 # $HOME/.local/state/agent-security-benchmark/records), named run-<id>.json or
 # run-<id>.json.sigstore.json. Nothing else is copied.
 #
+# LOCAL_RUNNER_NAME is who the commit says made it: m4pro-runner, unless the
+# machine that runs this is another one (ADR 7).
+#
 # NAMES_CHECK is the path of the machine's own names check, an executable file.
 # It is run, without a shell, on the staged copies, and the push does not happen
 # unless it exits 0 and exists. It comes from the job's environment, which the
@@ -60,7 +63,7 @@ done
 "$NAMES_CHECK" "$work" || { echo "refused: the names check failed" >&2; exit 1; }
 cd "$work"
 git init -q
-git config user.name "m4pro-runner"
+git config user.name "${LOCAL_RUNNER_NAME:-m4pro-runner}"
 git config user.email "${LOCAL_RUNNER_EMAIL:?LOCAL_RUNNER_EMAIL is not set}"
 git add -A
 TZ=UTC git commit -q -m "local run record $(date -u +%Y-%m-%d)"

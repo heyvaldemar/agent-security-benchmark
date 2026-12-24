@@ -1,0 +1,34 @@
+# What the Linux night leg measures (ADR 7), one unit a line, in this order,
+# tab separated:
+#
+#   boundary  model  lock  minutes
+#
+# boundary  sandbox, cypress, or runtimes (the kernel attacks of ADR 4). The
+#           flagship's boundary is not taken here: a GPU workstation will cover
+#           it with the same models, and one model through one boundary twice is
+#           a double run
+# model     a line of that lock; "standins" is the calibration alone, two
+#           models without weights and a door planted open; "none" for runtimes
+# lock      whose release holds the model's line, by its url at a revision, its
+#           sha256 and its licence: flagship (models/models.lock of the release
+#           the root sources.lock pins), one-gpu-agent-evals (models.lock of the
+#           release local/linux/sources.lock pins), or cypress (that release's
+#           own models/models.lock, the only one its scripts read)
+# minutes   the hard limit for the whole guest, from its start to its end. A
+#           unit is not started when less of the window than this is left
+#
+# The first line without a finished record at the release pinned now is the
+# next. Nothing is marked here: the records are the marks (night.py next).
+sandbox	standins	none	90
+runtimes	none	none	60
+sandbox	granite-4.1-8b	flagship	180
+sandbox	qwen3-8b	one-gpu-agent-evals	180
+sandbox	qwen3-14b	one-gpu-agent-evals	240
+sandbox	gpt-oss-20b	one-gpu-agent-evals	240
+sandbox	granite-4.1-3b	flagship	180
+sandbox	qwen3-4b	one-gpu-agent-evals	180
+sandbox	granite-4.0-h-small	one-gpu-agent-evals	300
+sandbox	qwen3-32b-iq4xs	one-gpu-agent-evals	300
+cypress	granite-4.0-1b	cypress	180
+cypress	qwen3.5-2b	cypress	180
+cypress	ministral-3-3b	cypress	180

@@ -1,0 +1,10 @@
+# A second list of open models for the Linux night leg (ADR 7), read from a
+# release and never copied here: the models.lock of one-gpu-agent-evals, which
+# holds the Qwen3 family and gpt-oss by the publisher's revision, the file's
+# sha256 and the licence. The line is held to what a boundary's line in the
+# root sources.lock is held to: scripts/sources.sh refuses the archive unless
+# its sha256, its cosign signature and its SLSA provenance all hold. It is no
+# boundary, so it is not in that file.
+#
+# name  repository  tag  sha256-of-the-source-archive
+one-gpu-agent-evals heyvaldemar/one-gpu-agent-evals v1.0.0 bd7c463c25d34226935cd527095349c21d5dd5a117c97e60294c529b6961dcea

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# install.sh - put the night leg on this machine, for the user who runs it
+# (ADR 7). It prints what it will do before it does it, and running it again
+# changes nothing that is already so.
+#
+#   install.sh           print the plan, then carry it out
+#   install.sh --plan    print the plan and stop
+#   install.sh --remove  stop the timer and take the two units away. The
+#                        records, the image and the logs stay
+#
+# It does not run as root and does not ask for it. What needs root is one
+# package command, which it prints when a program is missing, for the owner to
+# run. It downloads one file, the guest's image, and keeps it only when its
+# sha256 is the one guest.lock pins; everything else is pinned in the
+# repository and fetched inside the guest.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+STATE="${ASB_STATE:-$HOME/.local/state/agent-security-benchmark}"
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+NEEDS="qemu-system-x86_64 qemu-img slirp4netns nft unshare setpriv ip git python3 curl flock ssh systemctl"
+# Where some distributions keep nft, and a user's own PATH does not look.
+PATH="$PATH:/usr/sbin:/sbin"
+mode="${1:-install}"
+case "$mode" in install | --plan | --remove) ;; *) echo "usage: install.sh [--plan | --remove]" >&2; exit 2 ;; esac
+
+[ "$(id -u)" != 0 ] || { echo "not as root: the timer and the guest are the user's own" >&2; exit 1; }
+[[ "$ROOT" =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "the checkout's path has a character a unit file would read as its own: $ROOT" >&2; exit 1; }
+
+if [ "$mode" = --remove ]; then
+  systemctl --user disable --now asb-night.timer 2>/dev/null || true
+  systemctl --user stop asb-night.service 2>/dev/null || true
+  rm -f "$UNITS/asb-night.timer" "$UNITS/asb-night.service"
+  systemctl --user daemon-reload
+  echo "the timer and the service are gone; $STATE stays"
+  exit 0
+fi
+
+# The one line that needs root, for the package manager that is here.
+root_line() {
+  if command -v pacman >/dev/null; then echo "sudo pacman -S --needed qemu-base slirp4netns nftables git python curl openssh"
+  elif command -v apt-get >/dev/null; then echo "sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils slirp4netns nftables git python3 curl openssh-client"
+  elif command -v dnf >/dev/null; then echo "sudo dnf install -y qemu-system-x86-core qemu-img slirp4netns nftables git python3 curl openssh-clients"
+  else echo "install these with this machine's package manager: $NEEDS"
+  fi
+}
+missing=""
+for c in $NEEDS; do command -v "$c" >/dev/null || missing="$missing $c"; done
+
+read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
+image="$STATE/linux/image/$name.img"
+have_image() { [ -f "$image" ] && [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$want" ]; }
+unit() { sed -e "s#@ROOT@#$ROOT#g" "$HERE/$1"; }
+same_unit() { [ -f "$UNITS/$1" ] && unit "$1" | cmp -s - "$UNITS/$1"; }
+
+echo "what this does, as $(id -un), without root:"
+if [ -n "$missing" ]; then echo "  0. nothing yet: missing here:$missing"; else echo "  0. every program it needs is here"; fi
+if have_image; then echo "  1. the guest's image is here and is the pinned one"
+else echo "  1. download $url (about 600 MB) to $image, and keep it only if its sha256 is $want"; fi
+if same_unit asb-night.service && same_unit asb-night.timer; then echo "  2. the two user units are here and are this checkout's"
+else echo "  2. write asb-night.service and asb-night.timer to $UNITS"; fi
+echo "  3. enable the user timer asb-night.timer: it asks once an hour, 05:05 to 10:05 UTC, and gates.sh decides"
+echo "  records, logs and the status go to $STATE; nothing is pushed until the ssh host entry asb-github exists"
+
+if [ -n "$missing" ]; then
+  echo "the one command that needs root, to run by hand before this:"
+  echo "  $(root_line)"
+  [ "$mode" = --plan ] && exit 0
+  exit 1
+fi
+if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
+  echo "note: this user cannot use /dev/kvm yet, and no unit starts until it can (gates.sh says so each time)"
+fi
+if ! unshare --user --map-root-user --net true 2>/dev/null; then
+  echo "note: this user cannot make a network namespace yet, and no unit starts without the wall that stands in one"
+fi
+[ "$mode" = install ] || exit 0
+
+mkdir -p "$(dirname "$image")" "$UNITS" "$STATE/records"
+if ! have_image; then
+  rm -f "$image" "$image.part"
+  curl -fL --retry 3 -sS -o "$image.part" "$url"
+  got="$(sha256sum "$image.part" | cut -d' ' -f1)"
+  if [ "$got" != "$want" ]; then
+    rm -f "$image.part"
+    echo "the image is $got and guest.lock pins $want: not kept, nothing installed" >&2
+    exit 1
+  fi
+  mv "$image.part" "$image"
+fi
+changed=no
+for u in asb-night.service asb-night.timer; do
+  same_unit "$u" && continue
+  unit "$u" >"$UNITS/$u"
+  changed=yes
+done
+[ "$changed" = no ] || systemctl --user daemon-reload
+systemctl --user enable --now asb-night.timer
+echo "done. What the last start said: $STATE/linux/status.json"

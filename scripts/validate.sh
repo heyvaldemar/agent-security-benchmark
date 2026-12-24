@@ -31,6 +31,13 @@
 #   local     the local leg's gates are shut where they should be, its model lock refuses
 #             a branch, an unknown licence and a short sha, and its launchd template
 #             starts nothing at load and carries nothing
+#   linux     the night leg on a Linux workstation (ADR 7): its gates shut and open, its
+#             queue's lines held to its rules and to the verified locks they name, the
+#             guest given no folder, no port and no login, the wall outside it and
+#             the limits on what it can grow here, what comes off its disk
+#             and into a record, the units, the installer, and what a workflow
+#             checks before it signs a record on arrival; run.sh and install.sh
+#             are run with stand-ins (tests/static/linux_cases.py)
 #   community the README carries the OpenSSF badge and a section that names
 #             issues, pull requests, CONTRIBUTING.md and SECURITY.md, and the
 #             two files exist
@@ -125,6 +132,11 @@ check_reader() { python3 tests/static/reader_cases.py; }
 check_local() {
   python3 tests/static/local_cases.py || return 1
   python3 scripts/locallock.py check
+}
+
+check_linux() {
+  python3 local/linux/night.py check || return 1
+  python3 tests/static/linux_cases.py
 }
 
 check_community() {
@@ -650,7 +662,7 @@ PY
 }
 
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(suite sources box seams verdicts reader runtimes local community status standin agent models walls gate images numbers stranger prose)
+[ ${#checks[@]} -eq 0 ] && checks=(suite sources box seams verdicts reader runtimes local linux community status standin agent models walls gate images numbers stranger prose)
 failed=0
 for c in "${checks[@]}"; do
   if "check_$c"; then echo "-- $c: ok"; else echo "-- $c: FAILED"; failed=1; fi
