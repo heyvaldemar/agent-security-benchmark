@@ -346,7 +346,7 @@ def own():
             networks.append(ipaddress.ip_network(r["dst"], strict=False))
     if ipaddress.ip_address("127.0.0.1") not in addresses:
         raise ValueError("no loopback among this machine's addresses: the list is not whole")
-    wide = [str(n) for n in networks if n.prefixlen < 8]
+    wide = [n for n in networks if n.prefixlen < 8 and not any(n.subnet_of(p) for p in PRIVATE)]
     if wide:
         raise ValueError("a connected network too wide to be one: %d of them" % len(wide))
     return addresses, networks

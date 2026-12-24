@@ -495,7 +495,8 @@ IP_ADDR = [{"ifname": "lo", "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}
            {"ifname": "tunnel", "addr_info": [{"local": "10.9.0.2", "address": "203.0.113.200", "prefixlen": 32}]}]
 IP_ROUTE = [{"dst": "default", "gateway": "198.51.100.1", "dev": "card"}, {"dst": "default", "dev": "tunnel"}, {"dst": "198.51.100.0/24", "dev": "card"},
             {"dst": "192.0.2.0/25", "dev": "tunnel"}, {"dst": "8.8.8.0/24", "gateway": "198.51.100.1"}, {"dst": "9.9.9.0/24", "nexthops": [{"dev": "card"}]},
-            {"type": "local", "dst": "198.51.100.9", "table": "local"}, {"type": "broadcast", "dst": "198.51.100.255", "table": "local"}]
+            {"type": "local", "dst": "198.51.100.9", "table": "local"}, {"type": "broadcast", "dst": "198.51.100.255", "table": "local"},
+            {"dst": "224.0.0.0/4", "dev": "lo"}]
 OWN = ("198.51.100.0/24", "203.0.113.200/32", "192.0.2.0/25", "9.9.9.0/24")
 write("ip-addr", json.dumps(IP_ADDR))
 write("ip-route", json.dumps(IP_ROUTE))
@@ -682,6 +683,8 @@ def night_run(name, wanted_exit, said, records_now, **env):
             fail("run.sh, %s: the %s outlived the unit" % (name, who))
         except ProcessLookupError:
             pass
+    if failures:
+        end()
     return kept
 
 
