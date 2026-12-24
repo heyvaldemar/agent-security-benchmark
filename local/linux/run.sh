@@ -33,6 +33,7 @@
 #   GUEST_CPUS GUEST_MEM_GIB GUEST_DISK_GIB   what a guest gets
 #   QUEUE          another queue (CI)
 #   ONE_UNIT=1     stop after one unit (CI)
+#   GUEST_SILENT_S how long a guest may say nothing before it is stopped
 #   NAMES_CHECK, LOCAL_RUNNER_EMAIL   for local/push.sh. Without them, or
 #                  without the ssh host entry, records stay here and the
 #                  status says so
@@ -50,6 +51,9 @@ GUEST="$WORK/guest"
 CONSOLE_MIB=16
 RESULTS_MIB=128
 KEEP_LOGS=20
+# A guest that starts writes to its console within seconds. One that is still
+# silent after this many has no system to run, and would take its whole limit.
+SILENT_S="${GUEST_SILENT_S:-300}"
 # What has to stay free on this machine's disk while a guest runs.
 SPARE_GIB=5
 qemu_pid="" ear_pid="" keep_pid=""
@@ -120,7 +124,7 @@ gone() {
 # guest BOUNDARY MODEL LOCK MINUTES: one guest, from its disk to its power-off.
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
-  local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends rc why=""
+  local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
   read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
   image="$WORK/image/$name.img"
   [ -f "$image" ] || { say "no image at $image ($url): run local/linux/install.sh"; return 1; }
@@ -156,13 +160,15 @@ guest() {
   # the CPU is called cannot reach a log or a record. cache=unsafe: a disk
   # that is deleted within hours is never asked to survive a power cut. The
   # serial console is qemu's standard output, and keep() is its reader.
+  # bootindex: four disks are plugged in, the firmware tries one, and it has
+  # to be the one with a system on it.
   setsid bash "$HERE/wall.sh" "$GUEST" "$ports" qemu-system-x86_64 \
     -name asb-guest -nodefaults -no-user-config -no-reboot -display none \
     -machine q35,accel=kvm -cpu host,model-id=guest -smp "$GUEST_CPUS" -m "${GUEST_MEM_GIB}G" \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
     -chardev stdio,id=console,signal=off -serial chardev:console -device virtio-rng-pci \
     -netdev user,id=net0,ipv6=off -device virtio-net-pci,netdev=net0,romfile= \
-    -drive "if=virtio,file=$GUEST/disk.qcow2,format=qcow2,cache=unsafe,discard=unmap" \
+    -drive "if=none,id=disk,file=$GUEST/disk.qcow2,format=qcow2,cache=unsafe,discard=unmap" -device virtio-blk-pci,drive=disk,serial=asb-disk,bootindex=1 \
     -drive "if=none,id=input,file=$GUEST/input.tar,format=raw,readonly=on" -device virtio-blk-pci,drive=input,serial=asb-input \
     -drive "if=none,id=results,file=$GUEST/results.img,format=raw,cache=unsafe" -device virtio-blk-pci,drive=results,serial=asb-results \
     -blockdev "driver=vvfat,node-name=seed,dir=$GUEST/seed,label=cidata,read-only=on" -device virtio-blk-pci,drive=seed,serial=asb-seed \
@@ -172,9 +178,11 @@ guest() {
   # machine put to sleep in the middle of a unit and opened in the morning
   # must not go on with it.
   ends=$(($(date +%s) + $4 * 60))
+  heard=$(($(date +%s) + SILENT_S))
   while kill -0 "$qemu_pid" 2>/dev/null; do
     why="$(too_much)"
     [ -n "$why" ] || why="$(moved)"
+    if [ ! -s "$logs/console.log" ] && [ "$(date +%s)" -ge "$heard" ]; then why="it has said nothing on its console in $SILENT_S seconds, so it did not start"; fi
     if [ "$(date +%s)" -ge "$ends" ]; then why="this is its limit of $4 minutes"; fi
     if [ -n "$why" ]; then
       say "the guest is stopped: $why"

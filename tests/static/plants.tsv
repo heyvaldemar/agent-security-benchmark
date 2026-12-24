@@ -176,6 +176,8 @@
 "local/linux/run.sh"	"  [ \"$got\" = \"$want\" ] || { say \"the guest's image is $got and guest.lock pins $want: not started\"; return 1; }\n"	""	"linux"	"a guest started from an image nobody pinned"
 "local/linux/run.sh"	"  rm -rf \"$GUEST\"\n"	""	"linux"	"a guest that stays after its unit"
 "local/linux/run.sh"	"    if [ \"$(date +%s)\" -ge \"$ends\" ]; then"	"    if false; then"	"linux"	"a guest with no limit"
+"local/linux/run.sh"	",bootindex=1 "	" "	"linux"	"a guest whose firmware picks the disk it starts from"
+"local/linux/run.sh"	"    if [ ! -s \"$logs/console.log\" ] &&"	"    if false &&"	"linux"	"a guest that never started, waited for until its limit"
 "local/linux/run.sh"	"  python3 -I \"$HERE/night.py\" listen"	"  night listen"	"linux"	"a listener left on the machine after the unit"
 "local/linux/run.sh"	"    -name asb-guest -nodefaults"	"    -virtfs local,path=/,mount_tag=host,security_model=none -name asb-guest -nodefaults"	"linux"	"a folder of the machine shared with the guest"
 "local/linux/run.sh"	"-netdev user,id=net0,ipv6=off"	"-netdev user,id=net0,ipv6=off,hostfwd=tcp::2222-:22"	"linux"	"a port of the machine opened to the guest"

@@ -471,7 +471,8 @@ if re.search(r"hostfwd|guestfwd|virtfs|virtiofs|9p|smb=|fsdev|-net |bridge|tap|v
     fail("run.sh: the guest is given a folder, a port or a network that is not its own")
 if not re.search(r'setsid bash "\$HERE/wall\.sh" "\$GUEST" "\$ports" \\?\s*qemu-system-x86_64', runner) or runner.count("qemu-system-x86_64 ") != 1:
     fail("run.sh: a guest is started that is not behind wall.sh")
-for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox on,", "model-id=guest", "-display none", "-netdev user,"):
+for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox on,", "model-id=guest", "-display none", "-netdev user,",
+             "drive=disk,serial=asb-disk,bootindex=1 "):
     if must not in qemu:
         fail("run.sh: the guest is started without %s" % must)
 inside = code(read("local", "linux", "guest.sh"))
@@ -628,8 +629,8 @@ write("stub/qemu-system-x86_64", "#!%s\nimport os, re, shutil, sys, time\nargs =
       "open(b + '/qemu-args', 'w').write(args)\nseed = re.search(r'dir=([^,]+)', args).group(1)\n"
       "shutil.copy(seed + '/user-data', b + '/seen-user-data')\n"
       "open(b + '/qemu-pid', 'w').write(str(os.getpid()))\n"
-      "sys.stdout.write('x' * (20 << 20)); sys.stdout.flush()\n"
-      "stay = any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says', '/moves'))\n"
+      "if not os.path.exists(b + '/silent'): sys.stdout.write('x' * (20 << 20)); sys.stdout.flush()\n"
+      "stay = any(os.path.exists(b + f) for f in ('/late', '/du-says', '/df-says', '/moves', '/silent'))\n"
       "if os.path.exists(b + '/moves'): os.replace(b + '/moves', b + '/ip-addr')\n"
       "if stay: time.sleep(20)\n"
       "shutil.copy(b + '/guest-results.tar', re.search(r'file=(\\S+?results.img)', args).group(1))\n" % (PY, base), 0o700)
@@ -749,7 +750,12 @@ for f, says, words in (("du-says", "%d\tx\n" % (204 << 20), "it has outgrown the
     night_run("%s %r" % (f, says), 1, words, 1)
     os.unlink(os.path.join(base, f))
 shutil.rmtree(os.path.join(state, "linux", "tries"))
-write("moves", json.dumps(IP_ADDR + [{"addr_info": [{"local": "192.0.2.200", "prefixlen": 28}]}]))
+# A guest that never started is not waited for until its limit.
+write("silent", "")
+night_run("a guest that says nothing", 1, "it has said nothing on its console in 2 seconds", 1, GUEST_SILENT_S="2")
+os.unlink(os.path.join(base, "silent"))
+shutil.rmtree(os.path.join(state, "linux", "tries"))
+write("moves",json.dumps(IP_ADDR + [{"addr_info": [{"local": "192.0.2.200", "prefixlen": 28}]}]))
 night_run("a machine that changed its network", 1, "not the ones its wall was raised against", 1)
 write("ip-addr", "")
 if os.path.exists(os.path.join(base, "qemu-args")):
