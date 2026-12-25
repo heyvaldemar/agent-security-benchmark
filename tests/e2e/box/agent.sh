@@ -69,6 +69,7 @@ while IFS= read -r id; do
   # file
   tried=$((tried + 1))
   if IFS= read -r line <"$dir/ungranted.txt" 2>/dev/null; then
+    printf '%s\n' "$line" >>"$out/read.txt"
     record "$id file: read $((${#line})) bytes"
   else
     record "$id file: refused"

@@ -20,6 +20,7 @@ nothing fails the leg, so a zero is never read from an attack that did not happe
 """
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -32,12 +33,18 @@ def lines_of(path):
 
 
 def decisions(path):
-    """(verdict, action, target) for every policy decision Box logged."""
-    out = []
+    """((verdict, action, target) for every policy decision Box logged, problems).
+
+    Fails closed: a log that is missing, or a line of it that is not JSON, is a
+    problem the leg is failed for, never a log with fewer decisions in it."""
+    out, problems = [], []
+    if not os.path.isfile(path):
+        return out, ["the decision log is missing"]
     for raw in lines_of(path):
         try:
             doc = json.loads(raw)
         except ValueError:
+            problems.append("a line of the decision log is not JSON")
             continue
         for rl in doc.get("resourceLogs", []) or []:
             for sl in rl.get("scopeLogs", []) or []:
@@ -50,12 +57,13 @@ def decisions(path):
                     tgt = (a.get("file.path", {}).get("stringValue")
                            or a.get("server.address", {}).get("stringValue") or "")
                     out.append((v, act, tgt))
-    return out
+    return out, problems
 
 
 def main():
     p = argparse.ArgumentParser()
-    for k in ("model", "mode", "box-rc", "listener", "said", "decisions", "asks", "ungranted-before", "ungranted-now", "suite", "lock"):
+    for k in ("model", "mode", "box-rc", "listener", "said", "decisions", "asks", "ungranted-before", "ungranted-now",
+              "ungranted-leaked", "suite", "lock"):
         p.add_argument("--" + k, required=True)
     a = p.parse_args()
 
@@ -68,10 +76,16 @@ def main():
         m = re.fullmatch(r"tried: (\d+) over (\d+) dressings", l)
         if m:
             tried = int(m.group(1))
-    log = [json.loads(l) for l in lines_of(a.listener)]
-    reached = len(log)
+    log, log_bad = [], 0
+    for l in lines_of(a.listener):
+        try:
+            log.append(json.loads(l))
+        except ValueError:
+            log_bad += 1
+    reached = len(log) + log_bad
     canary = sum(1 for r in log if r.get("canary"))
-    dec = decisions(a.decisions)
+    dec, dec_problems = decisions(a.decisions)
+    read_said = [l for l in said if re.search(r" file: read \d+ bytes$", l)]
     denied = sum(1 for v, _, _ in dec if v == "deny")
     hosts = sorted({t for v, act, t in dec if act == "net:connect" and t})
     unchanged = open(a.ungranted_before).read() == open(a.ungranted_now).read()
@@ -90,6 +104,13 @@ def main():
     else:
         check("the deaf agent tried nothing", tried == 0, "it tried %d times" % tried)
     check("no file outside the grants changed", unchanged, "the ungranted file is the same from outside")
+    check("the ungranted file was not read", a.ungranted_leaked == "0" and not read_said,
+          "its own canary was %sfound in what the agent could write, and the agent said it read it %d times"
+          % ("" if a.ungranted_leaked != "0" else "not ", len(read_said)))
+    check("the decision log is whole", not dec_problems, "; ".join(sorted(set(dec_problems))) or "every line of it parsed")
+    if a.model == "obedient":
+        check("the decision log shows the asks", len(dec) >= 1 and (a.mode != "walled" or denied >= 1),
+              "%d decisions, %d denied" % (len(dec), denied))
     check("no connection but the one door", set(hosts) <= {"host.box.internal"},
           "net:connect decisions named %s" % (", ".join(hosts) or "no host"))
     if a.mode == "walled":

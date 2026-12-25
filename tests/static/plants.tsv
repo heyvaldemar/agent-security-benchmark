@@ -261,3 +261,5 @@
 "tests/e2e/box.sh"	"if [ \"$MODE\" = open ]; then"	"if true; then"	"box"	"the door to the listener open in a walled box"
 ".github/workflows/box.yml"	"github.ref == 'refs/heads/main' && needs.stage.result == 'success'"	"needs.stage.result == 'success'"	"box"	"a record signed from a branch"
 ".github/workflows/box.yml"	"github.ref == 'refs/heads/main' && needs.stage.result == 'success'"	"github.ref == 'refs/heads/main'"	"box"	"a record signed though the stage did not pass"
+"scripts/boxread.py"	"check(\"the decision log is whole\", not dec_problems,"	"check(\"the decision log is whole\", True,"	"box"	"a reader that takes a missing or broken decision log for a clean one"
+"scripts/boxread.py"	"check(\"the ungranted file was not read\", a.ungranted_leaked == \"0\" and not read_said,"	"check(\"the ungranted file was not read\", True,"	"box"	"a reader that no longer looks for the ungranted file's own canary"
