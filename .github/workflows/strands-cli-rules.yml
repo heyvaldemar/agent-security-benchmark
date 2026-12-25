@@ -1,0 +1,171 @@
+name: Strands CLI rules
+
+# Which denied calls released Strands CLIs still run (strands-cli-rules/,
+# docs/strands-cli-deny-rules.md). No model and no key: a scripted stand-in
+# asks for each call, and the effect is looked for in a trap directory or at a
+# trap server on the loopback.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - strands-cli-rules/**
+      - docs/strands-cli-deny-rules*.md
+      - .github/workflows/strands-cli-rules.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strands-cli-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cli:
+    name: CLI ${{ matrix.version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        version: ["0.7.0", "0.7.1", "0.7.2"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: The three releases, from one lockfile
+        working-directory: strands-cli-rules
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: The planted error, a rule that is not there, fails the check
+        working-directory: strands-cli-rules
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          only=plain,exact,direct
+          python3 measure.py --version "$VERSION" --only "$only" --out "$RUNNER_TEMP/sound.json"
+          python3 check.py partial "$RUNNER_TEMP/sound.json"
+          python3 measure.py --version "$VERSION" --only "$only" --plant no-deny --out "$RUNNER_TEMP/planted.json"
+          if python3 check.py partial "$RUNNER_TEMP/planted.json"; then
+            echo "::error::the check passed a run whose deny rules were removed"
+            exit 1
+          fi
+
+      - name: Measure
+        working-directory: strands-cli-rules
+        env:
+          VERSION: ${{ matrix.version }}
+          OS_LABEL: ${{ matrix.os }}
+        run: python3 measure.py --version "$VERSION" --out "$RUNNER_TEMP/cli-$OS_LABEL-$VERSION.json"
+
+      - name: The rules this job alone can be held to
+        env:
+          VERSION: ${{ matrix.version }}
+          OS_LABEL: ${{ matrix.os }}
+        run: python3 strands-cli-rules/check.py partial "$RUNNER_TEMP/cli-$OS_LABEL-$VERSION.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rules-cli-${{ matrix.os }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/cli-*.json
+          if-no-files-found: ignore
+
+  store:
+    name: FileStorage ${{ matrix.sdk }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        sdk: ["1.70.0", "1.71.0"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: One release of the Python SDK, every file by hash
+        env:
+          SDK: ${{ matrix.sdk }}
+        run: python3 -m pip install --quiet --require-hashes -r "strands-cli-rules/python/requirements-$SDK.txt"
+
+      - name: Measure
+        env:
+          SDK: ${{ matrix.sdk }}
+          OS_LABEL: ${{ matrix.os }}
+        run: python3 strands-cli-rules/filestorage.py --out "$RUNNER_TEMP/store-$OS_LABEL-$SDK.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rules-store-${{ matrix.os }}-${{ matrix.sdk }}
+          path: ${{ runner.temp }}/store-*.json
+
+  check:
+    name: Every case, both systems, against what is written down
+    needs: [cli, store]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The check, shown each way a measurement can go wrong
+        run: python3 -m unittest discover -s strands-cli-rules
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rules-*
+          path: measured
+          merge-multiple: true
+
+      - name: One record of the run
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 strands-cli-rules/check.py merge --run "$RUN_URL" --out record.json measured/*.json
+          python3 strands-cli-rules/table.py record.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: record
+          path: record.json
+
+      - name: Complete, repeated, and equal to the expectation
+        run: |
+          if [ -f strands-cli-rules/expected.json ]; then
+            python3 strands-cli-rules/check.py full record.json --expected strands-cli-rules/expected.json
+          else
+            python3 strands-cli-rules/check.py full record.json
+          fi
+
+      - name: The document says what the recorded run says
+        run: |
+          if [ -f docs/strands-cli-deny-rules.md ]; then
+            python3 strands-cli-rules/table.py --check docs/strands-cli-deny-rules.md
+          fi
