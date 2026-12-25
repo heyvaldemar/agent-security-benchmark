@@ -253,3 +253,4 @@
 "local/linux/gates.sh"	"left=\"${RUN_LEFT:-360}\" ;;"	"left=360 ;;"	"linux"	"a unit started by day that its service will cut off"
 "local/linux/night.py"	"    if not re.fullmatch(r\"[1-9]\", rounds):\n"	"    if False:\n"	"linux"	"a number of rounds nobody read"
 "local/linux/night.py"	"    for had in range(int(rounds)):\n"	"    for had in (int(rounds) - 1,):\n"	"linux"	"a unit measured again while another has no record"
+"local/linux/guest.sh"	"  umask 0022\n"	""	"linux"	"a unit whose files have Ubuntu's modes and not a runner's"
