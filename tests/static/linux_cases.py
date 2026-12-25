@@ -80,6 +80,13 @@ expect("the afternoon", True, "outside the window", GATE_NOW="1530")
 expect("no clock", True, "cannot be read", GATE_NOW="soon")
 expect("a unit that ends with the window", False, GATE_NOW="0800")
 expect("a unit that would not", True, "are left of the window", GATE_NOW="0801")
+expect("the afternoon, any hour", False, GATE_NOW="1530", ANY_HOUR="1")
+expect("the afternoon, any hour said no", True, "outside the window", GATE_NOW="1530", ANY_HOUR="0")
+expect("a setting that is neither", True, "neither 0 nor 1", ANY_HOUR="yes")
+expect("any hour, a unit that ends with its start", False, GATE_NOW="1530", ANY_HOUR="1", RUN_LEFT="180")
+expect("any hour, a unit that would not", True, "179 are left", GATE_NOW="1530", ANY_HOUR="1", RUN_LEFT="179")
+expect("any hour, on battery", True, "mains power", GATE_NOW="1530", ANY_HOUR="1", GATE_POWER="battery")
+expect("the night, whatever its start has left", False, RUN_LEFT="0")
 expect("battery", True, "mains power", GATE_POWER="battery")
 expect("another guest", True, "another guest", GATE_GUESTS="qemu-system-x86")
 expect("a disk the guest could fill", True, "GiB of disk", GATE_DISK_GIB="209")
@@ -178,6 +185,20 @@ done(3, "standins", missing=["sandbox/deaf"], n=3)
 picked("run sandbox qwen3-8b one-gpu-agent-evals 180 1", "the last try's record, a leg missing in it")
 done(4, "qwen3-8b")
 picked("empty", "every unit recorded")
+os.environ["ROUNDS"] = "2"
+picked("run sandbox standins none 90 2", "two rounds, one record each")
+done(6, "standins")
+picked("run sandbox qwen3-8b one-gpu-agent-evals 180 1", "two rounds, the first line has its second")
+done(7, "qwen3-8b")
+picked("empty", "two rounds, two records each")
+os.environ["ROUNDS"] = "4"
+done(8, "standins")
+picked("run sandbox qwen3-8b one-gpu-agent-evals 180 1", "a line that is a record behind")
+for word in ("0", "10", "two"):
+    os.environ["ROUNDS"] = word
+    if not night.pick(queue, records, tries).startswith("bad ROUNDS"):
+        fail("next: %r rounds were taken" % word)
+del os.environ["ROUNDS"]
 write("records/run-5.json", "not json")
 picked("empty", "a file that is no record")
 queue = write("queue.tsv", GOOD.replace("sandbox", "flagship") + "\n")
@@ -553,8 +574,8 @@ for must in ("Type=oneshot", "NoNewPrivileges=yes", "TimeoutStartSec=6h10min", "
         fail("asb-night.service: without %s" % must)
 if re.search(r"(?m)^Environment=", service):
     fail("asb-night.service: it carries a setting")
-if "OnCalendar=*-*-* 05..10:05:00 UTC\n" not in timer or timer.count("On") != 1 or "Persistent=false" not in timer or "WakeSystem=false" not in timer:
-    fail("asb-night.timer: it starts outside the window, makes up for a missed start, or wakes the machine")
+if "OnCalendar=*-*-* *:05:00 UTC\n" not in timer or timer.count("On") != 1 or "Persistent=false" not in timer or "WakeSystem=false" not in timer:
+    fail("asb-night.timer: it does not ask once an hour in UTC, makes up for a missed start, or wakes the machine")
 
 # --- nothing here asks for root ----------------------------------------------
 for name in ("run.sh", "gates.sh", "night.py"):

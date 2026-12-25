@@ -6,12 +6,16 @@
 # somebody's own, so a unit starts only in the night window, only when it will
 # be over before the window is, only on mains power, only when no other guest
 # runs, and only with the disk and the memory the guest may come to use.
+# ANY_HOUR=1, which only the machine's owner sets, opens the window at every
+# hour of the day. The other gates stay as they are.
 # Nothing here reads a file of the owner's, a window or an input device.
 #
 # Each fact is read from the machine unless a GATE_* variable names it, which
 # is how tests/static/linux_cases.py shows every gate shut and open.
 #
 #   GATE_NOW         date -u +%H%M
+#   RUN_LEFT         minutes left of the six hours one start may take (run.sh),
+#                    asked only with ANY_HOUR=1
 #   GATE_POWER       "ac" or "battery"
 #   GATE_POWER_DIR   where the kernel lists power supplies
 #   GATE_GUESTS      the other guests' process names ("" for none)
@@ -42,12 +46,17 @@ case "$now" in [0-2][0-9][0-5][0-9]) ;; *) echo "the time cannot be read"; exit 
 h="${now%??}"
 m="${now#??}"
 at=$((${h#0} * 60 + ${m#0}))
+case "${ANY_HOUR:-0}" in
+  0) left=$((CLOSES - at)) ;;
+  1) OPENS=0 CLOSES=1440 left="${RUN_LEFT:-360}" ;;
+  *) echo "ANY_HOUR is neither 0 nor 1"; exit 1 ;;
+esac
 if [ "$at" -lt "$OPENS" ] || [ "$at" -ge "$CLOSES" ]; then
   echo "outside the window (05:00-11:00 UTC)"
   exit 1
 fi
-if [ $((CLOSES - at)) -lt "$minutes" ]; then
-  echo "the next unit may take $minutes minutes and $((CLOSES - at)) are left of the window"
+if [ "$left" -lt "$minutes" ]; then
+  echo "the next unit may take $minutes minutes and $left are left of the window"
   exit 1
 fi
 

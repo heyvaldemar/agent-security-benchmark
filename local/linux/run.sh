@@ -30,6 +30,11 @@
 #          KEEP_LOGS units keep their logs
 #
 # Settings, each from the environment or the user's own settings file:
+#   ANY_HOUR=1     the owner does not need the machine by day: units start at
+#                  any hour. One start still takes six hours at most, and the
+#                  timer's next one goes on
+#   ROUNDS         how many finished records each line of the queue is to have
+#                  (1). The whole queue has one before any line has two
 #   GUEST_CPUS GUEST_MEM_GIB GUEST_DISK_GIB   what a guest gets
 #   QUEUE          another queue (CI)
 #   ONE_UNIT=1     stop after one unit (CI)
@@ -244,6 +249,7 @@ trap 'exit 143' TERM INT
 gone
 
 failed=0
+began="$(date +%s)"
 while :; do
   read -r what boundary model lock minutes try < <(night next "$QUEUE" "$RECORDS" "$WORK/tries")
   case "$what" in
@@ -261,6 +267,8 @@ while :; do
       break
       ;;
   esac
+  # What is left of the six hours asb-night.service gives one start.
+  export RUN_LEFT=$((360 - ($(date +%s) - began) / 60))
   if ! reason="$("$HERE/gates.sh" "$minutes")"; then
     say "skipped: $reason"
     status "said=skipped: $reason" "next=$boundary $model"

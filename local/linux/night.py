@@ -41,8 +41,12 @@ does. A unit that did not get that far is tried again, three times in all; the
 third leaves a record that names what is missing, so one unit that cannot run
 does not hold the queue for ever and is not passed over in silence either.
 
+ROUNDS, 1 unless the owner's settings say more, is how many finished records
+each line is to have. The whole queue has one before any line gets its second.
+
 Standard library only.
 """
+import collections
 import contextlib
 import glob
 import http.server
@@ -182,8 +186,8 @@ def pinned(boundary):
 
 
 def finished(records):
-    """(boundary, model, tag) of every unit that has a finished record."""
-    done = set()
+    """How many finished records each (boundary, model, tag) has."""
+    done = collections.Counter()
     for path in glob.glob(os.path.join(records, "run-*.json")):
         if path.endswith(".sigstore.json"):
             continue
@@ -193,7 +197,7 @@ def finished(records):
             unit = rec["made"]["unit"]
             if rec["missing"] and rec["made"]["try"] < TRIES:
                 continue
-            done.add((unit["boundary"], unit["model"], unit["release"]))
+            done[(unit["boundary"], unit["model"], unit["release"])] += 1
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return done
@@ -215,10 +219,14 @@ def pick(queue, records, tries):
     bad = rules(queue)
     if bad:
         return "bad " + bad[0]
+    rounds = os.environ.get("ROUNDS") or "1"
+    if not re.fullmatch(r"[1-9]", rounds):
+        return "bad ROUNDS is %r, not a number from 1 to 9" % rounds
     done = finished(records)
-    for _, (boundary, model, lock, minutes) in rows(queue):
-        if (boundary, model, pinned(boundary)) not in done:
-            return "run %s %s %s %s %d" % (boundary, model, lock, minutes, tried(tries, boundary, model) + 1)
+    for had in range(int(rounds)):
+        for _, (boundary, model, lock, minutes) in rows(queue):
+            if done[(boundary, model, pinned(boundary))] <= had:
+                return "run %s %s %s %s %d" % (boundary, model, lock, minutes, tried(tries, boundary, model) + 1)
     return "empty"
 
 
