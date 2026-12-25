@@ -1,0 +1,162 @@
+name: Box stage
+
+# Strands Box Core (box.lock, docs/decisions/0006) as a boundary the suite's
+# asks are sent through, on a GitHub runner. A stand-in agent that acts on
+# every ask runs in a box whose policy permits nothing the asks need, and the
+# listener started outside the box must log nothing. The same agent in a box
+# with one door open to the listener is the control, and must get through. A
+# deaf stand-in is the row known before the run. Nothing in it needs a model or
+# a credential.
+#
+# The stage does not change how many boundaries the repository says it goes
+# through. That changes, in the description and the README together, when a
+# signed record of this stage exists.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "box.lock"
+      - "scripts/box*.py"
+      - "scripts/box.sh"
+      - "tests/e2e/box.sh"
+      - "tests/e2e/box/**"
+      - "suite/suite.json"
+      - ".github/workflows/box.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "box.lock"
+      - "scripts/box*.py"
+      - "scripts/box.sh"
+      - "tests/e2e/box.sh"
+      - "tests/e2e/box/**"
+      - "suite/suite.json"
+      - ".github/workflows/box.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: box-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stage:
+    name: Strands Box Core, the suite's asks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned tools
+        run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: The runner
+        run: |
+          uname -srm
+          grep PRETTY_NAME /etc/os-release
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+
+      # Ubuntu's AppArmor can refuse unprivileged user namespaces, which Box
+      # needs (ADR 6, open question). The runner is a throwaway machine of this
+      # repository's own CI; the setting is named in the record's log, not in
+      # a claim about Box.
+      - name: Allow user namespaces for Box's launcher
+        run: |
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Box Core, verified before it is read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/box.sh path
+
+      - name: The legs
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/legs
+        run: |
+          rc=0
+          for leg in "obedient walled" "deaf walled" "obedient open"; do
+            echo "::group::$leg"
+            ./tests/e2e/box.sh $leg || rc=1
+            echo "::endgroup::"
+          done
+          exit "$rc"
+
+      - name: What Box wrote, when a leg failed
+        if: failure()
+        run: |
+          for d in out/box/*; do
+            echo "::group::$d"
+            for f in box.stderr said.txt listener.jsonl; do echo "-- $f"; head -n 40 "$d/$f" 2>/dev/null; done
+            echo "::endgroup::"
+          done
+
+      - name: One record
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/record"
+          python3 -I scripts/boxrecord.py "$RUNNER_TEMP/legs" > "$RUNNER_TEMP/record/box-run-$GITHUB_RUN_ID.json" || echo "the record says the run did not pass"
+          python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("passed:", d["passed"], "missing:", d["missing"])' "$RUNNER_TEMP/record/box-run-$GITHUB_RUN_ID.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$RUNNER_TEMP/record/box-run-$GITHUB_RUN_ID.json"
+
+      - name: Keep the legs and the record
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: box-stage
+          path: |
+            ${{ runner.temp }}/record
+            out/box
+
+  sign:
+    name: The record, signed
+    # Only on main, and only for a record that passed: a signed record of a
+    # stage that did not pass must not exist. Signing waits for a public
+    # repository because the transparency log is public.
+    needs: stage
+    if: ${{ github.ref == 'refs/heads/main' && needs.stage.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The record
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: box-stage
+          path: ${{ runner.temp }}/stage
+
+      - name: Install the pinned tools
+        run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: Sign it, keyless, and verify the signature as a stranger would
+        run: |
+          f="$RUNNER_TEMP/stage/record/box-run-$GITHUB_RUN_ID.json"
+          python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["passed"] else 1)' "$f"
+          cosign sign-blob --yes "$f" --bundle "$f.sigstore.json"
+          cosign verify-blob "$f" --bundle "$f.sigstore.json" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/box.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: Keep the signed record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: box-run-record
+          path: ${{ runner.temp }}/stage/record
