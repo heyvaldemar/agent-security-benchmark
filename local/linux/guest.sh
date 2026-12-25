@@ -175,6 +175,10 @@ what_the_cluster_looked_like() {
 legs() {
   local found
   cd "$ROOT" || return 1
+  # A runner's. Ubuntu gives this user 0002, and a file the releases download
+  # is then 0664: the Cypress release's model image keeps that mode, so its
+  # digest is not the pinned one and the leg stops.
+  umask 0022
   export GITHUB_SHA="$UNIT_COMMIT"  # how the readers learn the commit without a git directory
   step "the pinned tools" ./scripts/install-tools.sh || return 1
   export PATH="$ROOT/.cache/bin:$PATH"

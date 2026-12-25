@@ -23,6 +23,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - `scripts/model.sh` takes the model server's threads and memory from `MODEL_THREADS` and `MODEL_MEMORY`. Unset, they are the 4 and 6Gi that stood in `manifests/sandbox/llama.yaml`, and the `linux` check holds them to that. The two plants that break `model.sh` follow the lines they break.
 - `local/push.sh` takes the name in the commit from `LOCAL_RUNNER_NAME`, `m4pro-runner` when it is not set, and `scripts/numbers.py` names a run that has no page without a link and says where it was made.
 
+### Fixed
+
+- The guest of the night leg runs the legs with a runner's umask, 0022. On the first workstation every try of the three Cypress units stopped at the release's model build: Ubuntu gives its user 0002, so the downloaded model file was 0664, the image keeps that mode, and its digest was not the one the release pins. The same other digest was then made on a runner by the umask alone ([run 51809594045](https://github.com/heyvaldemar/cypress-cloud-triage-agent/actions/runs/51809594045)), and the release's own script is fixed in cypress-cloud-triage-agent#23. The units through the sandbox hold their model image to no digest, only the file inside it to its sha256, and ran. The `linux` check asks for the line, and a plant takes it away.
+
 ## [1.0.0] - 2026-12-07
 
 The first release. Its e2e is the push run [47739429957](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/47739429957) on commit `ceefe56`, green, with its record signed in `docs/runs/`. The commit that tags it changes words and a record only.

@@ -510,6 +510,8 @@ if "calibration && through_sandbox" not in inside or "calibration && through_cyp
     fail("guest.sh: a model goes through a boundary on a kernel the stand-ins were not read on")
 if not re.search(r'\[ "\$got" = "\$want" \] \|\| \{[^\n]*return 1; \}\n\s+files\+=', inside):
     fail("guest.sh: a package is installed whose sha256 was not checked")
+if not -1 < inside.find("\nlegs() {") < inside.find("\n  umask 0022\n") < inside.find('step "the pinned tools"'):
+    fail("guest.sh: the legs run with the umask Ubuntu gives its user, not a runner's: a model image built there has another digest")
 
 # What this machine is connected to, as its ip program would say it: a card with
 # an address that is not private, a tunnel whose far end is not, a network
