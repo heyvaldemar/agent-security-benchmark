@@ -59,7 +59,7 @@ if have_image; then echo "  1. the guest's image is here and is the pinned one"
 else echo "  1. download $url (about 600 MB) to $image, and keep it only if its sha256 is $want"; fi
 if same_unit asb-night.service && same_unit asb-night.timer; then echo "  2. the two user units are here and are this checkout's"
 else echo "  2. write asb-night.service and asb-night.timer to $UNITS"; fi
-echo "  3. enable the user timer asb-night.timer: it asks once an hour, 05:05 to 10:05 UTC, and gates.sh decides"
+echo "  3. enable the user timer asb-night.timer: it asks once an hour, and gates.sh decides (05:00 to 11:00 UTC, or any hour once the user's own settings say ANY_HOUR=1)"
 echo "  records, logs and the status go to $STATE; nothing is pushed until the ssh host entry asb-github exists"
 
 if [ -n "$missing" ]; then
