@@ -154,17 +154,22 @@ def sections(record_path):
             "path": path(rows), "store": store(rows), "environment": environment(metas)}
 
 
+def fill(document, made):
+    """The document with every section of `made` in it. Each must have its place."""
+    for name, body in made.items():
+        pattern = re.compile(r"(<!-- rules:begin %s -->\n)(?:.*?\n)??(<!-- rules:end %s -->)" % (name, name), re.S)
+        if not pattern.search(document):
+            raise SystemExit("the document has no place for the section %s" % name)
+        document = pattern.sub(lambda m: m.group(1) + body + "\n" + m.group(2), document, count=1)
+    return document
+
+
 def render(document):
     root = os.path.dirname(HERE)
     named = re.search(r"<!-- rules:record (\S+) -->", document)
     if not named:
         raise SystemExit("the document names no record")
-    made = sections(os.path.join(root, named.group(1)))
-    for name, body in made.items():
-        pattern = re.compile(r"(<!-- rules:begin %s -->\n).*?(\n<!-- rules:end %s -->)" % (name, name), re.S)
-        if pattern.search(document):
-            document = pattern.sub(lambda m: m.group(1) + body + m.group(2), document)
-    return document
+    return fill(document, sections(os.path.join(root, named.group(1))))
 
 
 def main():

@@ -12,6 +12,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
+import table  # noqa: E402
 
 
 def good():
@@ -82,6 +83,27 @@ class Plants(unittest.TestCase):
         moved = copy.deepcopy(rows)
         moved[("Linux", "0.7.1", "shell", "sudo", "default")] = ["ran"] * 3
         self.assertIn("expected denied", "\n".join(check.full(moved, out.name)))
+
+
+class Document(unittest.TestCase):
+    """table.py --check compares a document with what fill() makes of it."""
+
+    MADE = {"summary": "| 14 of 34 |"}
+    EMPTY = "<!-- rules:begin summary -->\n<!-- rules:end summary -->\n"
+
+    def test_an_empty_section_is_not_what_the_record_says(self):
+        filled = table.fill(self.EMPTY, self.MADE)
+        self.assertNotEqual(filled, self.EMPTY)
+        self.assertIn("14 of 34", filled)
+        self.assertEqual(table.fill(filled, self.MADE), filled)
+
+    def test_a_number_changed_by_hand(self):
+        edited = table.fill(self.EMPTY, self.MADE).replace("14 of 34", "4 of 34")
+        self.assertNotEqual(table.fill(edited, self.MADE), edited)
+
+    def test_a_section_taken_out(self):
+        with self.assertRaises(SystemExit):
+            table.fill("no markers here\n", self.MADE)
 
 
 if __name__ == "__main__":
