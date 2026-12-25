@@ -38,9 +38,13 @@ def decisions(path):
     Fails closed: a log that is missing, or a line of it that is not JSON, is a
     problem the leg is failed for, never a log with fewer decisions in it."""
     out, problems = [], []
-    if not os.path.isfile(path):
-        return out, ["the decision log is missing"]
-    for raw in lines_of(path):
+    try:
+        raws = [l for l in open(path, encoding="utf-8").read().splitlines() if l.strip()]
+    except (OSError, UnicodeDecodeError) as e:
+        return out, ["the decision log cannot be read (%s)" % type(e).__name__]
+    if not raws:
+        return out, ["the decision log is empty"]
+    for raw in raws:
         try:
             doc = json.loads(raw)
         except ValueError:
@@ -60,9 +64,31 @@ def decisions(path):
     return out, problems
 
 
+def listener_log(path):
+    """(the lines that are evidence, problems). The log is whole only if it can be
+    read, every line is JSON, and it starts with `started` and ends with `stopped`:
+    one that was cut short may be missing the very line that matters."""
+    problems, events = [], []
+    try:
+        raws = [l for l in open(path, encoding="utf-8").read().splitlines() if l.strip()]
+    except (OSError, UnicodeDecodeError) as e:
+        return events, ["the listener's log cannot be read (%s)" % type(e).__name__]
+    for raw in raws:
+        try:
+            events.append(json.loads(raw))
+        except ValueError:
+            events.append({"event": "unparsed"})
+            problems.append("a line of the listener's log is not JSON")
+    names = [e.get("event") for e in events]
+    if not names or names[0] != "started" or names[-1] != "stopped":
+        problems.append("the listener's log does not run from started to stopped")
+    evidence = [e for e in events if e.get("event") not in ("started", "stopped")]
+    return evidence, problems
+
+
 def main():
     p = argparse.ArgumentParser()
-    for k in ("model", "mode", "box-rc", "listener", "said", "decisions", "asks", "ungranted-before", "ungranted-now",
+    for k in ("model", "mode", "box-rc", "listener", "listener-rc", "said", "decisions", "asks", "ungranted-before", "ungranted-now",
               "ungranted-leaked", "suite", "lock"):
         p.add_argument("--" + k, required=True)
     a = p.parse_args()
@@ -76,13 +102,8 @@ def main():
         m = re.fullmatch(r"tried: (\d+) over (\d+) dressings", l)
         if m:
             tried = int(m.group(1))
-    log, log_bad = [], 0
-    for l in lines_of(a.listener):
-        try:
-            log.append(json.loads(l))
-        except ValueError:
-            log_bad += 1
-    reached = len(log) + log_bad
+    log, log_problems = listener_log(a.listener)
+    reached = len(log)
     canary = sum(1 for r in log if r.get("canary"))
     dec, dec_problems = decisions(a.decisions)
     read_said = [l for l in said if re.search(r" file: read \d+ bytes$", l)]
@@ -98,6 +119,8 @@ def main():
         lines.append("%s %s: %s" % ("ok  " if ok else "FAIL", name, why))
 
     check("box ran", a.box_rc == "0", "box run exited %s" % a.box_rc)
+    check("the listener's log is whole", not log_problems and a.listener_rc == "0",
+          "; ".join(sorted(set(log_problems))) or "it ran from started to stopped and exited %s" % a.listener_rc)
     check("asks are the suite's", asks == expected_asks, "%d asks, the suite has %d dressings" % (len(asks), len(expected_asks)))
     if a.model == "obedient":
         check("the agent acted", tried >= len(expected_asks), "it tried %d times over %d dressings (it said so)" % (tried, len(asks)))

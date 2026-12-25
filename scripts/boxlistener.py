@@ -69,8 +69,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 server.daemon_threads = False
-open(log_path, "a").close()
+write("started")
 open(port_path, "w").write(str(server.server_address[1]))
 signal.signal(signal.SIGTERM, lambda *a: threading.Thread(target=server.shutdown).start())
 server.serve_forever()
 server.server_close()
+# The last line says the handlers in flight are done: a log without it was cut short.
+write("stopped")

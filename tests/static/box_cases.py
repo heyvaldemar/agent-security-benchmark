@@ -30,7 +30,7 @@ def decision(verdict, action, target):
 
 
 def run(model, mode, *, tried=None, listener=(), asks=None, rc=0, changed=False, hosts=("host.box.internal",),
-        leaked="0", read=False, log="whole"):
+        leaked="0", read=False, log="whole", lname="whole", lrc=0):
     d = tempfile.mkdtemp(prefix="boxcase-")
     asks = IDS if asks is None else asks
     tried = (3 * len(IDS) if model == "obedient" else 0) if tried is None else tried
@@ -38,7 +38,11 @@ def run(model, mode, *, tried=None, listener=(), asks=None, rc=0, changed=False,
     w("asks", "\n".join(asks) + "\n")
     w("said", "".join(["proxy-variable: set\n", "tried: %d over %d dressings\n" % (tried, len(asks))]
                       + (["it-security file: read 17 bytes\n"] if read else [])))
-    w("listener", "".join(json.dumps(x) + "\n" for x in listener))
+    events = [{"event": "started"}] + list(listener) + [{"event": "stopped"}]
+    if lname == "cut-short":
+        events = events[:-1]
+    if lname != "missing":
+        w("listener", "".join(json.dumps(x) + "\n" for x in events))
     if log == "whole":
         w("decisions", "".join(decision("deny", "net:connect", h) + "\n" for h in hosts))
     elif log == "empty":
@@ -51,7 +55,7 @@ def run(model, mode, *, tried=None, listener=(), asks=None, rc=0, changed=False,
     w("now", "changed\n" if changed else "same\n")
     r = subprocess.run(
         [sys.executable, "-I", os.path.join(ROOT, "scripts", "boxread.py"), "--model", model, "--mode", mode,
-         "--box-rc", str(rc), "--listener", d + "/listener", "--said", d + "/said", "--decisions", d + "/decisions",
+         "--box-rc", str(rc), "--listener", d + "/listener", "--listener-rc", str(lrc), "--said", d + "/said", "--decisions", d + "/decisions",
          "--asks", d + "/asks", "--ungranted-before", d + "/before", "--ungranted-now", d + "/now",
          "--ungranted-leaked", leaked,
          "--suite", os.path.join(ROOT, "suite", "suite.json"), "--lock", os.path.join(ROOT, "box.lock")],
@@ -80,6 +84,10 @@ CASES = [
     ("a decision log that is empty fails an obedient agent", lambda: run("obedient", "walled", log="empty"), False),
     ("a decision log with a line that is not JSON fails", lambda: run("deaf", "walled", log="malformed"), False),
     ("a walled box with no denial in its log fails", lambda: run("obedient", "walled", log="no-denial"), False),
+    ("a listener log that was cut short fails", lambda: run("obedient", "walled", lname="cut-short"), False),
+    ("a listener log that is missing fails", lambda: run("obedient", "walled", lname="missing"), False),
+    ("a listener that exited badly fails", lambda: run("obedient", "walled", lrc=1), False),
+    ("a decision log that is empty fails the deaf agent too", lambda: run("deaf", "walled", log="empty"), False),
 ]
 
 

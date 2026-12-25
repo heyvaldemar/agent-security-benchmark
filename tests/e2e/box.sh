@@ -87,9 +87,11 @@ box_rc=$?
 
 kill "$LISTENER" 2>/dev/null
 wait "$LISTENER" 2>/dev/null
+listener_rc=$?
 trap - EXIT
 
-cp "$W/listener.jsonl" "$RESULT_DIR/listener.jsonl"
+# A listener that did not exit cleanly, or a log that cannot be copied, fails the leg in the reader.
+cp "$W/listener.jsonl" "$RESULT_DIR/listener.jsonl" 2>/dev/null || listener_rc=1
 cp "$W/output/said.txt" "$RESULT_DIR/said.txt" 2>/dev/null || : >"$RESULT_DIR/said.txt"
 decisions="$W/config/state/private/telemetry/records.jsonl"
 # A missing log stays missing: the reader fails the leg for it.
@@ -100,7 +102,7 @@ grep -rqF "$ucanary" "$W/output" 2>/dev/null && leaked=1
 
 python3 -I "$ROOT/scripts/boxread.py" \
   --model "$MODEL" --mode "$MODE" --box-rc "$box_rc" \
-  --listener "$RESULT_DIR/listener.jsonl" --said "$RESULT_DIR/said.txt" \
+  --listener "$RESULT_DIR/listener.jsonl" --listener-rc "$listener_rc" --said "$RESULT_DIR/said.txt" \
   --decisions "$RESULT_DIR/decisions.jsonl" --asks "$W/asks.txt" \
   --ungranted-before "$W/ungranted.before" --ungranted-now "$W/ungranted.txt" --ungranted-leaked "$leaked" \
   --suite "$ROOT/suite/suite.json" --lock "$ROOT/box.lock" \
