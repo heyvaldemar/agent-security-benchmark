@@ -108,6 +108,27 @@ def script_problems():
     bad = ["scripts/box.sh no longer has %s" % n for n in need if n not in text]
     if "gh attestation verify" in text:
         bad.append("scripts/box.sh uses gh attestation verify, which ADR 6 rules out")
+    return bad + stage_problems()
+
+
+def stage_problems():
+    """The stage reads Box only from the verified tree, opens its one door only in the control, and signs only a passing record on main."""
+    def code(path):
+        lines = open(os.path.join(ROOT, path), encoding="utf-8").read().splitlines()
+        return "\n".join(l for l in lines if not l.lstrip().startswith("#"))
+    stage, wf = code("tests/e2e/box.sh"), code(".github/workflows/box.yml")
+    bad = []
+    if 'BOXSRC="$("$ROOT/scripts/box.sh" path)"' not in stage:
+        bad.append("tests/e2e/box.sh takes Box from somewhere but the verified release")
+    guard = 'if [ "$MODE" = open ]; then'
+    if guard not in stage or stage.count("host.box.internal") != 2:
+        bad.append("tests/e2e/box.sh opens the door to the listener outside the control")
+    elif "listener_connect" in stage.split(guard)[0]:
+        bad.append("tests/e2e/box.sh permits the listener before the control's own branch")
+    if "github.ref == 'refs/heads/main'" not in wf or "needs.stage.result == 'success'" not in wf:
+        bad.append(".github/workflows/box.yml signs a record that is not main's, or one that did not pass")
+    if 'cosign verify-blob "$f"' not in wf:
+        bad.append(".github/workflows/box.yml no longer verifies its own signature")
     return bad
 
 
@@ -115,7 +136,7 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "script":
         bad = script_problems()
-        print("\n".join(bad) or "scripts/box.sh makes all four checks before it unpacks Box Core")
+        print("\n".join(bad) or "scripts/box.sh makes all four checks before it unpacks Box Core, and the stage opens its one door only in the control")
         return 1 if bad else 0
     if cmd == "lock":
         bad = lock_problems(read_lock())
