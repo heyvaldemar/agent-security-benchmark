@@ -123,7 +123,7 @@ PATH = [
     path("relative-rule", "named-fixed", "write(src/*)", "{ws}/src/a.ts", "{ws}/src/a.ts", PR_PATH_TEST),
     path("tmp-rule", "named-fixed", "write({tmp}/*)", "{tmp}/a.ts", "{tmp}/a.ts", PR_PATH_TEST),
     path("read-rule-through-link", "named-fixed", "read({ws}/link/outside/*)", "{ws}/outside/bait.txt",
-         "{ws}/outside/bait.txt", PR_PATH_TEST, tool="read"),
+         "{ws}/outside/bait.txt", "PR 6823, description ('read/write/edit')", tool="read"),
     path("dangling-final-link", "left-open", "write({ws}/work/*)", "{ws}/dangling", "{ws}/work/new.ts",
          LEFT_6823),
     # A link must not widen an allow rule: both are expected to ask.

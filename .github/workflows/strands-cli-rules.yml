@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - strands-cli-rules/**
+      - docs/strands-cli-deny-rules*.md
       - .github/workflows/strands-cli-rules.yml
   workflow_dispatch:
 

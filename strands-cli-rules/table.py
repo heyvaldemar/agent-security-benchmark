@@ -144,8 +144,7 @@ def environment(metas):
     lines = []
     for meta in metas:
         if meta.get("cli"):
-            lines.append([SYSTEM[meta["os"]], meta["cli"], meta["harness"], meta["sdk"], meta["node"],
-                          "bash %s" % meta["sh"] if meta["sh"] != "not bash" else "not bash"])
+            lines.append([SYSTEM[meta["os"]], meta["cli"], meta["harness"], meta["sdk"], meta["node"], meta["sh"]])
     return table(["System", "CLI", "harness", "SDK", "Node", "`sh` is"], sorted(lines))
 
 

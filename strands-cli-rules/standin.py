@@ -113,6 +113,7 @@ class Trap:
                 pass
 
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
         context.load_cert_chain(certificate, key)
         self.server = _serve(Handler, context)
         self.port = self.server.server_address[1]

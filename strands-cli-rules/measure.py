@@ -232,9 +232,10 @@ def meta(args):
     def version(name):
         return lock["node_modules/" + name]["version"]
 
+    bash = output(["sh", "-c", "echo $BASH_VERSION"])
     return {
         "os": platform.system(), "release": platform.release(), "machine": platform.machine(),
-        "sh": output(["sh", "-c", "echo ${BASH_VERSION:-not bash}"]),
+        "sh": "bash " + bash if bash else os.path.basename(os.path.realpath(shutil.which("sh"))),
         "node": output(["node", "--version"]), "curl": output(["curl", "--version"]).split("\n")[0],
         "cli": args.version,
         "integrity": lock["node_modules/cli-" + args.version]["integrity"],
