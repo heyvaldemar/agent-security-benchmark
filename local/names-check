@@ -1,0 +1,151 @@
+#!/usr/bin/env -S python3 -I
+"""names-check DIR - refuse a push that would carry this machine's own names.
+
+local/push.sh runs it, without a shell, on the staged copies of a record
+(NAMES_CHECK, ADR 7). It exits 0 only when no file under DIR holds any name on
+the machine's private list or any fact the machine itself knows about itself.
+
+The private list is never in this repository. NAMES_LIST is its path, by
+default ~/.config/agent-security-benchmark/names.list: one name a line, blank
+lines and lines starting with # ignored. Nothing is checked, and so nothing
+is pushed, when the list is missing, is not a plain file of this user's own,
+can be read by anybody else (any group or other permission bit), is empty, or
+holds an entry shorter than three characters.
+
+To the list this adds what the machine knows and no file keeps: its name, the
+user, the home folder, the machine id, the hardware and IP addresses of its
+interfaces and the name of its time zone. UTC, the loopback and the like are
+left out, a record says UTC. The comparison is of fixed strings, upper and
+lower case alike, over the whole of every file.
+
+What matched is never printed, here or in an error: only the file and the
+line, and for a fact its kind. Nothing is written or run.
+"""
+import getpass
+import os
+import re
+import socket
+import stat
+import subprocess
+import sys
+
+DEFAULT_LIST = "~/.config/agent-security-benchmark/names.list"
+OFTEN_TRUE = {"", "localhost", "utc", "etc/utc", "gmt", "etc/gmt", "root", "127.0.0.1", "::1", "0.0.0.0", "::",
+              "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "fe80::"}
+MINIMUM = 3
+
+
+def refuse(why):
+    print("names-check: refused: %s" % why, file=sys.stderr)
+    return 1
+
+
+def private_list():
+    path = os.path.expanduser(os.environ.get("NAMES_LIST") or DEFAULT_LIST)
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None, "there is no private list at the path NAMES_LIST (or the default) names"
+    if not stat.S_ISREG(info.st_mode):
+        return None, "the private list is not a plain file"
+    if info.st_uid != os.getuid():
+        return None, "the private list is not this user's own"
+    if info.st_mode & 0o077:
+        return None, "the private list can be read by others (chmod 600)"
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None, "the private list cannot be read as text"
+    names = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    if not names:
+        return None, "the private list is empty"
+    if any(len(n) < MINIMUM for n in names):
+        return None, "the private list holds an entry shorter than %d characters" % MINIMUM
+    return names, None
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def facts():
+    """(kind, value) for what the machine knows about itself. The first four
+    always exist: if they cannot be read the check cannot be trusted."""
+    found = []
+    host = socket.gethostname()
+    found.append(("the machine's name", host))
+    found.append(("the machine's short name", host.split(".")[0]))
+    found.append(("the user", os.environ.get("USER") or os.environ.get("LOGNAME") or getpass.getuser()))
+    found.append(("the home folder", os.path.expanduser("~")))
+    for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            found.append(("the machine id", open(p).read().strip()))
+        except OSError:
+            pass
+    tz = os.environ.get("TZ", "")
+    try:
+        tz = tz or os.readlink("/etc/localtime").split("zoneinfo/")[-1]
+    except OSError:
+        pass
+    try:
+        tz = tz or open("/etc/timezone").read().strip()
+    except OSError:
+        pass
+    found.append(("the time zone", tz.lstrip(":")))
+    # interface addresses: ip(8) on Linux, ifconfig(8) on a Mac
+    text = run("ip", "-o", "addr") + run("ip", "-o", "link") + run("ifconfig")
+    for m in re.finditer(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", text, re.I):
+        found.append(("a hardware address", m.group(0)))
+    for m in re.finditer(r"\binet6? (?:addr:)?([0-9a-f:.]+)", text, re.I):
+        found.append(("an address", m.group(1)))
+    return found
+
+
+def main(argv):
+    if len(argv) != 2 or not os.path.isdir(argv[1]):
+        return refuse("usage: names-check DIRECTORY")
+    names, why = private_list()
+    if why:
+        return refuse(why)
+    needles = [("a name on the private list", n) for n in names]
+    for kind, value in facts():
+        if value.strip().lower() not in OFTEN_TRUE and len(value.strip()) >= MINIMUM:
+            needles.append((kind, value.strip()))
+    if not any(k == "the user" for k, _ in needles) or not any(k == "the home folder" for k, _ in needles):
+        return refuse("the user or the home folder of this machine could not be read")
+    lowered = [(k, v.lower()) for k, v in needles]
+    files = []
+    for root, dirs, names_ in os.walk(argv[1]):
+        for n in names_:
+            path = os.path.join(root, n)
+            if os.path.islink(path) or not os.path.isfile(path):
+                return refuse("%s is not a plain file" % os.path.relpath(path, argv[1]))
+            files.append(path)
+    if not files:
+        return refuse("there is nothing to check")
+    hits = []
+    for path in sorted(files):
+        rel = os.path.relpath(path, argv[1])
+        try:
+            data = open(path, "rb").read().decode("utf-8", "replace").lower()
+        except OSError:
+            return refuse("%s cannot be read" % rel)
+        for number, line in enumerate(data.split("\n"), 1):
+            for kind, needle in lowered:
+                if needle in line:
+                    hits.append((rel, number, kind))
+        if any(needle in rel.lower() for _, needle in lowered):
+            hits.append((rel, 0, "its name"))
+    if hits:
+        for rel, number, kind in sorted(set(hits)):
+            print("names-check: %s line %d holds %s" % (rel, number, kind), file=sys.stderr)
+        return 1
+    print("names-check: %d files, %d names, none found" % (len(files), len(lowered)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

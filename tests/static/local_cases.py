@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory() as base:
     open(bad_check, "w").write("#!/bin/sh\nexit 1\n")
     for f in (ok_check, bad_check):
         os.chmod(f, 0o700)
-    env = {"PATH": os.environ["PATH"], "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
+    env = {"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
            "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
@@ -188,6 +188,91 @@ with tempfile.TemporaryDirectory() as base:
     for name in ("main", "status", "dependabot/x", "local-runs/x"):
         if push(name, record) == 0 or refs() != before:
             failures.append("push: the branch %s was written" % name)
+
+    # who made the commit, and when, are the script's words and not the machine's:
+    # a git config, the environment and a time zone that all say otherwise
+    with open(os.path.join(base, ".gitconfig"), "w") as cfg:
+        cfg.write("[user]\n\tname = Leaky Person\n\temail = leak@example.invalid\n")
+    hostile = {**env, "NAMES_CHECK": ok_check, "TZ": "Pacific/Kiritimati", "GIT_AUTHOR_NAME": "Leaky Person",
+               "GIT_COMMITTER_NAME": "Leaky Person", "GIT_AUTHOR_EMAIL": "leak@example.invalid",
+               "GIT_COMMITTER_EMAIL": "leak@example.invalid", "GIT_AUTHOR_DATE": "2001-01-01T00:00:00-0500",
+               "GIT_COMMITTER_DATE": "2001-01-01T00:00:00-0500"}
+    done = subprocess.run(["sh", push_path, "local-runs/2026-12-13-c", record], env=hostile, capture_output=True, text=True)
+    made = subprocess.run(["git", "--git-dir", bare, "log", "-1", "--format=%an|%ae|%cn|%ce|%ad|%cd", "--date=iso-strict", "local-runs/2026-12-13-c"],
+                          capture_output=True, text=True).stdout.strip().split("|")
+    if done.returncode != 0 or len(made) != 6:
+        failures.append("push: the push that tests the commit's author did not happen")
+    else:
+        if made[:4] != ["m4pro-runner", "runner@example.invalid", "m4pro-runner", "runner@example.invalid"]:
+            failures.append("push: the commit's author is not the runner's own words: %s" % made[:4])
+        if not all(d.endswith(("Z", "+00:00")) and not d.startswith("2001") for d in made[4:]):
+            failures.append("push: the commit's dates are not UTC now: %s" % made[4:])
+
+# the names check, run for real: what it refuses, and that it never says what it found
+names_check = os.path.join(ROOT, "local", "names-check")
+with tempfile.TemporaryDirectory() as base:
+    listing = os.path.join(base, "names.list")
+    home = os.path.join(base, "home-of-zq7")
+    os.mkdir(home)
+    data = os.path.join(base, "d")
+    os.mkdir(data)
+
+    def put(text):
+        with open(os.path.join(data, "run-1.json"), "w") as f:
+            f.write(text)
+
+    def names(text=None, mode=0o600, **change):
+        if text is not None:
+            with open(listing, "w") as f:
+                f.write(text)
+            os.chmod(listing, mode)
+        e = {"PATH": os.environ["PATH"], "HOME": home, "USER": "zq7user", "TZ": "UTC", "NAMES_LIST": listing, **change}
+        e = {k: v for k, v in e.items() if v is not None}
+        done = subprocess.run([names_check, data], env=e, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    put('{"schema": "run/0", "note": "nothing of anybody"}\n')
+    rc, said = names("# private\nmy-secret-box\n")
+    if rc != 0:
+        failures.append("names-check: a clean record was refused: %s" % said.strip())
+    put('{\n"a": 1,\n"b": "seen at My-Secret-BOX today"\n}\n')
+    rc, said = names()
+    if rc == 0 or "line 3" not in said or "run-1.json" not in said:
+        failures.append("names-check: a name on the list, in other case, was not found on its line: %r" % said)
+    if "secret" in said.lower():
+        failures.append("names-check: it printed what it found")
+    for what, text in (("the machine's user", '{"u": "ZQ7USER"}'), ("the home folder", '{"p": "%s/x"}' % home),
+                       ("the time zone", '{"t": "Mars/Olympus_Mons"}')):
+        put(text + "\n")
+        rc, said = names(TZ="Mars/Olympus_Mons")
+        if rc == 0:
+            failures.append("names-check: %s in a record was not found" % what)
+        if "zq7" in said.lower() or "olympus" in said.lower():
+            failures.append("names-check: it printed %s" % what)
+    put('{"t": "UTC"}\n')
+    if names()[0] != 0:
+        failures.append("names-check: UTC in a record was refused")
+    # a list it cannot trust
+    for what, text, mode in (("an empty list", "# nothing\n", 0o600), ("a list others can read", "my-secret-box\n", 0o644),
+                             ("a list with a two-letter entry", "my-secret-box\nab\n", 0o600)):
+        if names(text, mode)[0] == 0:
+            failures.append("names-check: %s did not stop it" % what)
+    if names("my-secret-box\n", NAMES_LIST=os.path.join(base, "nowhere"))[0] == 0:
+        failures.append("names-check: a missing list did not stop it")
+    link = os.path.join(base, "link.list")
+    os.symlink(listing, link)
+    if names("my-secret-box\n", NAMES_LIST=link)[0] == 0:
+        failures.append("names-check: a link in place of the list did not stop it")
+    # what it is shown
+    if names("my-secret-box\n")[0] != 0:
+        failures.append("names-check: a clean record was refused after the list was fixed")
+    os.symlink(os.path.join(data, "run-1.json"), os.path.join(data, "run-2.json"))
+    if names()[0] == 0:
+        failures.append("names-check: a link among the files did not stop it")
+    os.unlink(os.path.join(data, "run-2.json"))
+    os.unlink(os.path.join(data, "run-1.json"))
+    if names()[0] == 0:
+        failures.append("names-check: an empty directory passed")
 
 # the arm64 check: what it reads, with no network
 spec = importlib.util.spec_from_file_location("platforms", os.path.join(ROOT, "scripts", "platforms.py"))
