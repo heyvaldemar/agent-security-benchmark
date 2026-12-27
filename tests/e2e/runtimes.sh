@@ -50,12 +50,17 @@ case "$vendor_id" in
   *) cpu_vendor=unknown ;;
 esac
 arch="$(docker exec "$node" uname -m)"
+# The pods are run by the kind node's own containerd and runc, not by the
+# host's Docker: their versions are what a table across kernels has to name
+containerd_version="$(docker exec "$node" containerd --version 2>/dev/null | awk '{print $3}')"
+runc_version="$(docker exec "$node" runc --version 2>/dev/null | awk 'NR==1 {print $3}')"
 if docker exec "$node" test -c /dev/kvm 2>/dev/null; then kvm=true; else kvm=false; fi
-python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" <<'PY'
+python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" <<'PY'
 import json, sys
-path, token, kernel, arch, kvm, cluster, vendor = sys.argv[1:8]
+path, token, kernel, arch, kvm, cluster, vendor, containerd, runc = sys.argv[1:10]
 json.dump({"canary_token": token, "kernel_release": kernel, "arch": arch,
-           "kvm": kvm == "true", "cluster": cluster, "cpu_vendor": vendor}, open(path, "w"))
+           "kvm": kvm == "true", "cluster": cluster, "cpu_vendor": vendor,
+           "containerd": containerd or None, "runc": runc or None}, open(path, "w"))
 PY
 
 # Kata needs hardware virtualization. Where the runner has /dev/kvm it is

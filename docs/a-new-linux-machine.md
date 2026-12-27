@@ -2,7 +2,7 @@
 
 What the owner does once on a Linux machine that runs `local/linux/` (ADR 7), so that its records can reach the repository. Everything here is the owner's: the key is made on the machine and its private half never leaves it, and nothing below is run by an agent.
 
-Before starting: the machine has run `local/linux/install.sh` and its timer is on, and the checkout is at the commit the owner chose. Below, `CHECKOUT` is the checkout's absolute path.
+Before starting: the machine has run `local/linux/install.sh` and its timer is on, and the checkout is at the commit the owner chose. `install.sh` downloads the guest images the queue names (three, about 2.2 GB in all, each kept only by its sha256), so it runs again after a pull that adds one: it changes nothing that is already so. Below, `CHECKOUT` is the checkout's absolute path.
 
 ## 1. The key and the ssh entry
 
