@@ -19,6 +19,8 @@ left out, a record says UTC. The comparison is of fixed strings, upper and
 lower case alike (Unicode folded), over the whole of every file, over the
 strings a JSON reader sees in it (an escape is one) and over what a base64
 string in it says; a file that is not JSON is refused.
+The public handle of the repository's owner, as a whole word, is left out of the
+text before the user's name is looked for in it, and of nothing else.
 A base64 string insists on being JSON only when it decodes to text, whole, that
 starts like JSON, and is not plain hex (a digest is valid base64 too); what it
 decodes to is searched for the names in every case. Nesting is read down to 24
@@ -53,6 +55,14 @@ DEFAULT_LIST = "~/.config/agent-security-benchmark/names.list"
 OFTEN_TRUE = {"", "localhost", "utc", "etc/utc", "gmt", "etc/gmt", "root", "127.0.0.1", "::1", "0.0.0.0", "::",
               "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "fe80::"}
 MINIMUM = 3
+# The public handle of this repository's owner is in every record (the name of
+# the repository is). It is no name of a machine, and a user name that is a part
+# of it would stop every record. Only for the kind "the user", it is taken out
+# of the text first, and only as a whole word: a letter or a digit on either
+# side keeps it, so a login in a path, in a mail address or in another word
+# still stops the record. Every other kind is compared as it was
+PUBLIC_HANDLE = "heyvaldemar"
+HANDLE = re.compile(r"(?<![0-9a-z])%s(?![0-9a-z])" % PUBLIC_HANDLE)
 
 
 def refuse(why):
@@ -137,6 +147,12 @@ def facts():
     for m in re.finditer(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", text, re.I):
         found.append(("a hardware address", m.group(0)))
     return found
+
+
+def without_handle(kind, text):
+    """The text as the kind is compared in it: normalized text, and for the
+    user's name without the owner's public handle as a word."""
+    return HANDLE.sub(" ", text) if kind == "the user" else text
 
 
 def normal(text):
@@ -279,11 +295,11 @@ def main(argv):
             return refuse("%s is not JSON, so what it says cannot be read (%s, line %d)" % (rel, type(err).__name__, getattr(err, "lineno", 0)))
         for number, line in enumerate(normal(raw).split("\n"), 1):
             for kind, needle in lowered:
-                if needle in line:
+                if needle in without_handle(kind, line):
                     hits.append((rel, number, kind))
         for text in seen:
             for kind, needle in lowered:
-                if needle in normal(text):
+                if needle in without_handle(kind, normal(text)):
                     hits.append((rel, 0, kind))
         if any(needle in rel.lower() for _, needle in lowered):
             hits.append((rel, 0, "its name"))
