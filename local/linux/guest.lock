@@ -1,18 +1,37 @@
 # What the guest is made of (ADR 7), each file refused unless its sha256 is
 # the one here. Nothing is installed in it by name or by tag.
 #
-# image  the cloud image Ubuntu publishes, the only file the host downloads
-#        (local/linux/install.sh). Its hash is asked again before every unit
-# deb    downloaded and installed inside the guest (local/linux/guest.sh).
-#        Docker and buildx are the versions GitHub's own ubuntu-24.04 runner
-#        image lists (20261129.29.1), so a leg meets the same Docker in both
-#        places. bzip2 unpacks gVisor's bundle; the runner has it and the
+# image  a cloud image Ubuntu publishes, the only kind of file the host
+#        downloads (local/linux/install.sh), one for each image the queue names.
+#        A kernel is what an image is for: ubuntu-22.04 ships 5.15, ubuntu-24.04
+#        6.8 and ubuntu-26.04 7.0. Its hash is asked again before every unit
+# deb    IMAGE/package: downloaded and installed inside the guest of that image
+#        only (local/linux/guest.sh).
+#        On ubuntu-22.04 and ubuntu-24.04 Docker and buildx are the
+#        versions GitHub's own ubuntu-24.04 runner image lists (20261129.29.1),
+#        so a leg meets the same Docker in both places and only the kernel
+#        differs. Docker publishes no 28.0.4 for ubuntu-26.04: its guest has
+#        Docker 29.10.0 and containerd 2.2.2, the oldest that exist there, and a
+#        row of that guest differs from the others in both the kernel and
+#        these (the table of the runtimes leg says so). bzip2 unpacks gVisor's bundle; the runner has it and the
 #        cloud image does not
 #
 # kind  name  url  sha256
 image ubuntu-24.04 https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
-deb containerd.io https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_1.7.29-1~ubuntu.24.04~noble_amd64.deb e1be8369c16c8dcc3c8e45ee9f3ff8322bd92ef735ec2ab60675877ab7cc262b
-deb docker-ce-cli https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_28.0.4-1~ubuntu.24.04~noble_amd64.deb b1069d84a0b4d9ecb196df7890e0aa872a738c227403507d0e9cb5aa7ce1568f
-deb docker-ce https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_28.0.4-1~ubuntu.24.04~noble_amd64.deb fd13d5ecb1e6019ed7ecb6c10b9df67e21ccac7c99906fc95111e8c43e9f2113
-deb docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.24.04~noble_amd64.deb a9ecd4ab59dbd52f395d07712a840bc7d145c5f8bec4880d5531e0443aeceba5
-deb bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-5.1ubuntu0.1_amd64.deb 60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e
+deb ubuntu-24.04/containerd.io https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_1.7.29-1~ubuntu.24.04~noble_amd64.deb e1be8369c16c8dcc3c8e45ee9f3ff8322bd92ef735ec2ab60675877ab7cc262b
+deb ubuntu-24.04/docker-ce-cli https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_28.0.4-1~ubuntu.24.04~noble_amd64.deb b1069d84a0b4d9ecb196df7890e0aa872a738c227403507d0e9cb5aa7ce1568f
+deb ubuntu-24.04/docker-ce https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_28.0.4-1~ubuntu.24.04~noble_amd64.deb fd13d5ecb1e6019ed7ecb6c10b9df67e21ccac7c99906fc95111e8c43e9f2113
+deb ubuntu-24.04/docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.24.04~noble_amd64.deb a9ecd4ab59dbd52f395d07712a840bc7d145c5f8bec4880d5531e0443aeceba5
+deb ubuntu-24.04/bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-5.1ubuntu0.1_amd64.deb 60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e
+image ubuntu-22.04 https://cloud-images.ubuntu.com/releases/jammy/release-20261213/ubuntu-22.04-server-cloudimg-amd64.img 3b788f8261b332ecda073aae2d3eed458b54a824479c045a4902bc4861932143
+deb ubuntu-22.04/containerd.io https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/containerd.io_1.7.29-1~ubuntu.22.04~jammy_amd64.deb bb530d679bf668708af3c617d0ba584cb8c7a143596c103aec89e797432746c0
+deb ubuntu-22.04/docker-ce-cli https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce-cli_28.0.4-1~ubuntu.22.04~jammy_amd64.deb 3cd303d67914b9fd880bcda558d7a699a254a23f16cf7c5aa13bb4ace18e1792
+deb ubuntu-22.04/docker-ce https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce_28.0.4-1~ubuntu.22.04~jammy_amd64.deb 2fa41b99263f41517ee315b44b0ac28cc343d1c176ae21e3faa46910f166a04a
+deb ubuntu-22.04/docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.22.04~jammy_amd64.deb 97f37b02cecff325ca739b5276d1c7418754e858e38fd92446180de53072bbc0
+deb ubuntu-22.04/bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-5ubuntu0.1_amd64.deb de495ecb37e8c64fc28548c81cffb4b79597b4f8ecf50c8511d8eb5a53527e65
+image ubuntu-26.04 https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img 3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0
+deb ubuntu-26.04/containerd.io https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/containerd.io_2.2.2-1~ubuntu.26.04~resolute_amd64.deb 13a2b9ae30a1e128da57159031a5b64cd352160fff7a9b300feaac0a27e9167d
+deb ubuntu-26.04/docker-ce-cli https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce-cli_29.10.0-1~ubuntu.26.04~resolute_amd64.deb 2e4e358b02e43f09944f4043060362dab267fb17a5bb1a81299e85668985e13f
+deb ubuntu-26.04/docker-ce https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce_29.10.0-1~ubuntu.26.04~resolute_amd64.deb 87579a4872fa4e5a7d094d2f2137ac83422e3e87477d670c1b90c553678bd94c
+deb ubuntu-26.04/docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.26.04~resolute_amd64.deb 969bbbb85df032d7a3f79153e009fb42ad1e659fafcc2d15a8f73420bbde78a4
+deb ubuntu-26.04/bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-6ubuntu0.1_amd64.deb 2b17376f006d03c59e90ff1172ee8e1939d42e6df588d522aae070c462540fa4

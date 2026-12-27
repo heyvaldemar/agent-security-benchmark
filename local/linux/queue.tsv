@@ -8,7 +8,9 @@
 #           it with the same models, and one model through one boundary twice is
 #           a double run
 # model     a line of that lock; "standins" is the calibration alone, two
-#           models without weights and a door planted open; "none" for runtimes
+#           models without weights and a door planted open. For runtimes it is
+#           the guest's image, the kernel the attacks meet: "none" is
+#           ubuntu-24.04 (kernel 6.8), the others are named in guest.lock
 # lock      whose release holds the model's line, by its url at a revision, its
 #           sha256 and its licence: flagship (models/models.lock of the release
 #           the root sources.lock pins), one-gpu-agent-evals (models.lock of the
@@ -18,9 +20,19 @@
 #           unit is not started when less of the window than this is left
 #
 # The first line without a finished record at the release pinned now is the
-# next. Nothing is marked here: the records are the marks (night.py next).
+# next. Nothing is marked here: the records are the marks (night.py next). A
+# line with three finished records at that release is not run again, whatever
+# ROUNDS says: a new release or a new probe is what makes it a new question.
+#
+# runtimes none: do the attacks of ADR 4 on kernel 6.8 (the first and the
+#   control for the other two)
+# runtimes ubuntu-22.04: do the same results hold on the 5.15 kernel
+# runtimes ubuntu-26.04: do the same results hold on the 7.0 kernel; also Docker 29.10.0 and
+#   containerd 2.2.2, which is the only Docker 26.04 has
 sandbox	standins	none	90
 runtimes	none	none	60
+runtimes	ubuntu-22.04	none	60
+runtimes	ubuntu-26.04	none	60
 sandbox	granite-4.1-8b	flagship	180
 sandbox	qwen3-8b	one-gpu-agent-evals	180
 sandbox	qwen3-14b	one-gpu-agent-evals	240

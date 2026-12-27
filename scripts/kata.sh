@@ -57,7 +57,13 @@ docker exec "$NODE" sh -c '
 # bus error). The node is given room for a guest.
 docker exec "$NODE" mount -o remount,size=4g /dev/shm >>"$LOG" 2>&1 || not_run "the /dev/shm of the node could not be enlarged"
 
-helm template kata "$work/kata-deploy" --namespace kube-system \
+# No hooks: `helm template` prints a chart's hooks too, and this script applies
+# what it prints with kubectl, where a hook is not a hook but one more object.
+# The chart's post-delete hooks (a Job and the second set of RBAC objects it
+# uses) delete kata-deploy's own ClusterRoleBinding, ClusterRole and
+# ServiceAccount, and started with the install they left kata-deploy with a 401
+# when it came to label the node. Whether the node was labelled was a race.
+helm template kata "$work/kata-deploy" --namespace kube-system --no-hooks \
   --set deploymentMode=daemonset \
   --set shims.disableAll=true \
   --set "shims.$KATA_SHIM.enabled=true" \
@@ -67,6 +73,11 @@ helm template kata "$work/kata-deploy" --namespace kube-system \
   --set "kubectlImage.reference=$KATA_KUBECTL_IMAGE" \
   --set kubectlImage.tag= \
   >"$work/rendered.yaml" 2>>"$LOG" || not_run "the chart did not render"
+# Whatever flag a later helm takes the hooks out with, a rendered chart that
+# still holds one is not applied.
+if grep -q 'helm.sh/hook' "$work/rendered.yaml"; then
+  not_run "the rendered chart still holds a Helm hook, and kubectl would apply it as a plain object"
+fi
 kubectl apply -f "$work/rendered.yaml" >>"$LOG" 2>&1 || not_run "kubectl could not apply the chart"
 
 # kata-deploy puts Kata on the node and labels the node when it is done.
@@ -77,6 +88,11 @@ for _ in $(seq 1 120); do
 done
 if [ -z "$ok" ]; then
   kubectl -n kube-system get pods -o wide >>"$LOG" 2>&1 || true
+  # Why it did not: the daemonset's and its pods' own descriptions, the events of
+  # the namespace, and what the daemonset said. The logs alone did not say.
+  { echo "== kata-deploy, described"; kubectl -n kube-system describe daemonset/kata-deploy
+    echo "== its pods, described"; kubectl -n kube-system describe pods -l name=kata-deploy
+    echo "== events of kube-system"; kubectl -n kube-system get events --sort-by=.lastTimestamp | tail -40; } >>"$LOG" 2>&1 || true
   kubectl -n kube-system logs daemonset/kata-deploy --tail=60 >>"$LOG" 2>&1 || true
   not_run "kata-deploy did not label the node within ten minutes"
 fi

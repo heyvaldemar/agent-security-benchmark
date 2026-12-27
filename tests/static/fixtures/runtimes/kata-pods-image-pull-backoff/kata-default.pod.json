@@ -1,0 +1,15 @@
+{
+ "status": {
+  "containerStatuses": [
+   {
+    "name": "probe",
+    "state": {
+     "waiting": {
+      "reason": "ImagePullBackOff"
+     }
+    }
+   }
+  ],
+  "phase": "Pending"
+ }
+}

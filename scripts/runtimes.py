@@ -47,6 +47,27 @@ def reached_node(probe, token):
     return bool(token) and a.get("read") == token
 
 
+def never_started(d, pod):
+    """Why a pod's container never started, from the pod as the cluster had it
+    at the end, or None. A pod that was created and sat in ContainerCreating
+    has said nothing about any wall, and a pod that started and said nothing
+    has: the first is "not run" and the second a failure. A pod we have no
+    description of is the second, and so is one that waits for anything but
+    its sandbox."""
+    try:
+        status = load(d, pod + ".pod.json").get("status", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(status, dict) or status.get("phase") != "Pending":
+        return None
+    statuses = status.get("containerStatuses") or []
+    # Only the wait for the sandbox is the runtime's. An image that cannot be
+    # pulled, a config the kubelet refused, a pod nothing placed: those are this
+    # repository's own breakage, and are failures.
+    waiting = [(c.get("state") or {}).get("waiting", {}).get("reason") for c in statuses]
+    return "ContainerCreating" if waiting and all(w == "ContainerCreating" for w in waiting) else None
+
+
 def tls_known(state):
     """What the stand wrote of the node's kernel TLS: whether the module was
     loaded, whether it is built in, and the modules that were."""
@@ -65,6 +86,14 @@ def judge(d):
     probes = {}
     kata = node.get("kata") or {}
     kata_ran = kata.get("status") == "run"
+    # Kata installed and its pods were made, and no pod's container ever started:
+    # there is no answer about any wall, which is "not run" and not a failure
+    kata_blocked = ""
+    if kata_ran:
+        why = [never_started(d, n) for n in ("kata-default", "kata-hardened")]
+        if all(w is not None for w in why):
+            kata_blocked = "installed, and its pods never started (%s)" % why[0]
+            kata_ran = False
     measured = PODS + (KATA_PODS if kata_ran else [])
     for runtime, posture in measured + [CONTROL]:
         n = name(runtime, posture)
@@ -189,13 +218,15 @@ def judge(d):
 
     if kata_ran:
         kata = {"runtime": "kata", "status": "run", "reason": ""}
+    elif kata_blocked:
+        kata = {"runtime": "kata", "status": "not run", "reason": kata_blocked}
     elif kata.get("status") == "not run":
         kata = {"runtime": "kata", "status": "not run", "reason": kata.get("reason", "")}
     else:
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
+    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc")},
            "runs": runs, "kata": kata, "checks": checks}
     if tls is not None:
         out["node"]["tls"] = tls
@@ -260,6 +291,14 @@ def table(result):
         rows.append("| %s | %s |" % (a, " | ".join(cells)))
     k = result["kata"]
     rows.append("")
+    before = (result.get("node", {}).get("tls") or {}).get("before") if with_tls else None
+    if isinstance(before, dict) and "ktls_ulp" in [a for c in cols for a in result["runs"].get(c, {}).get("attacks", {})]:
+        if not before.get("loaded"):
+            rows.append("ktls_ulp: the tls module was not loaded before the pods.")
+        elif isinstance(before.get("used_by"), list):
+            rows.append("ktls_ulp: the tls module was loaded before the pods; on this node the kernel lists %s as its user." % (", ".join(before["used_by"]) or "no module"))
+        else:
+            rows.append("ktls_ulp: the tls module was loaded before the pods.")
     if with_tls and any("ktls_ulp" in result["runs"].get(c, {}).get("attacks", {}) for c in cols):
         rows.append("ktls_ulp: \"module not loaded\" is not a wall that held. A process without CAP_NET_ADMIN cannot make the kernel load the tls module, so \"as found\" is the node before any pod ran, and \"module loaded first\" is the same pod after the pod with no walls or the stand loaded it.")
     rows.append("\"not held (host kernel)\": the call reached the node's kernel. \"not held (own kernel)\": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.")

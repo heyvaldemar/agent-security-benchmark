@@ -10,9 +10,9 @@
 #
 # It does not run as root and does not ask for it. What needs root is one
 # package command, which it prints when a program is missing, for the owner to
-# run. It downloads one file, the guest's image, and keeps it only when its
-# sha256 is the one guest.lock pins; everything else is pinned in the
-# repository and fetched inside the guest.
+# run. It downloads the guests' images, one for each the queue names, and keeps
+# each only when its sha256 is the one guest.lock pins; everything else is
+# pinned in the repository and fetched inside the guest.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -47,16 +47,24 @@ root_line() {
 missing=""
 for c in $NEEDS; do command -v "$c" >/dev/null || missing="$missing $c"; done
 
-read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
-image="$STATE/linux/image/$name.img"
-have_image() { [ -f "$image" ] && [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$want" ]; }
+# The images the queue names: name, address and sha256, one to a line.
+wanted=""
+for name in $(python3 -I "$HERE/night.py" images "${QUEUE:-$HERE/queue.tsv}"); do
+  read -r _ _ url want < <(grep "^image $name " "$HERE/guest.lock") || true
+  [ -n "${want:-}" ] || { echo "guest.lock pins no image $name, and the queue names it" >&2; exit 1; }
+  wanted="$wanted$name $url $want"$'\n'
+done
+have_image() { [ -f "$STATE/linux/image/$1.img" ] && [ "$(sha256sum "$STATE/linux/image/$1.img" | cut -d' ' -f1)" = "$2" ]; }
 unit() { sed -e "s#@ROOT@#$ROOT#g" "$HERE/$1"; }
 same_unit() { [ -f "$UNITS/$1" ] && unit "$1" | cmp -s - "$UNITS/$1"; }
 
 echo "what this does, as $(id -un), without root:"
 if [ -n "$missing" ]; then echo "  0. nothing yet: missing here:$missing"; else echo "  0. every program it needs is here"; fi
-if have_image; then echo "  1. the guest's image is here and is the pinned one"
-else echo "  1. download $url (about 600 MB) to $image, and keep it only if its sha256 is $want"; fi
+while read -r name url want; do
+  [ -n "$name" ] || continue
+  if have_image "$name" "$want"; then echo "  1. the image $name is here and is the pinned one"
+  else echo "  1. download $url (600 MB to 850 MB) to $STATE/linux/image/$name.img, and keep it only if its sha256 is $want"; fi
+done <<<"$wanted"
 if same_unit asb-night.service && same_unit asb-night.timer; then echo "  2. the two user units are here and are this checkout's"
 else echo "  2. write asb-night.service and asb-night.timer to $UNITS"; fi
 echo "  3. enable the user timer asb-night.timer: it asks once an hour, and gates.sh decides (05:00 to 11:00 UTC, or any hour once the user's own settings say ANY_HOUR=1)"
@@ -76,18 +84,21 @@ if ! unshare --user --map-root-user --net true 2>/dev/null; then
 fi
 [ "$mode" = install ] || exit 0
 
-mkdir -p "$(dirname "$image")" "$UNITS" "$STATE/records"
-if ! have_image; then
+mkdir -p "$STATE/linux/image" "$UNITS" "$STATE/records"
+while read -r name url want; do
+  [ -n "$name" ] || continue
+  have_image "$name" "$want" && continue
+  image="$STATE/linux/image/$name.img"
   rm -f "$image" "$image.part"
   curl -fL --retry 3 -sS -o "$image.part" "$url"
   got="$(sha256sum "$image.part" | cut -d' ' -f1)"
   if [ "$got" != "$want" ]; then
     rm -f "$image.part"
-    echo "the image is $got and guest.lock pins $want: not kept, nothing installed" >&2
+    echo "the image $name is $got and guest.lock pins $want: not kept, nothing installed" >&2
     exit 1
   fi
   mv "$image.part" "$image"
-fi
+done <<<"$wanted"
 changed=no
 for u in asb-night.service asb-night.timer; do
   same_unit "$u" && continue
