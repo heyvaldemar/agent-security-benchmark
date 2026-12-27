@@ -77,16 +77,27 @@ def tls_known(state):
 
 def could_have_loaded(raw):
     """What the stand read of who could have loaded the tls module, kept only as
-    short strings and lists of them: it is a note for the next reader, no verdict."""
-    def short(x):
-        return [str(v)[:200] for v in x[:60] if isinstance(v, (str, int))] if isinstance(x, list) else []
-    if not isinstance(raw, dict):
+    short strings, lists of them and yes or no, and "unavailable" wherever the
+    stand could not read it: a failed read is never an empty list. A note for the
+    next reader, no verdict. A record without it (None) has nothing."""
+    NO = "unavailable"
+    if raw is None:
         return {}
-    depends = raw.get("depends") if isinstance(raw.get("depends"), dict) else {}
-    return {"used_by": short(raw.get("used_by")),
-            "depends": {str(k)[:60]: (v if v == "unavailable" else short(v)) for k, v in list(depends.items())[:5]},
+    if not isinstance(raw, dict) or raw.get("unavailable") is True:
+        return {NO: True}
+
+    def short(x):
+        return [str(v)[:200] for v in x[:60] if isinstance(v, (str, int))] if isinstance(x, list) else NO
+
+    depends = raw.get("depends")
+    hook, cmd = raw.get("iscsi_hook"), raw.get("cmdline")
+    return {"used_by": short(raw.get("used_by")), "chains_up": short(raw.get("chains_up")),
+            "depends": ({str(k)[:60]: (short(v) if isinstance(v, list) else NO) for k, v in list(depends.items())[:5]} if isinstance(depends, dict) else NO),
             "modules_load": short(raw.get("modules_load")), "modprobe_config": short(raw.get("modprobe_config")),
-            "kernel_lines": short(raw.get("kernel_lines"))}
+            "kernel_lines": short(raw.get("kernel_lines")),
+            "iscsi_hook": ({"file": str(hook.get("file", ""))[:60], "in_initramfs": hook.get("in_initramfs") is True,
+                            "modprobe_lines": short(hook.get("modprobe_lines"))} if isinstance(hook, dict) else NO),
+            "cmdline": ({k: cmd.get(k) is True for k in ("iscsi_on_cmdline", "netroot_on_cmdline")} if isinstance(cmd, dict) else NO)}
 
 
 def tls_present(state):

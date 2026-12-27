@@ -327,3 +327,6 @@
 "tests/e2e/runtimes.sh"	"modprobe\", \"--show-depends\""	"modprobe\", \"--dry-run\""	"runtimes"	"a record that does not say what the module's user depends on"
 "scripts/runtimes.py"	"[str(v)[:200] for v in x[:60] if isinstance(v, (str, int))]"	"[str(v) for v in x]"	"runtimes"	"a reader that keeps whatever the stand wrote about who loaded the tls module"
 "tests/e2e/runtimes.sh"	"cat \"/proc/sys/$key\" 2>/dev/null)\" || value=unread"	"cat \"/proc/sys/$key\" 2>/dev/null)\" || echo absent"	"runtimes"	"a setting that could not be read written as absent"
+"tests/e2e/runtimes.sh"	"echo '{\"unavailable\": true}' > \"$OUT/tls-loaders.json\""	"echo '{}' > \"$OUT/tls-loaders.json\""	"runtimes"	"a note of who could have loaded the tls module that is empty when the stand could not read it"
+"tests/e2e/runtimes.sh"	"|Switching root"	""	"runtimes"	"a record that cannot say whether the module was there before the root switch"
+"scripts/runtimes.py"	"if not isinstance(raw, dict) or raw.get(\"unavailable\") is True:\n        return {NO: True}"	"if not isinstance(raw, dict) or raw.get(\"unavailable\") is True:\n        return {}"	"runtimes"	"a reader that turns a failed read into an empty note"

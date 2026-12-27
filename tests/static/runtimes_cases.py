@@ -169,9 +169,18 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:
         bad.append("tests/e2e/runtimes.sh does not read who could have loaded the tls module (what its user depends on, what the machine loads at boot)")
-    junk = rt.could_have_loaded({"used_by": ["cxgb4", {"x": 1}], "depends": {"cxgb4": ["a", ["b"]], "m": "unavailable"}, "modules_load": "tls", "kernel_lines": ["x" * 500]})
-    if junk != {"used_by": ["cxgb4"], "depends": {"cxgb4": ["a"], "m": "unavailable"}, "modules_load": [], "modprobe_config": [], "kernel_lines": ["x" * 200]} or rt.could_have_loaded("tls") != {}:
-        bad.append("the reader keeps more of what the stand read about who could have loaded the tls module than short strings: %r" % junk)
+    NO = "unavailable"
+    junk = rt.could_have_loaded({"used_by": ["cxgb4", {"x": 1}], "depends": {"cxgb4": ["a", ["b"]], "m": NO}, "modules_load": "tls", "kernel_lines": ["x" * 500],
+                                 "chains_up": ["cxgb4<cxgb4i"], "iscsi_hook": {"file": "p.sh", "in_initramfs": True, "modprobe_lines": ["modprobe -b -q cxgb4i"]},
+                                 "cmdline": {"iscsi_on_cmdline": False, "netroot_on_cmdline": "yes"}})
+    want = {"used_by": ["cxgb4"], "chains_up": ["cxgb4<cxgb4i"], "depends": {"cxgb4": ["a"], "m": NO}, "modules_load": NO, "modprobe_config": NO, "kernel_lines": ["x" * 200],
+            "iscsi_hook": {"file": "p.sh", "in_initramfs": True, "modprobe_lines": ["modprobe -b -q cxgb4i"]}, "cmdline": {"iscsi_on_cmdline": False, "netroot_on_cmdline": False}}
+    if junk != want or rt.could_have_loaded("tls") != {NO: True} or rt.could_have_loaded({"unavailable": True}) != {NO: True} or rt.could_have_loaded(None) != {}:
+        bad.append("the reader keeps more of what the stand read about who could have loaded the tls module than short strings, or turns a failed read into an empty list: %r" % junk)
+    if "|Switching root" not in sh or "chains_up" not in sh or "iscsi" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not read the chain of module users upwards, the time of the root switch, or the initramfs hook")
+    if "{}' > \"$OUT/tls-loaders.json\"" in sh:
+        bad.append("tests/e2e/runtimes.sh writes an empty note when it could not read who could have loaded the tls module")
     if "|| echo absent" in sh or "value=unread" not in sh:
         bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:

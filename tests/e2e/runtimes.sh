@@ -152,11 +152,12 @@ tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
 # asks to be loaded at boot, and what the kernel said. Names of modules and
 # kernel lines only. Nothing in it is a verdict: it is what the next reader of
 # a record needs to find out why the module was there (ADR 4).
-python3 - "$OUT" > "$OUT/tls-loaders.json" 2>/dev/null <<'PY' || echo '{}' > "$OUT/tls-loaders.json"
+python3 - "$OUT" > "$OUT/tls-loaders.json" 2>/dev/null <<'PY' || echo '{"unavailable": true}' > "$OUT/tls-loaders.json"
 import glob, json, os, re, subprocess, sys
 
 out = sys.argv[1]
 PATH = os.environ.get("PATH", "") + ":/sbin:/usr/sbin"
+NO = "unavailable"
 
 
 def said(*argv):
@@ -167,18 +168,41 @@ def said(*argv):
     return done.stdout if done.returncode == 0 else None
 
 
-def lines(text, keep):
-    return [re.sub(r"[0-9a-fA-F]{12,}", "<id>", l.strip())[:200] for l in (text or "").splitlines() if keep(l)][:20]
+def clean(l):
+    return re.sub(r"[0-9a-fA-F]{12,}", "<id>", l.strip())[:200]
 
 
-used_by = []
-for l in open(os.path.join(out, "tls-before.txt"), encoding="utf-8"):
-    if l.startswith("tls_used_by="):
-        used_by = [m for m in l.rstrip("\n").partition("=")[2].split(",") if m and m != "-"]
-depends = {}
-for m in used_by[:5]:
-    shown = said("modprobe", "--show-depends", m)
-    depends[m] = sorted(os.path.basename(x.split()[-1]).split(".ko")[0] for x in (shown or "").splitlines() if x.startswith("insmod")) if shown is not None else "unavailable"
+# What the kernel lists as the users of each module, now, before any pod
+users = {}
+try:
+    for l in open("/proc/modules", encoding="utf-8"):
+        f = l.split()
+        if len(f) >= 4:
+            users[f[0]] = [m for m in f[3].split(",") if m and m != "-"]
+except OSError:
+    users = None
+if users is None:
+    used_by, chains, depends = NO, NO, NO
+else:
+    used_by = users.get("tls", [])
+    # Up from the module: who holds the holder, to the end. Each chain is read
+    # from the holder at the bottom to the module that nobody holds
+    chains = []
+    def up(path):
+        above = users.get(path[-1], [])
+        if not above or len(path) > 8:
+            chains.append(path)
+        for m in above:
+            if m not in path:
+                up(path + [m])
+    for m in used_by[:5]:
+        up([m])
+    chains = ["<".join(c) for c in chains[:20]]
+    depends = {}
+    for m in used_by[:5]:
+        shown = said("modprobe", "--show-depends", m)
+        depends[m] = sorted(os.path.basename(x.split()[-1]).split(".ko")[0] for x in shown.splitlines() if x.startswith("insmod")) if shown is not None else NO
+
 load = []
 for d in ("/etc/modules-load.d", "/usr/lib/modules-load.d", "/lib/modules-load.d", "/run/modules-load.d"):
     for f in sorted(glob.glob(d + "/*.conf")):
@@ -197,9 +221,33 @@ for f in sorted(glob.glob("/etc/modprobe.d/*.conf") + glob.glob("/usr/lib/modpro
                 config.append("%s: %s" % (os.path.basename(f), l.strip()[:120]))
     except OSError:
         pass
+# The kernel's own lines, with systemd's "Switching root" kept to show whether the
+# module was there before the real root started
 kernel = said("dmesg") or said("sudo", "-n", "dmesg")
-json.dump({"used_by": used_by[:5], "depends": depends, "modules_load": load[:60], "modprobe_config": config[:20],
-           "kernel_lines": lines(kernel, lambda l: re.search(r"\btls\b|cxgb|iscsi|ktls", l, re.I) is not None)}, sys.stdout)
+kernel_lines = NO if kernel is None else [clean(l) for l in kernel.splitlines() if re.search(r"\btls\b|cxgb|iscsi|ktls|Switching root", l, re.I)][:30]
+# The initramfs hook that loads iSCSI drivers whether or not iSCSI was asked
+# for: its modprobe lines, where the initramfs and its tool are here
+hook = NO
+boot = sorted(glob.glob("/boot/initrd.img-" + os.uname().release) + glob.glob("/boot/initramfs-" + os.uname().release + "*"))
+if boot:
+    unpacked = said("lsinitramfs", boot[0])
+    if unpacked is not None:
+        names = [x for x in unpacked.splitlines() if x.endswith("parse-iscsiroot.sh")]
+        hook = {"in_initramfs": bool(names), "modprobe_lines": []}
+for pattern in ("/usr/lib/dracut/modules.d/*iscsi*/parse-iscsiroot.sh", "/usr/share/initramfs-tools/hooks/*iscsi*"):
+    for f in glob.glob(pattern)[:2]:
+        try:
+            lines = [clean(l) for l in open(f, encoding="utf-8", errors="replace") if "modprobe" in l][:20]
+        except OSError:
+            continue
+        hook = {"file": os.path.basename(f), "modprobe_lines": lines}
+try:
+    cmdline = open("/proc/cmdline", encoding="utf-8").read()
+    cmd = {"iscsi_on_cmdline": "iscsi" in cmdline.lower(), "netroot_on_cmdline": "netroot" in cmdline.lower()}
+except OSError:
+    cmd = NO
+json.dump({"used_by": used_by, "chains_up": chains, "depends": depends, "modules_load": load[:60], "modprobe_config": config[:20],
+           "kernel_lines": kernel_lines, "iscsi_hook": hook, "cmdline": cmd}, sys.stdout)
 PY
 
 # First, the pods that have no walls off, the node as it was.
