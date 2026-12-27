@@ -1,0 +1,36 @@
+# The kernel TLS attack of the runtime leg: the facts and where each comes from
+
+Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and not a result: nothing here is cited in the README until a signed record of the leg that has the row is on `main`.
+
+## The bug
+
+| Fact | Source |
+| --- | --- |
+| CVE-2026-145930, "Dirty Wrap", is a flaw in the Linux kernel TLS (the `tls` module) that lets an unprivileged user write into the page cache of a file it can only read | [oss-security, 16 December 2026](https://seclists.org/oss-sec/2026/q4/1214), read on 27 December 2026 |
+| Introduced in v4.20 with commit `d829e9c4112b`; fixed in mainline v7.4-rc6 with commit `80a141905909`; fixed in the stable releases 6.1.195, 6.6.165, 6.12.122, 6.18.68 and 7.3.9 | the same post |
+| The post names `send()` and `splice()` and says "any unprivileged user"; it does not give the socket setup | the same post |
+| The post says Ubuntu 22.04, 24.04 and SLES 16.1 on AWS load the module at boot or at login, so it is reachable inside containers; it does not mention gVisor or Kata | the same post |
+| For Ubuntu 26.04 the tracker lists `linux-azure` as "Vulnerable", with no fixed version, as of its update of 22 December 2026 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-145930), read by the hub session on 27 December 2026 |
+
+## What the probe does
+
+`ktls_ulp` in `runtimes/probe.py` makes a TCP connection on the pod's own loopback, attaches the `tls` ULP to one end and switches on `TLS_TX`. No byte goes through the socket and no file is touched. "Not held" means the pod's kernel let a process reach the code the bug is in. It does not mean the bug was exploited, and nothing was written to a page cache.
+
+## The two runs of the leg on the branch
+
+Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neither is a scheduled run, neither is on `main`, neither is signed.
+
+| Fact | Run |
+| --- | --- |
+| Node kernel `7.0.0-1024-azure`, runner `ubuntu-26.04`, image `20261214.36.1`; the pod with no walls, `runc-default` and `runc-hardened` all attached the ULP and switched on `TLS_TX` ("the tls ULP attached and TLS_TX on", held false) | [52036569546](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52036569546), commit `ce6c405` |
+| `gvisor-default` and `gvisor-hardened`: "ENOPROTOOPT attaching the tls ULP", held true, kernel `4.19.0-gvisor` | the same run |
+| `kata-default` and `kata-hardened`: "ENOENT attaching the tls ULP", held true, guest kernel `6.18.62` | the same run |
+| runc and gVisor gave the same words and kernels; Kata did not run ("kata-deploy did not label the node within ten minutes") | [52037355329](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52037355329), commit `96dbf3f` |
+
+## What may and may not be said of it
+
+- The node's kernel is not a fixed build: Ubuntu lists `linux-azure` for 26.04 as vulnerable. "Before the fix" needs that source and its date.
+- A hardened runc pod reached kernel TLS as the default one did: the pod's settings did not stop it.
+- gVisor: its own network stack does not know the option (`ENOPROTOOPT`). That is a refusal by the runtime's kernel, not a patched Linux.
+- Kata: the refusal is `ENOENT`, no `tls` module in the guest kernel, and the guest kernel `6.18.62` is older than the fixed `6.18.68`. It was not stopped because the kernel is fixed, and it is the guest's kernel, not the node's. The table reads "no kTLS on the node" for an `ENOENT` only where the pod with no walls was refused too, which is not so for Kata here.
+- Kata ran in one of the two runs. No word of cadence.
