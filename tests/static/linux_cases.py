@@ -864,12 +864,16 @@ night_run("a shut gate", 0, "skipped: not on mains power", 0, GATE_POWER="batter
 if os.path.exists(os.path.join(base, "qemu-args")):
     fail("run.sh: a guest was started behind a shut gate")
 night_run("no image", 1, "run local/linux/install.sh", 0)
+# No try is counted for a unit that cannot start: three of them make a record that says nothing was measured
+if os.path.exists(os.path.join(state, "linux", "tries")):
+    fail("run.sh: a start was counted for a unit whose image is not here")
 image = os.path.join(state, "linux", "image", lock[0][1] + ".img")
 write(os.path.relpath(image, base), "another image\n")
 night_run("an image that is not the pinned one", 1, "not started", 0)
+if os.path.exists(os.path.join(state, "linux", "tries")):
+    fail("run.sh: a start was counted for a unit whose image is not the pinned one")
 if os.path.exists(os.path.join(base, "qemu-args")):
     fail("run.sh: a guest was started from an image nobody pinned")
-shutil.rmtree(os.path.join(state, "linux", "tries"))
 write(os.path.relpath(image, base), image_bytes)
 os.makedirs(os.path.join(state, "linux", "guest", "left-behind"))
 for i in range(25):

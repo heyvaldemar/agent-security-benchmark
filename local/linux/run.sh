@@ -135,6 +135,18 @@ gone() {
   rm -rf "$GUEST"
 }
 
+# image_ready BOUNDARY MODEL: the unit's image is here and is the pinned one,
+# or the one line of what to do about it.
+image_ready() {
+  local name want got
+  name="$(night image "$1" "$2")" || { echo "the unit's image cannot be named"; return 1; }
+  read -r _ _ _ want < <(grep "^image $name " "$HERE/guest.lock")
+  [ -n "$want" ] || { echo "guest.lock pins no image $name"; return 1; }
+  [ -f "$WORK/image/$name.img" ] || { echo "no image $name: run local/linux/install.sh"; return 1; }
+  got="$(sha256sum "$WORK/image/$name.img" | cut -d' ' -f1)"
+  [ "$got" = "$want" ] || { echo "the image $name is not the pinned one, not started: run local/linux/install.sh"; return 1; }
+}
+
 # guest BOUNDARY MODEL LOCK MINUTES: one guest, from its disk to its power-off.
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
@@ -297,6 +309,14 @@ while :; do
   export UNIT_ID UNIT_COMMIT UNIT_WALL_TOKEN UNIT_TRY UNIT_PROBES
   say "unit $UNIT_ID: $boundary, $model, try $try, up to $minutes minutes, a guest with $GUEST_CPUS CPUs and $GUEST_MEM_GIB GiB"
   status "said=running" "unit=$boundary $model" "unit_id=$UNIT_ID"
+  # No image, or not the pinned one: nothing is tried and nothing is written. A
+  # try is counted before the guest starts, and three of them make a record
+  if ! reason="$(image_ready "$boundary" "$model")"; then
+    say "skipped: $reason"
+    status "said=skipped: $reason" "next=$boundary $model"
+    failed=1
+    break
+  fi
   night try "$WORK/tries" "$boundary" "$model"
   prune_logs
   SECONDS=0

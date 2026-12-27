@@ -321,3 +321,5 @@
 "local/linux/queue.tsv"	"runtimes\tubuntu-22.04\tnone\t60\n"	"runtimes\tubuntu-20.04\tnone\t60\n"	"linux"	"a kernel on the queue that guest.lock does not pin"
 "local/linux/night.py"	"min(int(rounds), CAP)"	"int(rounds)"	"linux"	"a line run again after three finished records"
 "local/linux/guest.sh"	" && [ \"${name%%/*}\" = \"$IMAGE\" ]"	""	"linux"	"the packages of every image installed in one guest"
+"local/linux/run.sh"	"  if ! reason=\"$(image_ready \"$boundary\" \"$model\")\"; then"	"  if false; then"	"linux"	"a start counted for a unit whose image is not here"
+"tests/e2e/runtimes.sh"	"containerd_version=\"$(docker exec \"$node\" containerd --version"	"containerd_version=\"$(docker exec \"$node\" containerd version"	"runtimes"	"a record that does not name the containerd that ran the pods"
