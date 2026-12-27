@@ -151,6 +151,10 @@ def main():
     if ".pod.json" not in sh or "*GenuineIntel*) cpu_vendor=intel" not in sh or "*AuthenticAMD*) cpu_vendor=amd" not in sh:
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
+    if "--no-hooks" not in kata_sh or "grep -q 'helm.sh/hook' \"$work/rendered.yaml\"" not in kata_sh:
+        bad.append("scripts/kata.sh applies the chart with its Helm hooks, which delete kata-deploy's own RBAC as it installs")
+    if kata_sh.find("--no-hooks") > kata_sh.find("kubectl apply -f \"$work/rendered.yaml\"") or kata_sh.find("grep -q 'helm.sh/hook'") > kata_sh.find("kubectl apply -f \"$work/rendered.yaml\""):
+        bad.append("scripts/kata.sh does not take the hooks out, and look for any left, before it applies the chart")
     if "describe daemonset/kata-deploy" not in kata_sh or "get events" not in kata_sh:
         bad.append("scripts/kata.sh: a node that was not labelled leaves no description of kata-deploy and no events in the log")
     # The stand's order: the node's state, the pods that cannot load the module,
