@@ -113,20 +113,20 @@ wait_for() {
 tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
 
 # First, the pods that have no walls off, the node as it was.
-pods="runc-default runc-hardened gvisor-default gvisor-hardened"
+pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
 if [ "$kata_run" = True ]; then
   kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"
-  pods="$pods kata-default kata-hardened"
+  pods+=(kata-default kata-hardened)
 fi
-wait_for "" $pods
+wait_for "" "${pods[@]}"
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
 # Then the pod with no walls, alone: it can load the module, and must not do it
 # while the others run.
 kubectl apply -f runtimes/pods.yaml -l 'posture=control' >/dev/null || fail "cannot apply the control"
 wait_for "" control
-pods="$pods control"
+pods+=(control)
 
 # What the control left. Written to a file and read from the file: a pipeline
 # into grep -q under pipefail is an error when grep leaves on the first line and
