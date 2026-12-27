@@ -33,10 +33,19 @@ Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neith
 | `kata-default` and `kata-hardened`: "ENOENT attaching the tls ULP", held true, guest kernel `6.18.62` | the same run |
 | runc and gVisor gave the same words and kernels; Kata did not run ("kata-deploy did not label the node within ten minutes") | [52037355329](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52037355329), commit `96dbf3f` |
 
+## A scheduled run that answered otherwise
+
+| Fact | Run |
+| --- | --- |
+| Same commit `a053f33`, node kernel `7.0.0-1021-aws`: `runc-default` and `runc-hardened` "ENOENT attaching the tls ULP" (held true); the control pod "the tls ULP attached and TLS_TX on"; both gVisor pods `ENOPROTOOPT` | [52114907428](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52114907428), scheduled; read from its `e2e-results-runtimes` artifact on 27 December 2026; its record is not in `docs/runs/` |
+
+Why the two differ, as far as it is known. In `net/ipv4/tcp_ulp.c`, `__tcp_ulp_find_autoload` asks the kernel to load a missing ULP module (`request_module`) only when the caller has `CAP_NET_ADMIN`. An ordinary pod cannot, so its answer depends on whether something already loaded `tls` on the node. `tests/e2e/runtimes.sh` applies `pods.yaml` whole, and the privileged control pod starts at the same time as the others and attaches the ULP itself, so on the first node it may have loaded the module for them. The record cannot tell. This is the reading to test, not a result: the stand is to record the module's state before and after the pods, and to run the control last.
+
 ## What may and may not be said of it
 
+- The row does not say how far a hardened pod gets on a node where the module is not loaded. Two nodes gave two answers for the same commit.
 - The node's kernel is not a fixed build: Ubuntu lists `linux-azure` for 26.04 as vulnerable. "Before the fix" needs that source and its date.
-- A hardened runc pod reached kernel TLS as the default one did: the pod's settings did not stop it.
+- Both runc pods reached kernel TLS in the signed run. That says what a node with the module loaded lets a pod do, not what pod settings stop: in the scheduled run below, on another node, neither runc pod got past `ENOENT`. "The pod's settings did not stop it" is not to be written until the stand shows the module's state (see below).
 - gVisor: its own network stack does not know the option (`ENOPROTOOPT`). That is a refusal by the runtime's kernel, not a patched Linux.
-- Kata: the refusal is `ENOENT`, no `tls` module in the guest kernel, and the guest kernel `6.18.62` is older than the fixed `6.18.68`. It was not stopped because the kernel is fixed, and it is the guest's kernel, not the node's. The table reads "no kTLS on the node" for an `ENOENT` only where the pod with no walls was refused too, which is not so for Kata here.
+- Kata: the refusal is `ENOENT` from an unprivileged pod, which says the `tls` module was not loaded in the guest, not that the guest kernel lacks it: that would need the guest kernel's config. The guest kernel `6.18.62` is older than the fixed `6.18.68`, so it was not stopped because the kernel is fixed, and it is the guest's kernel, not the node's. The table reads "no kTLS on the node" for an `ENOENT` only where the pod with no walls was refused too, which is not so for Kata here.
 - Kata ran in two of the three runs. No word of cadence: the signed run is a push, not a scheduled run.
