@@ -10,7 +10,7 @@ Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and n
 | Introduced in v4.20 with commit `d829e9c4112b`; fixed in mainline v7.4-rc6 with commit `80a141905909`; fixed in the stable releases 6.1.195, 6.6.165, 6.12.122, 6.18.68 and 7.3.9 | the same post |
 | The post names `send()` and `splice()` and says "any unprivileged user"; it does not give the socket setup | the same post |
 | The post says Ubuntu 22.04, 24.04 and SLES 16.1 on AWS load the module at boot or at login, so it is reachable inside containers; it does not mention gVisor or Kata | the same post |
-| For Ubuntu 26.04 the tracker lists `linux-azure` as "Vulnerable", with no fixed version, as of its update of 22 December 2026 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-145930), read by the hub session on 27 December 2026 |
+| For Ubuntu 26.04 the tracker lists `linux-azure` as "Vulnerable", with no fixed version, as of its update of 22 December 2026 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-145930), read on 27 December 2026 |
 
 ## What the probe does
 
