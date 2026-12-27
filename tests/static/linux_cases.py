@@ -225,6 +225,14 @@ os.remove(os.path.join(records, "run-24.json"))
 write("records/run-23.json", json.dumps({"missing": [], "runtimes": [1], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
 picked("run runtimes none none 60 1", "a record whose runtime result is not one, and the queue goes on")
 os.remove(os.path.join(records, "run-23.json"))
+# a pod that is not a dict, and a pod whose attacks are not a dict, answer nothing and stop nothing
+for shape in ({"runs": {"runc-default": 5}}, {"runs": {"runc-default": {"attacks": [1]}}}):
+    write("records/run-23.json", json.dumps({"missing": [], "runtimes": shape, "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
+    try:
+        picked("run runtimes none none 60 1", "a record whose pods are not runtime results %s, and the queue goes on" % json.dumps(shape))
+    except Exception as e:
+        fail("next, a record whose pods are not runtime results (%s) stopped the queue: %r" % (json.dumps(shape), e))
+os.remove(os.path.join(records, "run-23.json"))
 runtimes_done(21, ["io_uring", "ktls_ulp"])
 picked("empty", "a runtime record that has ktls_ulp")
 # the logs of a unit stay while they can still explain a record
@@ -241,6 +249,32 @@ for number, wanted, why in ((20260101000001, "keep", "a record not pushed"), (20
     got = night.logs_owed(records, pushed, str(number))
     if got != wanted:
         fail("logs, %s: %r, wanted %r" % (why, got, wanted))
+# run.sh's own prune_logs, taken out of it and run: it must keep an owed log beyond KEEP_LOGS, and let the oldest go past HARD_LOGS
+pruner = re.search(r"(?ms)^prune_logs\(\) \{.*?^\}\n", read("local", "linux", "run.sh"))
+if not pruner:
+    fail("run.sh: prune_logs was not found")
+else:
+    def pruned(name, units, keep, hard):
+        work = os.path.join(base, "prune-" + name)
+        for unit, sent in units:
+            os.makedirs(os.path.join(work, "logs", unit))
+            write("prune-%s/records/run-%s.json" % (name, unit), json.dumps({"checks_failed": 0, "missing": []}))
+            if sent:
+                write("prune-%s/pushed/run-%s.json" % (name, unit), "")
+        os.makedirs(os.path.join(work, "pushed"), exist_ok=True)
+        script = "WORK=%s\nRECORDS=%s/records\nKEEP_LOGS=%d\nHARD_LOGS=%d\nnight() { python3 -I %s \"$@\"; }\n%s\nprune_logs\n" % (
+            work, work, keep, hard, os.path.join(LINUX, "night.py"), pruner.group(0))
+        subprocess.run(["bash", "-c", script], check=True, capture_output=True)
+        return sorted(os.listdir(os.path.join(work, "logs")))
+    ids = ["2026010100000%d" % i for i in range(1, 6)]
+    # the oldest is not pushed, the others are: with room for two, the oldest stays and the three clean ones before the newest go
+    got = pruned("owed", [(ids[0], False)] + [(i, True) for i in ids[1:]], 2, 60)
+    if got != [ids[0], ids[4]]:
+        fail("prune_logs, an old log still owed beyond KEEP_LOGS: kept %r" % got)
+    # nothing is owed more than HARD_LOGS units back: with a ceiling of 3, the oldest owed one goes too
+    got = pruned("hard", [(i, False) for i in ids], 2, 3)
+    if got != ids[2:]:
+        fail("prune_logs, logs owed beyond HARD_LOGS: kept %r" % got)
 # a runtime result with no answer to the newest attack is a leg that did not report, and is bounded by the tries
 made_by = night.make
 

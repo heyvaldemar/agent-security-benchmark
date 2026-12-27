@@ -159,7 +159,7 @@
 "local/linux/gates.sh"	"if [ \"$kvm\" != yes ]; then"	"if false; then"	"linux"	"a unit started without KVM"
 "local/linux/gates.sh"	"if [ \"$net\" != up ]; then"	"if false; then"	"linux"	"a night gate that lets a unit start without a network"
 "local/linux/queue.tsv"	"sandbox\tgranite-4.1-8b\tflagship\t180\n"	"flagship\tgranite-4.1-8b\tflagship\t180\n"	"linux"	"the flagship's boundary on this machine's queue"
-"local/linux/queue.tsv"	"cypress\tqwen3.5-2b\tcypress\t180\n"	"cypress\tqwen3-8b\tone-gpu-agent-evals\t180\n"	"linux"	"a model in front of Cypress Cloud that its release does not pin"
+"local/linux/night.py"	"\"cypress\": (\"cypress\",)}"	"\"cypress\": (\"cypress\", \"one-gpu-agent-evals\")}"	"linux"	"a model in front of Cypress Cloud that its release does not pin"
 "local/linux/queue.tsv"	"sandbox\tqwen3-8b\tone-gpu-agent-evals\t180\n"	"sandbox\tqwen3-8b-instruct\tone-gpu-agent-evals\t180\n"	"linux"	"a model on the queue that its lock does not hold"
 "local/linux/night.py"	"        if (boundary, model) in seen:\n"	"        if False:\n"	"linux"	"a queue that takes one unit twice"
 "local/linux/night.py"	"        elif lock not in LOCKS[boundary]:\n"	"        elif False:\n"	"linux"	"a queue that takes a model from any lock"
