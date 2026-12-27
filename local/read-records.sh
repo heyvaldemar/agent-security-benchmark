@@ -67,30 +67,32 @@ git ls-remote --heads receiver 'refs/heads/local-runs/*' > "$work/receiver.refs"
 # A name that is not a batch's is refused at once and is no part of the bound:
 # branches made to fill it do not take the place of the ones that are read. A
 # name is held to its meaning as well as its shape: the date is that of the id,
-# the id is a time that exists, and it is not in the future. What is left is
-# read alternately from the newest and from the oldest, so neither end can be
-# filled with branches that have nothing to sign and keep the other from a run
-python3 -I - "$work/receiver.refs" "$work/receiver.valid" <<'PY' > "$work/receiver.refused"
+# the id is a time that exists, and it is neither before the first run of this
+# project nor more than an hour ahead. The two newest are read first, and the
+# rest from a starting point that moves with the day, so that whatever
+# branches fill one end of the list are not the only ones read, run after run
+python3 -I - "$work/receiver.refs" "$work/receiver.valid" "${ROTATE:-$(($(date +%s) / 86400))}" <<'PY' > "$work/receiver.refused"
 import datetime, re, sys
 now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+first_run = datetime.datetime(2026, 1, 1)
 good, refused = [], 0
-for line in open(sys.argv[1], encoding="utf-8"):
+# A name that cannot be read as text is refused with the rest that do not fit
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     ref = line.split()[-1] if line.split() else ""
-    m = re.fullmatch(r"refs/heads/local-runs/(\d{4})-(\d{2})-(\d{2})-linux(\d{14})", ref)
+    m = re.fullmatch(r"refs/heads/local-runs/([0-9]{4})-([0-9]{2})-([0-9]{2})-linux([0-9]{14})", ref, re.ASCII)
     try:
         when = datetime.datetime.strptime(m.group(4), "%Y%m%d%H%M%S") if m else None
     except ValueError:
         when = None
-    if when is None or m.group(4)[:8] != "".join(m.group(1, 2, 3)) or when > now + datetime.timedelta(days=1):
+    if when is None or m.group(4)[:8] != "".join(m.group(1, 2, 3)) or when > now + datetime.timedelta(hours=1) or when < first_run:
         refused += 1
         continue
     good.append(ref)
-good.sort()
-order = []
-while good:
-    order.append(good.pop())
-    if good:
-        order.append(good.pop(0))
+good.sort(reverse=True)
+order, rest = good[:2], good[2:]
+if rest:
+    k = int(sys.argv[3]) % len(rest)
+    order += rest[k:] + rest[:k]
 open(sys.argv[2], "w", encoding="utf-8").write("".join(r + "\n" for r in order))
 print(refused)
 PY

@@ -234,10 +234,15 @@ guest() {
   night unpack "$GUEST/results.img" "$logs/results"
 }
 
-# Every record not pushed yet, by local/push.sh and its rules, each on a
-# branch of its own. Prints one line for the status.
+# Every record not pushed yet, by local/push.sh and its rules, on branches of up
+# to 25: each record is shown to the names check alone first, and one that does
+# not pass stays where it is, counted, and holds nothing else back. A batch is
+# closed when it has 25, or when the next record is more than seven days newer
+# than its first (what the workflow that reads it takes). "full" sends only
+# batches of 25 and is for between units; "all" sends what waits and is for the
+# end of a start. Prints one line for the status.
 push_waiting() {
-  local f base id waiting=() batch=() sent=0 total
+  local mode="${1:-all}" f base id waiting=() batch=() sent=0 total held=0 one first next
   mkdir -p "$WORK/pushed"
   for f in "$RECORDS"/run-*.json; do
     base="$(basename "$f")"
@@ -247,26 +252,49 @@ push_waiting() {
   [ ${#waiting[@]} -gt 0 ] || { echo "nothing waits to be pushed"; return; }
   total=${#waiting[@]}
   if ! ssh -G asb-records 2>/dev/null | grep -qx 'hostname github.com'; then
-    echo "not pushed: ${#waiting[@]} record(s) wait here, there is no ssh host entry asb-records"
+    echo "not pushed: $total record(s) wait here, there is no ssh host entry asb-records"
     return
   fi
   if ! { [ -f "${NAMES_CHECK:-}" ] && [ -x "$NAMES_CHECK" ] && [ -n "${LOCAL_RUNNER_EMAIL:-}" ]; }; then
-    echo "not pushed: ${#waiting[@]} record(s) wait here, NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set"
+    echo "not pushed: $total record(s) wait here, NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set"
     return
   fi
-  # Up to 25 records on one branch, named for the oldest of them
+  # One at a time, to the names check, before any batch is made
+  one="$(mktemp -d "${TMPDIR:-/tmp}/names.XXXXXX")"
+  local eligible=()
+  for f in "${waiting[@]}"; do
+    rm -f "$one"/*
+    cp "$f" "$one/"
+    if "$NAMES_CHECK" "$one" >/dev/null 2>&1; then eligible+=("$f"); else held=$((held + 1)); fi
+  done
+  rm -rf "$one"
+  waiting=()
+  [ ${#eligible[@]} -eq 0 ] || waiting=("${eligible[@]}")
   while [ ${#waiting[@]} -gt 0 ]; do
-    batch=("${waiting[@]:0:25}")
-    waiting=("${waiting[@]:25}")
-    base="$(basename "${batch[0]}")"
-    id="${base//[!0-9]/}"
-    if RECORDS_DIR="$RECORDS" LOCAL_RUNNER_NAME=linux-runner GIT_SSH_COMMAND="ssh -oBatchMode=yes" \
-        sh "$ROOT/local/push.sh" "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "${batch[@]}" >&2; then
+    batch=("${waiting[0]}")
+    first="$(basename "${waiting[0]}")"; first="${first//[!0-9]/}"
+    local i=1
+    while [ "$i" -lt ${#waiting[@]} ] && [ "${#batch[@]}" -lt 25 ]; do
+      next="$(basename "${waiting[$i]}")"; next="${next//[!0-9]/}"
+      night within "$first" "$next" || break
+      batch+=("${waiting[$i]}")
+      i=$((i + 1))
+    done
+    waiting=("${waiting[@]:${#batch[@]}}")
+    # Between units only a full batch goes: the rest waits for the end of the start
+    if [ "$mode" = full ] && [ ${#batch[@]} -lt 25 ]; then break; fi
+    id="$first"
+    branch="local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id"
+    export RECORDS_DIR="$RECORDS" LOCAL_RUNNER_NAME=linux-runner GIT_SSH_COMMAND="ssh -oBatchMode=yes"
+    # A push that failed after the other repository took the branch is read as
+    # sent when the branch there holds these files as they are: the same name
+    # is made again and would be refused for good otherwise
+    if sh "$ROOT/local/push.sh" "$branch" "${batch[@]}" >&2 || sh "$ROOT/local/push.sh" --verify "$branch" "${batch[@]}" >&2; then
       for f in "${batch[@]}"; do : >"$WORK/pushed/$(basename "$f")"; done
       sent=$((sent + ${#batch[@]}))
     fi
   done
-  echo "pushed $sent of $total record(s) that waited"
+  echo "pushed $sent of $total record(s) that waited; $held held back by the names check"
 }
 
 mkdir -p "$WORK" "$RECORDS"
@@ -277,13 +305,15 @@ trap 'exit 143' TERM INT
 gone
 
 failed=0
+final_pushed=0
 began="$(date +%s)"
 while :; do
   read -r what boundary model lock minutes try < <(night next "$QUEUE" "$RECORDS" "$WORK/tries")
   case "$what" in
     run) ;;
     empty)
-      pushed="$(push_waiting)"
+      pushed="$(push_waiting all)"
+      final_pushed=1
       say "skipped: every unit on the queue has its record; $pushed"
       status "said=skipped: every unit on the queue has its record" "pushed=$pushed"
       break
@@ -329,7 +359,7 @@ while :; do
   read -r what rest < <(night record "$WORK/logs/$UNIT_ID" "$RECORDS" "$WORK/tries" \
     "$boundary" "$model" "$lock")
   say "$what $rest"
-  pushed="$(push_waiting)"
+  pushed="$(push_waiting full)"
   say "$pushed"
   status "said=$what: $boundary $model" "last=$UNIT_ID $boundary $model: $what, $UNIT_MINUTES minutes" "pushed=$pushed"
   # A unit that did not finish is left for the timer's next start, not tried
@@ -337,4 +367,10 @@ while :; do
   [ "$what" = finished ] || { failed=1; break; }
   [ "${ONE_UNIT:-0}" != 1 ] || break
 done
+# Whatever way the loop was left, what waits is sent now
+if [ "$final_pushed" = 0 ]; then
+  pushed="$(push_waiting all)"
+  say "$pushed"
+  status "pushed=$pushed"
+fi
 exit "$failed"

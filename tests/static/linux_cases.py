@@ -606,8 +606,10 @@ if good:
     if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
         fail("on arrival: a file of any size was read")
 run_text = read("local", "linux", "run.sh")
-if "${waiting[@]:0:25}" not in run_text or "linux$id" not in run_text:
-    fail("run.sh: the records of a run are not put on branches of up to 25, named for the oldest of them")
+if '[ "${#batch[@]}" -lt 25 ]' not in run_text or "linux$id" not in run_text or "night within" not in run_text or "push.sh\" --verify" not in run_text:
+    fail("run.sh: the records of a run are not put on branches of up to 25 that span at most a week, named for the oldest of them, and a push that failed after the branch was taken is not looked at")
+if '"$NAMES_CHECK" "$one"' not in run_text or "held back by the names check" not in run_text:
+    fail("run.sh: a record is not shown to the names check alone before a batch is made")
 # --- the first job's reader, run for real against two repositories that stand in for the two -------------------
 reader = os.path.join(ROOT, "local", "read-records.sh")
 GITENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -662,7 +664,7 @@ rgit("init", "-q", cwd=checkout)
 def read_records(**limits):
     out = os.path.join(rbase, "out")
     shutil.rmtree(out, ignore_errors=True)
-    env = {**GITENV, "RECEIVER": recv, "OWN": own, "OUT": out, "ARRIVED": os.path.join(rbase, "arrived.py"), "RECORD_BYTES": "1000", **limits}
+    env = {**GITENV, "RECEIVER": recv, "OWN": own, "OUT": out, "ARRIVED": os.path.join(rbase, "arrived.py"), "RECORD_BYTES": "1000", "ROTATE": "1", **limits}
     done = subprocess.run(["bash", reader], cwd=checkout, env=env, capture_output=True, text=True)
     with open(os.path.join(out, "manifest.tsv")) as f:
         manifest = f.read().split("\n")[:-1]
@@ -689,6 +691,30 @@ if rc != 0 or manifest or "accepted=0" not in said or "the time of a run is up" 
 rc, manifest, said = read_records(OWN=os.path.join(rbase, "nowhere.git"))
 if rc == 0 or manifest:
     fail("the reader went on without knowing what is signed already: exit %s, %s" % (rc, manifest))
+# a name of a batch with a digit that is not ASCII, and one that is not text, are refused and do not stop the others
+rpush(recv, "local-runs/2026-12-24-linux\uff12\uff10\uff12\uff16\uff11\uff12\uff12\uff14\uff10\uff14\uff10\uff10\uff10\uff10", {"run-20261224040001.json": "{}"})
+tip = rgit("rev-parse", "refs/heads/" + BA, cwd=recv).stdout.strip()
+# not every file system keeps a name that is not text: where it does not, the case is the one above
+subprocess.run(["git", "update-ref", b"refs/heads/local-runs/2026-12-24-linux\xff", tip], cwd=recv, env=GITENV, capture_output=True)
+rc, manifest, said = read_records()
+if rc != 0 or manifest != ["1\t%s\trun-20261224070000.json" % BA] or "accepted=1" not in said:
+    fail("a name with digits that are not ASCII stopped the reader or was taken: %s %s" % (manifest, said[-300:]))
+# branches that have nothing to sign at both ends do not keep a branch in the middle from being read, run after run
+recv2, own2 = rbare("receiver2.git"), rbare("own2.git")
+for day in range(1, 8):
+    name = "local-runs/2026-12-%02d-linux202612%02d040000" % (day, day)
+    rec = "run-202612%02d040000.json" % day
+    rpush(recv2, name, {rec: "{}"})
+    if day != 4:
+        rpush(own2, name, {rec: "{}", rec + ".sigstore.json": "{}"})
+    else:
+        rpush(own2, "local-runs/2026-11-30-linux20261130040000", {"run-20261130040000.json": "{}", "run-20261130040000.json.sigstore.json": "{}"})
+reads = []
+for rotate in range(5):
+    rc, manifest, said = read_records(RECEIVER=recv2, OWN=own2, MAX_EXAMINED="4", ROTATE=str(rotate))
+    reads.append(bool(manifest))
+if not any(reads) or all(reads):
+    fail("the reader reads the same branches every run, or reads the one with something to sign every time: %s" % reads)
 rc, manifest, said = read_records(MAX_BYTES="1")
 if manifest or "waiting=0" in said or "accepted=0" not in said:
     fail("the reader took a record past its limit of bytes: %s %s" % (manifest, said[-200:]))
@@ -1076,6 +1102,67 @@ got = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refn
 stamp = kept[0][4:-5] if kept else "?"
 if got != ["refs/heads/local-runs/%s-%s-%s-linux%s linux-runner" % (stamp[:4], stamp[4:6], stamp[6:8], stamp)]:
     fail("run.sh: it pushed %s" % got)
+
+# push_waiting of run.sh, taken out of it and run against a repository that stands in for the other one: one record that the
+# names check refuses holds back only itself, a batch is of 25 and of a week at most, between units only a full batch goes,
+# and a push that failed after the other side took the branch is read as sent when the branch holds the files as they are
+pw = re.search(r"(?ms)^push_waiting\(\) \{.*?^\}\n", read("local", "linux", "run.sh"))
+if not pw:
+    fail("run.sh: push_waiting was not found")
+else:
+    pbase = os.path.join(base, "pw")
+    os.makedirs(os.path.join(pbase, "bin"))
+    pbare = os.path.join(pbase, "remote.git")
+    subprocess.run(["git", "init", "-q", "--bare", pbare], check=True, capture_output=True)
+    for name, body in (("ssh", "#!/bin/sh\necho hostname github.com\n"), ("names", "#!/bin/sh\n! grep -rq BAD \"$1\"\n")):
+        with open(os.path.join(pbase, "bin", name), "w") as f:
+            f.write(body)
+        os.chmod(os.path.join(pbase, "bin", name), 0o755)
+    precords, pwork = os.path.join(pbase, "records"), os.path.join(pbase, "work")
+    os.makedirs(precords)
+    stamps = [20261201000000 + i for i in range(30)] + [20261202000000, 20261220000000]
+    for i, st in enumerate(stamps):
+        with open(os.path.join(precords, "run-%d.json" % st), "w") as f:
+            f.write("BAD" if i == 3 else "{}")
+    with open(os.path.join(pbase, "fn.sh"), "w") as f:
+        f.write("set -uo pipefail\nROOT=%s\nWORK=%s\nRECORDS=%s\nnight() { python3 -I \"$ROOT/local/linux/night.py\" \"$@\"; }\n%s\npush_waiting \"$1\"\n" % (ROOT, pwork, precords, pw.group(0)))
+    penv = {**os.environ, "PATH": os.path.join(pbase, "bin") + ":" + os.environ["PATH"], "HOME": pbase, "TMPDIR": pbase, "NAMES_CHECK": os.path.join(pbase, "bin", "names"),
+            "LOCAL_RUNNER_EMAIL": "runner@example.invalid", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % pbare, "GIT_CONFIG_VALUE_0": "git@asb-records:heyvaldemar/agent-security-benchmark-records.git"}
+
+    def waiting_push(mode):
+        done = subprocess.run(["bash", os.path.join(pbase, "fn.sh"), mode], env=penv, capture_output=True, text=True)
+        return done.stdout.strip().split("\n")[-1]
+
+    def branches():
+        out = subprocess.run(["git", "--git-dir", pbare, "for-each-ref", "--format=%(refname:short)"], capture_output=True, text=True).stdout.split()
+        return {b: subprocess.run(["git", "--git-dir", pbare, "ls-tree", "--name-only", b], capture_output=True, text=True).stdout.split() for b in out}
+    said = waiting_push("full")
+    got = branches()
+    first = "local-runs/2026-12-01-linux20261201000000"
+    if list(got) != [first] or len(got[first]) != 25 or "run-20261201000003.json" in got[first] or "pushed 25 of 32" not in said or "1 held back" not in said:
+        fail("push_waiting: between units, one record the names check refuses held back more than itself, or a batch that is not full went: %s %s" % (said, {b: len(f) for b, f in got.items()}))
+    said = waiting_push("all")
+    got = branches()
+    week = "local-runs/2026-12-20-linux20261220000000"
+    if sorted(got) != sorted([first, week, "local-runs/2026-12-01-linux20261201000026"]):
+        fail("push_waiting: the rest was not sent in batches of a week at most: %s" % sorted(got))
+    if any(f == "run-20261201000003.json" for fs in got.values() for f in fs) or "pushed 6 of 7" not in said:
+        fail("push_waiting: the record that was refused was sent, or what waited was not: %s" % said)
+    # the other side took the branches and the push failed: the marks are lost, and the same names are made again
+    shutil.rmtree(os.path.join(pwork, "pushed"))
+    said = waiting_push("all")
+    if "pushed 31 of 32" not in said:
+        fail("push_waiting: a branch that the other side already holds, with the same files, was not read as sent: %s" % said)
+    # and where the branch holds a file that is not the one here, it is not
+    with open(os.path.join(precords, "run-20261201000001.json"), "w") as f:
+        f.write("{\"changed\": true}")
+    shutil.rmtree(os.path.join(pwork, "pushed"))
+    said = waiting_push("all")
+    if "pushed 6 of 32" not in said:
+        fail("push_waiting: a branch that holds another file than the one here was read as sent: %s" % said)
+if 'if [ "$final_pushed" = 0 ]; then' not in read("local", "linux", "run.sh"):
+    fail("run.sh: what waits is not sent at the end of a start, whatever way the loop was left")
 
 # The model server a larger machine asks for, and the one a runner still gets:
 # scripts/model.sh for real, with a kubectl that keeps what it is given.

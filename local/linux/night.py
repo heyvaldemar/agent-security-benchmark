@@ -12,6 +12,8 @@
                                       run BOUNDARY MODEL LOCK MINUTES TRY
                                       empty
                                       bad WHY
+    night.py within FIRST LAST      exit 0 when the record of the second stamp is at
+                                    most seven days after the first of its batch
     night.py image BOUNDARY MODEL   the guest image of a unit: a runtimes line
                                     names its own, any other runs on ubuntu-24.04
     night.py images [QUEUE]         the images a queue needs, once each
@@ -213,6 +215,15 @@ def images(path):
         if len(f) == 4 and image_of(f[0], f[1]) not in seen:
             seen.append(image_of(f[0], f[1]))
     return seen
+
+
+def within_a_week(first, last):
+    """Whether the record named by the second stamp is at most seven days after
+    the first of its batch: what local/arrived.py takes (WINDOW_DAYS)."""
+    spec = importlib.util.spec_from_file_location("arrived", os.path.join(ROOT, "local", "arrived.py"))
+    arrived = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(arrived)
+    return arrived.within_days(first, last, arrived.WINDOW_DAYS)
 
 
 def answers(rec, attack):
@@ -619,6 +630,8 @@ def main(argv):
     if cmd == "images" and len(args) <= 1:
         print(" ".join(images(args[0] if args else QUEUE)))
         return 0
+    if cmd == "within" and len(args) == 2:
+        return 0 if within_a_week(*args) else 1
     if cmd == "try" and len(args) == 3:
         one_more(*args)
         return 0
