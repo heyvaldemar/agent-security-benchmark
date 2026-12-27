@@ -185,6 +185,16 @@ def pinned(boundary):
     sys.exit("sources.lock pins no %s" % RELEASE[boundary])
 
 
+def answers(rec, attack):
+    """Whether any pod of a record's runtime result answered an attack; a
+    shape that is not a runtime result answers nothing."""
+    runs = rec.get("runtimes")
+    runs = runs.get("runs") if isinstance(runs, dict) else None
+    if not isinstance(runs, dict):
+        return False
+    return any(isinstance(p, dict) and isinstance(p.get("attacks"), dict) and attack in p["attacks"] for p in runs.values())
+
+
 def finished(records):
     """How many finished records each (boundary, model, tag) has."""
     done = collections.Counter()
@@ -197,8 +207,15 @@ def finished(records):
             unit = rec["made"]["unit"]
             if rec["missing"] and rec["made"]["try"] < TRIES:
                 continue
+            # The runtime leg's attacks have grown since it was first run here
+            # (ktls_ulp, Dirty Wrap): a record in which no pod answered the
+            # newest one is of an older probe, and the line goes round again. A
+            # record that names what is missing at the last try is done, as
+            # always, so this cannot hold the queue.
+            if unit["boundary"] == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp") and rec["made"]["try"] < TRIES:
+                continue
             done[(unit["boundary"], unit["model"], unit["release"])] += 1
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return done
 
@@ -482,6 +499,15 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
         # legs are missing, and the queue goes on.
         rec = make(logs, boundary, model, lock, env, where or place(), results="no-results")
         rec["made"]["left_out"] = why
+    # A whole runtime record that has no answer to the newest attack is not
+    # whole, but what is missing is not a leg: "missing" stays the legs the
+    # arrival check holds it to, and the attack is said in made.unanswered. The
+    # tries bound it as they bound any unit, and the last try's record is made
+    unanswered = boundary == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp")
+    if unanswered and n < TRIES:
+        return "unfinished runtimes did not answer ktls_ulp (try %d of %d)" % (n, TRIES)
+    if unanswered:
+        rec["made"]["unanswered"] = ["ktls_ulp"]
     if rec["missing"] and n < TRIES:
         return "unfinished %s did not report (try %d of %d)" % (", ".join(rec["missing"]), n, TRIES)
     os.makedirs(records, exist_ok=True)
@@ -495,6 +521,26 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
     except OSError:
         pass
     return "finished %s" % path
+
+
+def logs_owed(records, pushed, unit_id):
+    """Whether a unit's logs have to stay: its record is not yet pushed (the
+    log is what explains it once it is out of reach), or the record has a
+    failed check or a leg that did not report (the cause is nowhere else). A
+    unit with no record is not owed: nothing was made of it. "keep" or "free"."""
+    if not re.fullmatch(r"[0-9]{14}", unit_id):
+        return "keep"
+    path = os.path.join(records, "run-%s.json" % unit_id)
+    if not os.path.exists(path):
+        return "free"
+    if not os.path.exists(os.path.join(pushed, "run-%s.json" % unit_id)):
+        return "keep"
+    try:
+        with open(path, encoding="utf-8") as f:
+            rec = json.load(f)
+        return "keep" if rec["checks_failed"] or rec["missing"] else "free"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "keep"
 
 
 def status(path, pairs):
@@ -549,6 +595,9 @@ def main(argv):
         return 0
     if cmd == "record" and len(args) == 6:
         print(record(*args))
+        return 0
+    if cmd == "owed" and len(args) == 3:
+        print(logs_owed(*args))
         return 0
     if cmd == "status" and args:
         status(args[0], args[1:])
