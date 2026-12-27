@@ -74,6 +74,8 @@ EXPECT = {
     "tls-loaded-by-the-stand": [],
     # A module that could not be loaded: no second pass, and the reason is the record's.
     "tls-no-second-pass": [],
+    # The module was loaded before the pods, and the node says who held it.
+    "tls-held-by-a-driver": [],
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
 
@@ -142,6 +144,19 @@ def main():
     stand = rt.judge(os.path.join(base, "tls-loaded-by-the-stand"))["node"]["tls"]
     if stand["loaded_by"] != "modprobe by the stand" or stand["modules_by_control"] != [] or stand["modules_by_stand"] != ["tls"]:
         bad.append("the stand's own modprobe is not told apart from the control's load: %s" % stand)
+    held = rt.table(rt.judge(os.path.join(base, "tls-held-by-a-driver")))
+    if "ktls_ulp: the tls module was loaded before the pods, held by mlx5_core." not in held:
+        bad.append("the table does not say who held the tls module that was loaded before the pods")
+    if "ktls_ulp: the tls module was not loaded before the pods." not in rt.table(res):
+        bad.append("the table does not say that the tls module was not loaded before the pods")
+    # An older state has no such field, and says only that the module was loaded
+    old_state = rt.judge(os.path.join(base, "tls-held-by-a-driver"))
+    old_state["node"]["tls"]["before"].pop("used_by")
+    if "ktls_ulp: the tls module was loaded before the pods." not in rt.table(old_state):
+        bad.append("a state without the holder is not read as before")
+    sh_text = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
+    if "tls_used_by=$used" not in sh_text or 'one["used_by"] = [m for m in got["tls_used_by"].split(",")' not in sh_text:
+        bad.append("tests/e2e/runtimes.sh does not write who holds the tls module")
     if "not a wall that held" not in rt.table(res):
         bad.append("the table of a record with the tls state does not say that no module is not a wall")
     # The pod as the cluster has it is kept, so that a pod that never started is told from one that was silent;
