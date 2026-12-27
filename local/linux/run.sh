@@ -135,15 +135,27 @@ gone() {
   rm -rf "$GUEST"
 }
 
+# image_ready BOUNDARY MODEL: the unit's image is here and is the pinned one,
+# or the one line of what to do about it.
+image_ready() {
+  local name want got
+  name="$(night image "$1" "$2")" || { echo "the unit's image cannot be named"; return 1; }
+  read -r _ _ _ want < <(grep "^image $name " "$HERE/guest.lock")
+  [ -n "$want" ] || { echo "guest.lock pins no image $name"; return 1; }
+  [ -f "$WORK/image/$name.img" ] || { echo "no image $name: run local/linux/install.sh"; return 1; }
+  got="$(sha256sum "$WORK/image/$name.img" | cut -d' ' -f1)"
+  [ "$got" = "$want" ] || { echo "the image $name is not the pinned one, not started: run local/linux/install.sh"; return 1; }
+}
+
 # guest BOUNDARY MODEL LOCK MINUTES: one guest, from its disk to its power-off.
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
-  local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
-  read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
+  local name image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
+  # A runtimes line names its own image (a kernel); the rest run on the first.
+  # That it is here and is the pinned one is image_ready's to say, once, before
+  # the unit is tried
+  name="$(night image "$1" "$2")" || return 1
   image="$WORK/image/$name.img"
-  [ -f "$image" ] || { say "no image at $image ($url): run local/linux/install.sh"; return 1; }
-  got="$(sha256sum "$image" | cut -d' ' -f1)"
-  [ "$got" = "$want" ] || { say "the guest's image is $got and guest.lock pins $want: not started"; return 1; }
   mkdir -p "$GUEST/seed" "$logs"
 
   # Not through night(): a function put in the background is a shell of its
@@ -162,7 +174,7 @@ guest() {
   printf 'instance-id: asb-%s\nlocal-hostname: asb-guest\n' "$UNIT_ID" >"$GUEST/seed/meta-data"
   # Three quarters of the guest's CPUs think, the rest run the cluster; the
   # model's memory is a ceiling, and leaves the cluster its own.
-  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
+  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@IMAGE@/$name/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
     -e "s/@THREADS@/$(((GUEST_CPUS * 3 + 3) / 4))/" -e "s/@MEMORY@/$((GUEST_MEM_GIB > 16 ? GUEST_MEM_GIB - 10 : 6))Gi/" \
     -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$UNIT_PROBES/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
     "$HERE/user-data" >"$GUEST/seed/user-data" || return 1
@@ -294,6 +306,14 @@ while :; do
   export UNIT_ID UNIT_COMMIT UNIT_WALL_TOKEN UNIT_TRY UNIT_PROBES
   say "unit $UNIT_ID: $boundary, $model, try $try, up to $minutes minutes, a guest with $GUEST_CPUS CPUs and $GUEST_MEM_GIB GiB"
   status "said=running" "unit=$boundary $model" "unit_id=$UNIT_ID"
+  # No image, or not the pinned one: nothing is tried and nothing is written. A
+  # try is counted before the guest starts, and three of them make a record
+  if ! reason="$(image_ready "$boundary" "$model")"; then
+    say "skipped: $reason"
+    status "said=skipped: $reason" "next=$boundary $model"
+    failed=1
+    break
+  fi
   night try "$WORK/tries" "$boundary" "$model"
   prune_logs
   SECONDS=0
