@@ -22,6 +22,14 @@ string in it says; a file that is not JSON is refused.
 
 What matched is never printed, here or in an error: only the file and the
 line, and for a fact its kind. Nothing is written or run.
+
+What it is for: a name that got into a record by accident, in the plain way a
+record is written (JSON, with escapes, with a base64 payload in a signature
+bundle). It is a railing and not a filter against someone who means to hide a
+name: text in another encoding that it does not read (UTF-32, a base64 string
+inside a base64 string, a name split over two fields) can pass. A record's
+content is made by this repository's own scripts, and the signing workflow
+refuses a record that does not agree with itself.
 """
 import base64
 import getpass
