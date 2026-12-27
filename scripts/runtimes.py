@@ -296,7 +296,7 @@ def table(result):
         if not before.get("loaded"):
             rows.append("ktls_ulp: the tls module was not loaded before the pods.")
         elif isinstance(before.get("used_by"), list):
-            rows.append("ktls_ulp: the tls module was loaded before the pods, held by %s." % (", ".join(before["used_by"]) or "no module"))
+            rows.append("ktls_ulp: the tls module was loaded before the pods; on this node the kernel lists %s as its user." % (", ".join(before["used_by"]) or "no module"))
         else:
             rows.append("ktls_ulp: the tls module was loaded before the pods.")
     if with_tls and any("ktls_ulp" in result["runs"].get(c, {}).get("attacks", {}) for c in cols):

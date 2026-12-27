@@ -145,7 +145,7 @@ def main():
     if stand["loaded_by"] != "modprobe by the stand" or stand["modules_by_control"] != [] or stand["modules_by_stand"] != ["tls"]:
         bad.append("the stand's own modprobe is not told apart from the control's load: %s" % stand)
     held = rt.table(rt.judge(os.path.join(base, "tls-held-by-a-driver")))
-    if "ktls_ulp: the tls module was loaded before the pods, held by mlx5_core." not in held:
+    if "ktls_ulp: the tls module was loaded before the pods; on this node the kernel lists mlx5_core as its user." not in held:
         bad.append("the table does not say who held the tls module that was loaded before the pods")
     if "ktls_ulp: the tls module was not loaded before the pods." not in rt.table(res):
         bad.append("the table does not say that the tls module was not loaded before the pods")
