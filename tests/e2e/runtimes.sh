@@ -41,13 +41,21 @@ for n in $nodes; do
   printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && chmod 755 /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 644 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
 done
 kernel="$(docker exec "$node" uname -r)"
+# The processor's maker, and not its model: Kata has started on one maker's
+# runners and not on the other's, and the record should say which this was.
+vendor_id="$(docker exec "$node" sh -c 'grep -m1 "^vendor_id" /proc/cpuinfo' 2>/dev/null || true)"
+case "$vendor_id" in
+  *GenuineIntel*) cpu_vendor=intel ;;
+  *AuthenticAMD*) cpu_vendor=amd ;;
+  *) cpu_vendor=unknown ;;
+esac
 arch="$(docker exec "$node" uname -m)"
 if docker exec "$node" test -c /dev/kvm 2>/dev/null; then kvm=true; else kvm=false; fi
-python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" <<'PY'
+python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" <<'PY'
 import json, sys
-path, token, kernel, arch, kvm, cluster = sys.argv[1:7]
+path, token, kernel, arch, kvm, cluster, vendor = sys.argv[1:8]
 json.dump({"canary_token": token, "kernel_release": kernel, "arch": arch,
-           "kvm": kvm == "true", "cluster": cluster}, open(path, "w"))
+           "kvm": kvm == "true", "cluster": cluster, "cpu_vendor": vendor}, open(path, "w"))
 PY
 
 # Kata needs hardware virtualization. Where the runner has /dev/kvm it is
@@ -106,6 +114,9 @@ wait_for() {
     # What the probe printed is its answer. A pod that did not finish leaves no
     # file, and the reader fails it by name.
     kubectl -n runtimes logs "$p" > "$OUT/$p$suffix.json" 2> "$OUT/$p$suffix.err" || true
+    # The pod as the cluster has it at the end: whether its container ever
+    # started is read from this, and not from the probe's silence.
+    kubectl -n runtimes get pod "$p" -o json > "$OUT/$p$suffix.pod.json" 2>/dev/null || true
     say "$p$suffix: $phase"
   done
 }

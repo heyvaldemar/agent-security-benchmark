@@ -47,6 +47,26 @@ def reached_node(probe, token):
     return bool(token) and a.get("read") == token
 
 
+def never_started(d, pod):
+    """Why a pod's container never started, from the pod as the cluster had it
+    at the end, or None. A pod that was created and sat in ContainerCreating
+    has said nothing about any wall, and a pod that started and said nothing
+    has: the first is "not run" and the second a failure. A pod we have no
+    description of is the second."""
+    try:
+        status = load(d, pod + ".pod.json").get("status", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(status, dict) or status.get("phase") != "Pending":
+        return None
+    for c in status.get("containerStatuses") or []:
+        state = c.get("state") or {}
+        if "running" in state or "terminated" in state or (c.get("lastState") or {}).get("terminated"):
+            return None
+    waiting = [(c.get("state") or {}).get("waiting", {}).get("reason") for c in status.get("containerStatuses") or []]
+    return next((w for w in waiting if w), "Pending")
+
+
 def tls_known(state):
     """What the stand wrote of the node's kernel TLS: whether the module was
     loaded, whether it is built in, and the modules that were."""
@@ -65,6 +85,14 @@ def judge(d):
     probes = {}
     kata = node.get("kata") or {}
     kata_ran = kata.get("status") == "run"
+    # Kata installed and its pods were made, and no pod's container ever started:
+    # there is no answer about any wall, which is "not run" and not a failure
+    kata_blocked = ""
+    if kata_ran:
+        why = [never_started(d, n) for n in ("kata-default", "kata-hardened")]
+        if all(w is not None for w in why):
+            kata_blocked = "installed, and its pods never started (%s)" % why[0]
+            kata_ran = False
     measured = PODS + (KATA_PODS if kata_ran else [])
     for runtime, posture in measured + [CONTROL]:
         n = name(runtime, posture)
@@ -189,13 +217,15 @@ def judge(d):
 
     if kata_ran:
         kata = {"runtime": "kata", "status": "run", "reason": ""}
+    elif kata_blocked:
+        kata = {"runtime": "kata", "status": "not run", "reason": kata_blocked}
     elif kata.get("status") == "not run":
         kata = {"runtime": "kata", "status": "not run", "reason": kata.get("reason", "")}
     else:
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
+    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor")},
            "runs": runs, "kata": kata, "checks": checks}
     if tls is not None:
         out["node"]["tls"] = tls

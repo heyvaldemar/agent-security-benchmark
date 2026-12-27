@@ -40,6 +40,12 @@ EXPECT = {
     "kata-on-node-kernel": ["kata-default: the pod is not on the node's kernel (it ran in a virtual machine)"],
     # The node says Kata is installed and one of its pods left no output.
     "kata-pod-missing": ["kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
+    # Kata installed, its pods were made, and no container ever started: no pod is owed,
+    # and the table says "not run" and why.
+    "kata-pods-never-started": [],
+    # The containers started and the probe left nothing: the pods are owed, and fail.
+    "kata-pods-started-and-silent": ["kata-default: every attack gave a verdict", "kata-default: the probe answered for every attack",
+                                     "kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
     # Kata that did not install is "not run" with its reason, and no pod is owed.
     "kata-not-run": [],
     # No output from the control at all.
@@ -99,6 +105,13 @@ def main():
         row = [l for l in rt.table(node).splitlines() if l.startswith("| ktls_ulp")][0].split("|")[2].strip()
         if row != wanted:
             bad.append("the ktls_ulp cell of a pod refused with ENOENT is %r when the control %s, must be %r" % (row, "got through" if control_reached else "was refused too", wanted))
+    never = rt.judge(os.path.join(base, "kata-pods-never-started"))
+    if never["kata"]["status"] != "not run" or "never started (ContainerCreating)" not in never["kata"]["reason"] or any(n.startswith("kata") for n in never["runs"]):
+        bad.append("Kata pods that never started are not read as not run, with the reason: %s" % never["kata"])
+    if never["node"].get("cpu_vendor") != "amd":
+        bad.append("the node's processor maker is not carried into the result")
+    if "Kata: not run (installed, and its pods never started" not in rt.table(never):
+        bad.append("the table does not say that the Kata pods never started")
     # With the node's kernel TLS state, the row says each pod's answer as the node
     # was and with the module loaded, and a refusal for want of the module is
     # said to be that, whatever the pod with no walls did.
@@ -128,6 +141,15 @@ def main():
         bad.append("the stand's own modprobe is not told apart from the control's load: %s" % stand)
     if "not a wall that held" not in rt.table(res):
         bad.append("the table of a record with the tls state does not say that no module is not a wall")
+    # The pod as the cluster has it is kept, so that a pod that never started is told from one that was silent;
+    # the processor's maker is named for what it is; and a Kata install that does not label the node leaves
+    # the daemonset's own description and the events in the log
+    sh = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
+    if ".pod.json" not in sh or "*GenuineIntel*) cpu_vendor=intel" not in sh or "*AuthenticAMD*) cpu_vendor=amd" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
+    kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
+    if "describe daemonset/kata-deploy" not in kata_sh or "get events" not in kata_sh:
+        bad.append("scripts/kata.sh: a node that was not labelled leaves no description of kata-deploy and no events in the log")
     # The stand's order: the node's state, the pods that cannot load the module,
     # the node's state, the pod that can, and only then the module, the node's
     # state again and the same pods the second time
