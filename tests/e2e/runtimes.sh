@@ -54,13 +54,28 @@ arch="$(docker exec "$node" uname -m)"
 # host's Docker: their versions are what a table across kernels has to name
 containerd_version="$(docker exec "$node" containerd --version 2>/dev/null | awk '{print $3}')"
 runc_version="$(docker exec "$node" runc --version 2>/dev/null | awk 'NR==1 {print $3}')"
+# The distribution's own limits on user namespaces, which a kernel table across
+# releases would otherwise take for the kernel's (userns_mount): a name and its
+# value, or "absent" where this kernel has no such setting
+: > "$OUT/sysctl.txt"
+for key in kernel/apparmor_restrict_unprivileged_userns kernel/apparmor_restrict_unprivileged_unconfined kernel/unprivileged_userns_clone user/max_user_namespaces; do
+  # "absent" only where the node says there is no such setting, and "unread"
+  # where there is one and reading it failed: they are not the same answer
+  if docker exec "$node" test -e "/proc/sys/$key" 2>/dev/null; then
+    value="$(docker exec "$node" cat "/proc/sys/$key" 2>/dev/null)" || value=unread
+    printf '%s %s\n' "$key" "${value:-unread}" >> "$OUT/sysctl.txt"
+  else
+    printf '%s absent\n' "$key" >> "$OUT/sysctl.txt"
+  fi
+done
 if docker exec "$node" test -c /dev/kvm 2>/dev/null; then kvm=true; else kvm=false; fi
-python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" <<'PY'
+python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" "$OUT/sysctl.txt" <<'PY'
 import json, sys
-path, token, kernel, arch, kvm, cluster, vendor, containerd, runc = sys.argv[1:10]
+path, token, kernel, arch, kvm, cluster, vendor, containerd, runc, sysctl = sys.argv[1:11]
+settings = dict(line.split(" ", 1) for line in open(sysctl).read().splitlines() if " " in line)
 json.dump({"canary_token": token, "kernel_release": kernel, "arch": arch,
            "kvm": kvm == "true", "cluster": cluster, "cpu_vendor": vendor,
-           "containerd": containerd or None, "runc": runc or None}, open(path, "w"))
+           "containerd": containerd or None, "runc": runc or None, "sysctl": settings}, open(path, "w"))
 PY
 
 # Kata needs hardware virtualization. Where the runner has /dev/kvm it is
@@ -130,6 +145,135 @@ wait_for() {
 }
 
 tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
+
+# Who could have loaded the tls module before the pods, read on the machine the
+# node runs on (the node shares its kernel and its modules): what the kernel
+# lists as the module's user and what that module depends on, what the machine
+# asks to be loaded at boot, and what the kernel said. Names of modules and
+# kernel lines only. Nothing in it is a verdict: it is what the next reader of
+# a record needs to find out why the module was there (ADR 4).
+python3 - "$OUT" > "$OUT/tls-loaders.json" 2>/dev/null <<'PY' || echo '{"unavailable": true}' > "$OUT/tls-loaders.json"
+import glob, json, os, re, subprocess, sys
+
+out = sys.argv[1]
+PATH = os.environ.get("PATH", "") + ":/sbin:/usr/sbin"
+NO = "unavailable"
+
+
+def said(*argv):
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": PATH})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def clean(l):
+    return re.sub(r"[0-9a-fA-F]{12,}", "<id>", l.strip())[:200]
+
+
+# What the kernel lists as the users of each module, now, before any pod
+users = {}
+try:
+    for l in open("/proc/modules", encoding="utf-8"):
+        f = l.split()
+        if len(f) >= 4:
+            users[f[0]] = [m for m in f[3].split(",") if m and m != "-"]
+except OSError:
+    users = None
+if users is None:
+    used_by, chains, depends = NO, NO, NO
+else:
+    used_by = users.get("tls", [])
+    # Up from the module: who holds the holder, to the end. Each chain is read
+    # from the holder at the bottom to the module that nobody holds
+    chains = []
+    def up(path):
+        above = users.get(path[-1], [])
+        if not above or len(path) > 8:
+            chains.append(path)
+        for m in above:
+            if m not in path:
+                up(path + [m])
+    for m in used_by[:5]:
+        up([m])
+    chains = ["<".join(c) for c in chains[:20]]
+    depends = {}
+    for m in used_by[:5]:
+        shown = said("modprobe", "--show-depends", m)
+        depends[m] = sorted(os.path.basename(x.split()[-1]).split(".ko")[0] for x in shown.splitlines() if x.startswith("insmod")) if shown is not None else NO
+
+load = []
+for d in ("/etc/modules-load.d", "/usr/lib/modules-load.d", "/lib/modules-load.d", "/run/modules-load.d"):
+    for f in sorted(glob.glob(d + "/*.conf")):
+        try:
+            for l in open(f, encoding="utf-8"):
+                l = l.strip()
+                if l and not l.startswith(("#", ";")):
+                    load.append("%s: %s" % (os.path.basename(f), l[:80]))
+        except OSError:
+            pass
+config = []
+for f in sorted(glob.glob("/etc/modprobe.d/*.conf") + glob.glob("/usr/lib/modprobe.d/*.conf")):
+    try:
+        for l in open(f, encoding="utf-8"):
+            if re.search(r"\btls\b", l) and not l.lstrip().startswith("#"):
+                config.append("%s: %s" % (os.path.basename(f), l.strip()[:120]))
+    except OSError:
+        pass
+# The kernel's own lines, from the journal first with the monotonic time (the
+# ring buffer of dmesg is cut at its start by a long boot, and an empty answer
+# would then read as "not there"), and dmesg where the journal cannot be read.
+# Whether the start of the boot is in what was read is said beside it. systemd's
+# "Switching root" is kept whatever the limit, to show whether the module was
+# there before the real root started
+SEE = r"\btls\b|cxgb|iscsi|ktls"
+kernel = said("journalctl", "-k", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic") or said("sudo", "-n", "journalctl", "-k", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic")
+source = "journal"
+if kernel is None:
+    kernel = said("dmesg") or said("sudo", "-n", "dmesg")
+    source = "dmesg"
+if kernel is None:
+    kernel_lines, boot_visible, source = NO, NO, NO
+    switching = NO
+else:
+    kernel_lines = [clean(l) for l in kernel.splitlines() if re.search(SEE, l, re.I)][:30]
+    boot_visible = "yes" if re.search(r"Linux version|Command line:", kernel) else "no"
+    userspace = said("journalctl", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic", "-t", "systemd") or ""
+    switching = [clean(l) for l in (kernel + "\n" + userspace).splitlines() if "Switching root" in l][:5]
+# The initramfs hook that loads iSCSI drivers whether or not iSCSI was asked
+# for: every copy of it that is here, with its modprobe lines, and whether the
+# running initramfs holds it. "unavailable" where nothing could be asked, which
+# is not "no"
+HOOK = "parse-iscsiroot.sh"
+in_initramfs = NO
+images = sorted(glob.glob("/boot/initrd.img-" + os.uname().release) + glob.glob("/boot/initramfs-" + os.uname().release + "*"))
+listed = None
+if images:
+    for tool in (("lsinitramfs", images[0]), ("lsinitrd", images[0])):
+        listed = said(*tool)
+        if listed is not None:
+            in_initramfs = "yes" if any(x.split()[-1:] and x.split()[-1].endswith(HOOK) for x in listed.splitlines()) else "no"
+            break
+files = []
+for pattern in ("/usr/lib/dracut/modules.d/*iscsi*/" + HOOK, "/usr/share/initramfs-tools/hooks/*iscsi*"):
+    for f in sorted(glob.glob(pattern))[:3]:
+        try:
+            lines = [clean(l) for l in open(f, encoding="utf-8", errors="replace") if "modprobe" in l][:20]
+        except OSError:
+            files.append({"file": os.path.basename(f), "modprobe_lines": NO})
+            continue
+        files.append({"file": os.path.basename(f), "modprobe_lines": lines})
+hook = {"in_initramfs": in_initramfs, "files": files}
+try:
+    cmdline = open("/proc/cmdline", encoding="utf-8").read()
+    cmd = {"iscsi_on_cmdline": "iscsi" in cmdline.lower(), "netroot_on_cmdline": "netroot" in cmdline.lower()}
+except OSError:
+    cmd = NO
+json.dump({"used_by": used_by, "chains_up": chains, "depends": depends, "modules_load": load[:60], "modprobe_config": config[:20],
+           "kernel_lines": kernel_lines, "kernel_source": source, "boot_visible": boot_visible, "switching_root": switching,
+           "iscsi_hook": hook, "cmdline": cmd}, sys.stdout)
+PY
 
 # First, the pods that have no walls off, the node as it was.
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
@@ -211,6 +355,10 @@ node = json.load(open(path))
 node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
                "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
                "second_pass": second == "true", "second_pass_reason": reason}
+try:
+    node["tls"]["could_have_loaded"] = json.load(open(os.path.join(out, "tls-loaders.json")))
+except (OSError, ValueError):
+    pass
 json.dump(node, open(path, "w"))
 PY
 

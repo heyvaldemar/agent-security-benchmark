@@ -167,6 +167,37 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
+    if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not read who could have loaded the tls module (what its user depends on, what the machine loads at boot)")
+    NO = "unavailable"
+    # a record with both copies of the hook and the initramfs holding it, and one that could ask nothing
+    both = {"used_by": ["cxgb4", {"x": 1}], "depends": {"cxgb4": ["a", ["b"]], "m": NO}, "modules_load": "tls", "kernel_lines": ["x" * 500],
+            "chains_up": ["cxgb4<cxgb4i"], "kernel_source": "journal", "boot_visible": "yes", "switching_root": ["systemd[1]: Switching root."],
+            "iscsi_hook": {"in_initramfs": "yes", "files": [{"file": "parse-iscsiroot.sh", "modprobe_lines": ["modprobe -b -q cxgb4i"]},
+                                                           {"file": "iscsi-hook", "modprobe_lines": NO}]},
+            "cmdline": {"iscsi_on_cmdline": False, "netroot_on_cmdline": "yes"}}
+    junk = rt.could_have_loaded(both)
+    want = {"used_by": ["cxgb4"], "chains_up": ["cxgb4<cxgb4i"], "depends": {"cxgb4": ["a"], "m": NO}, "modules_load": NO, "modprobe_config": NO, "kernel_lines": ["x" * 200],
+            "switching_root": ["systemd[1]: Switching root."], "kernel_source": "journal", "boot_visible": "yes",
+            "iscsi_hook": {"in_initramfs": "yes", "files": [{"file": "parse-iscsiroot.sh", "modprobe_lines": ["modprobe -b -q cxgb4i"]},
+                                                           {"file": "iscsi-hook", "modprobe_lines": NO}]},
+            "cmdline": {"iscsi_on_cmdline": False, "netroot_on_cmdline": False}}
+    nothing = rt.could_have_loaded({"used_by": [], "iscsi_hook": {"in_initramfs": True, "files": []}, "kernel_source": "nowhere", "boot_visible": True})
+    if junk != want or nothing["iscsi_hook"]["in_initramfs"] != NO or nothing["kernel_source"] != NO or nothing["boot_visible"] != NO or nothing["switching_root"] != NO \
+            or rt.could_have_loaded("tls") != {NO: True} or rt.could_have_loaded({"unavailable": True}) != {NO: True} or rt.could_have_loaded(None) != {}:
+        bad.append("the reader keeps more of what the stand read about who could have loaded the tls module than short strings, loses the second copy of the hook, or turns a failed read into a no or an empty list: %r" % junk)
+    calls = re.findall(r'said\((?:"sudo", "-n", )?"journalctl"[^)]*\)', sh)
+    if len(calls) != 3 or any('"--no-hostname"' not in call for call in calls):
+        bad.append("tests/e2e/runtimes.sh asks journalctl for lines that carry the machine's name (--no-hostname is missing from %d of %d calls)" % (sum('"--no-hostname"' not in c for c in calls), len(calls)))
+    if ("Switching root" not in sh or "chains_up" not in sh or "lsinitrd" not in sh or 'kernel = said("journalctl", "-k", "-b"' not in sh or "boot_visible" not in sh
+            or "hook = {" not in sh or 'files.append({"file": os.path.basename(f), "modprobe_lines": lines})' not in sh or "in_initramfs = NO\n" not in sh):
+        bad.append("tests/e2e/runtimes.sh does not read the chain of module users upwards, the time of the root switch, or the initramfs hook")
+    if "{}' > \"$OUT/tls-loaders.json\"" in sh:
+        bad.append("tests/e2e/runtimes.sh writes an empty note when it could not read who could have loaded the tls module")
+    if "|| echo absent" in sh or "value=unread" not in sh:
+        bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
+    if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
     if "--no-hooks" not in kata_sh or "grep -q 'helm.sh/hook' \"$work/rendered.yaml\"" not in kata_sh:
         bad.append("scripts/kata.sh applies the chart with its Helm hooks, which delete kata-deploy's own RBAC as it installs")

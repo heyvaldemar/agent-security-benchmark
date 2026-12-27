@@ -1,6 +1,6 @@
 # The kernel TLS attack of the runtime leg: the facts and where each comes from
 
-Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and not a result. The README cites the signed record of the first run on `main` that has the row (below), and nothing else here.
+Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and not a result. The README cites the signed record of run 52146073833 (below), and nothing else here.
 
 ## The bug
 
@@ -20,7 +20,8 @@ Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and n
 
 | Fact | Run |
 | --- | --- |
-| The first run on `main` that has the row, with every check passed and the record signed: control, `runc-default` and `runc-hardened` "the tls ULP attached and TLS_TX on" (held false, node kernel `7.0.0-1024-azure`); both gVisor pods "ENOPROTOOPT attaching the tls ULP" (kernel `4.19.0-gvisor`); both Kata pods "ENOENT attaching the tls ULP" (guest kernel `6.18.62`). Kata ran. The record is `docs/runs/52060174837.json` | [52060174837](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52060174837), commit `a053f33`, a push, not a scheduled run |
+| The first signed run on `main` with every environment and the state of the node: run [52146073833](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52146073833), commit `00690e5`, a push, 1450 checks passed, none failed, nothing missing; the record is `docs/runs/52146073833.json`, verified with `cosign verify-blob` against its bundle as signed by the e2e workflow on `main`. Node kernel `7.0.0-1024-azure`, Intel, kernel module `mana_ib`, no `mlx5_core`. The `tls` module was not loaded before the pods and not after them (`loaded_by`: the pod with no walls); `runc-default` and `runc-hardened` got "ENOENT attaching the tls ULP" as found; after the pod with no walls had loaded it, both attached and switched on `TLS_TX`. Both gVisor pods "ENOPROTOOPT" (kernel `4.19.0-gvisor`) in both states. Both Kata pods "ENOENT" (guest kernel `6.18.62`), Kata ran. | [52146073833](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52146073833) |
+| The earlier signed run, with the row and Kata, before the state of the node was written: control, `runc-default` and `runc-hardened` "the tls ULP attached and TLS_TX on" (held false, node kernel `7.0.0-1024-azure`); both gVisor pods "ENOPROTOOPT attaching the tls ULP" (kernel `4.19.0-gvisor`); both Kata pods "ENOENT attaching the tls ULP" (guest kernel `6.18.62`). Kata ran. The record is `docs/runs/52060174837.json` | [52060174837](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52060174837), commit `a053f33`, a push, not a scheduled run |
 
 ## Two earlier runs of the leg on the branch
 
@@ -41,13 +42,28 @@ Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neith
 
 Why the two differ, as far as it is known. In `net/ipv4/tcp_ulp.c`, `__tcp_ulp_find_autoload` asks the kernel to load a missing ULP module (`request_module`) only when the caller has `CAP_NET_ADMIN`. An ordinary pod cannot, so its answer depends on whether something already loaded `tls` on the node. `tests/e2e/runtimes.sh` applies `pods.yaml` whole, and the privileged control pod starts at the same time as the others and attaches the ULP itself, so on the first node it may have loaded the module for them, or it may have been loaded before anything ran. The record cannot tell which.
 
-The stand that records the module's state before and after the pods and runs the control last has since given three states of a node, none of them signed: on `7.0.0-1024-azure` the module was not loaded before the pods and both runc pods got `ENOENT` until it was loaded ([52123995343](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52123995343)); on `7.0.0-1021-aws` the same, and the control loaded it ([52124917360](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52124917360)); on `7.0.0-1024-azure` again the module was loaded before the pods, nobody in the run having loaded it, and both runc pods got through in the first pass ([52126134874](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52126134874)). So the state of the node decides the answer, and it is not the same on every run of one kernel. "A neighbour with full rights loaded it" is one way to get there, not the only one. Of the signed run 52060174837 it can be said that the module was loaded when the pods ran; not by whom.
+The stand that records the module's state before and after the pods and runs the control last gave three states of a node before the signed run, none of them signed: on `7.0.0-1024-azure` the module was not loaded before the pods and both runc pods got `ENOENT` until it was loaded ([52123995343](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52123995343)); on `7.0.0-1021-aws` the same, and the control loaded it ([52124917360](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52124917360)); on `7.0.0-1024-azure` again the module was loaded before the pods, nobody in the run having loaded it, and both runc pods got through in the first pass ([52126134874](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52126134874)). So the state of the node decides the answer, and it is not the same on every run of one kernel. "A neighbour with full rights loaded it" is one way to get there, not the only one. Of the earlier signed run 52060174837 it can be said that the module was loaded when the pods ran; not by whom. The signed run 52146073833 has the state of the node written, and it is the first.
 
 ## What may and may not be said of it
 
-- The row does not say how far a hardened pod gets on a node where the module is not loaded. Two nodes gave two answers for the same commit.
+- The signed run is of a node where the module was not loaded before the pods: runc got `ENOENT` as found and attached once the pod with no walls had loaded it. The row says what the node's state decided, and not how far a hardened pod gets by its settings alone.
 - The node's kernel is not a fixed build: Ubuntu lists `linux-azure` for 26.04 as vulnerable. "Before the fix" needs that source and its date.
-- Both runc pods reached kernel TLS in the signed run. That says what a node with the module loaded lets a pod do, not what pod settings stop: in the scheduled run below, on another node, neither runc pod got past `ENOENT`. "The pod's settings did not stop it" is not to be written until the stand shows the module's state (see below).
+- Both runc pods reached kernel TLS in the signed run only after the module was loaded. That says what a node with the module loaded lets a pod do, not what pod settings stop. "The pod's settings did not stop it" is not written: the state of the node decided it.
+- The link between `mlx5_core` and the module being loaded before the pods is counted in runs on branches (below) and not in a signed run. "Always" and "every Azure node" are not to be written.
 - gVisor: its own network stack does not know the option (`ENOPROTOOPT`). That is a refusal by the runtime's kernel, not a patched Linux.
 - Kata: the refusal is `ENOENT` from an unprivileged pod, which says the `tls` module was not loaded in the guest, not that the guest kernel lacks it: that would need the guest kernel's config. The guest kernel `6.18.62` is older than the fixed `6.18.68`, so it was not stopped because the kernel is fixed, and it is the guest's kernel, not the node's. The table reads "no kTLS on the node" for an `ENOENT` only where the pod with no walls was refused too, which is not so for Kata here.
-- Kata ran in two of the three runs. No word of cadence: the signed run is a push, not a scheduled run.
+- Kata ran in the signed run 52146073833. No word of cadence: it is a push, not a scheduled run.
+
+## The states of nodes, with and without a network driver that uses the module
+
+Runs of the stand on GitHub's own runners, where the node stands directly on the runner: four on branches (not signed) and the signed run 52146073833. The record's field `tls_used_by` is the fourth field of the `tls` line in `/proc/modules` before the pods; it was written from the runs below that name it.
+
+| Fact | Runs |
+| --- | --- |
+| `tls` loaded before the pods, with `mlx5_core` listed as its user, in all four states of the node | [52136409192](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52136409192) and [52144286500](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52144286500) (AMD nodes) |
+| Loaded before the pods on a node that had the driver, the user not recorded yet: the record agrees with the driver, and no more | 52126134874, 52133178518, 52138525707, 52139520595 |
+| Not loaded before the pods, on nodes without the driver | 52123995343, 52124917360, 52135550840, 52138967096 (branches), and the signed 52146073833 |
+
+So 6 of 6 nodes with `mlx5_core` had the module loaded before the pods, and 0 of 5 without it, in these runs; the record names the driver as the user in two of the six. That is a count of these runs, and no statement about every node of any provider. No signed run has been on a node with `mlx5_core`; when one is, its row is added here and to the README.
+
+In guest virtual machines with Ubuntu, in the night leg's job on the same runners (run [52177302736](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52177302736), not signed), the module was found loaded before the pods without this driver on two of three images, Ubuntu 22.04 (no user listed) and 26.04 (the kernel lists `cxgb4` as its user), and not loaded on 24.04. The cause is not established. The record of that job does not yet say what loaded the module, and nothing is written here about releases until signed records do.
