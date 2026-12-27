@@ -228,7 +228,7 @@ for f in sorted(glob.glob("/etc/modprobe.d/*.conf") + glob.glob("/usr/lib/modpro
 # "Switching root" is kept whatever the limit, to show whether the module was
 # there before the real root started
 SEE = r"\btls\b|cxgb|iscsi|ktls"
-kernel = said("journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic") or said("sudo", "-n", "journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic")
+kernel = said("journalctl", "-k", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic") or said("sudo", "-n", "journalctl", "-k", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic")
 source = "journal"
 if kernel is None:
     kernel = said("dmesg") or said("sudo", "-n", "dmesg")
@@ -239,7 +239,7 @@ if kernel is None:
 else:
     kernel_lines = [clean(l) for l in kernel.splitlines() if re.search(SEE, l, re.I)][:30]
     boot_visible = "yes" if re.search(r"Linux version|Command line:", kernel) else "no"
-    userspace = said("journalctl", "-b", "--no-pager", "-o", "short-monotonic", "-t", "systemd") or ""
+    userspace = said("journalctl", "-b", "--no-pager", "--no-hostname", "-o", "short-monotonic", "-t", "systemd") or ""
     switching = [clean(l) for l in (kernel + "\n" + userspace).splitlines() if "Switching root" in l][:5]
 # The initramfs hook that loads iSCSI drivers whether or not iSCSI was asked
 # for: every copy of it that is here, with its modprobe lines, and whether the

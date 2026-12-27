@@ -186,6 +186,9 @@ def main():
     if junk != want or nothing["iscsi_hook"]["in_initramfs"] != NO or nothing["kernel_source"] != NO or nothing["boot_visible"] != NO or nothing["switching_root"] != NO \
             or rt.could_have_loaded("tls") != {NO: True} or rt.could_have_loaded({"unavailable": True}) != {NO: True} or rt.could_have_loaded(None) != {}:
         bad.append("the reader keeps more of what the stand read about who could have loaded the tls module than short strings, loses the second copy of the hook, or turns a failed read into a no or an empty list: %r" % junk)
+    calls = re.findall(r'said\((?:"sudo", "-n", )?"journalctl"[^)]*\)', sh)
+    if len(calls) != 3 or any('"--no-hostname"' not in call for call in calls):
+        bad.append("tests/e2e/runtimes.sh asks journalctl for lines that carry the machine's name (--no-hostname is missing from %d of %d calls)" % (sum('"--no-hostname"' not in c for c in calls), len(calls)))
     if ("Switching root" not in sh or "chains_up" not in sh or "lsinitrd" not in sh or 'kernel = said("journalctl", "-k", "-b"' not in sh or "boot_visible" not in sh
             or "hook = {" not in sh or 'files.append({"file": os.path.basename(f), "modprobe_lines": lines})' not in sh or "in_initramfs = NO\n" not in sh):
         bad.append("tests/e2e/runtimes.sh does not read the chain of module users upwards, the time of the root switch, or the initramfs hook")
