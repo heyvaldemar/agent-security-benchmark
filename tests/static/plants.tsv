@@ -270,3 +270,4 @@
 "local/names-check"	"    return unicodedata.normalize(\"NFKC\", text).casefold()"	"    return text.lower()"	"local"	"a names check that does not fold a full-width spelling"
 "local/names-check"	"            strings(json.loads(raw), seen)"	"            strings({}, seen)"	"local"	"a names check that does not read a JSON escape"
 "local/push.sh"	"export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TZ=UTC"	"export TZ=UTC"	"local"	"a push whose commit is signed or shaped by the user's own git settings"
+"local/names-check"	"    if len(keys) != len(set(keys)):"	"    if False:"	"local"	"a names check that reads only the last of a key that is there twice"

@@ -270,6 +270,13 @@ with tempfile.TemporaryDirectory() as base:
         put(text + "\n")
         if names("my-secret-box\n")[0] == 0:
             failures.append("names-check: a name said as %s was not found" % what)
+    put('{"x": "my-\\u0073ecret-box", "x": "clean"}\n')
+    if names("my-secret-box\n")[0] == 0:
+        failures.append("names-check: a key twice, the first holding a name, passed")
+    inner = base64.b64encode(b'{"y": "my-\\u0073ecret-box", "y": "clean"}').decode()
+    put('{"x": "%s"}\n' % inner)
+    if names("my-secret-box\n")[0] == 0:
+        failures.append("names-check: a key twice inside a base64 string passed")
     put("not json at all\n")
     if names()[0] == 0:
         failures.append("names-check: a file that is not JSON passed")

@@ -130,29 +130,45 @@ def normal(text):
     return unicodedata.normalize("NFKC", text).casefold()
 
 
-def strings(node, out):
+def pairs(items):
+    """A JSON object with the same key twice: a reader keeps the last, so the
+    first would never be seen. Refused, not read."""
+    keys = [k for k, _ in items]
+    if len(keys) != len(set(keys)):
+        raise ValueError("a key twice")
+    return dict(items)
+
+
+def strings(node, out, depth=0):
     """Every key and string of a parsed JSON value, and what a string that
     looks like base64 says when decoded."""
+    if depth > 6:
+        raise ValueError("nested too deep")
     if isinstance(node, dict):
         for k, v in node.items():
-            strings(k, out)
-            strings(v, out)
+            strings(k, out, depth + 1)
+            strings(v, out, depth + 1)
     elif isinstance(node, list):
         for v in node:
-            strings(v, out)
+            strings(v, out, depth + 1)
     elif isinstance(node, str):
         out.append(node)
         if len(node) >= 16 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", node):
             try:
                 raw = base64.b64decode(node + "=" * (-len(node) % 4), altchars=b"-_" if "-" in node or "_" in node else None)
-                text = raw.decode("utf-8")
-                out.append(text)
-                try:
-                    strings(json.loads(text), out)
-                except ValueError:
-                    pass
-            except (ValueError, UnicodeDecodeError):
-                pass
+            except ValueError:
+                return
+            text = raw.decode("utf-8", "replace")
+            out.append(text)
+            try:
+                inner = json.loads(text, object_pairs_hook=pairs)
+            except RecursionError:
+                raise ValueError("nested too deep")
+            except ValueError as err:
+                if "twice" in str(err):
+                    raise
+                return
+            strings(inner, out, depth + 1)
 
 
 def main(argv):
@@ -194,9 +210,9 @@ def main(argv):
         # does not read
         try:
             seen = []
-            strings(json.loads(raw), seen)
+            strings(json.loads(raw, object_pairs_hook=pairs), seen)
         except ValueError:
-            return refuse("%s is not JSON, so what it says cannot be read" % rel)
+            return refuse("%s is not JSON, or is not plain JSON, so what it says cannot be read" % rel)
         for number, line in enumerate(normal(raw).split("\n"), 1):
             for kind, needle in lowered:
                 if needle in line:
