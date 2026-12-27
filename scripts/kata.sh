@@ -77,6 +77,11 @@ for _ in $(seq 1 120); do
 done
 if [ -z "$ok" ]; then
   kubectl -n kube-system get pods -o wide >>"$LOG" 2>&1 || true
+  # Why it did not: the daemonset's and its pods' own descriptions, the events of
+  # the namespace, and what the daemonset said. The logs alone did not say.
+  { echo "== kata-deploy, described"; kubectl -n kube-system describe daemonset/kata-deploy
+    echo "== its pods, described"; kubectl -n kube-system describe pods -l name=kata-deploy
+    echo "== events of kube-system"; kubectl -n kube-system get events --sort-by=.lastTimestamp | tail -40; } >>"$LOG" 2>&1 || true
   kubectl -n kube-system logs daemonset/kata-deploy --tail=60 >>"$LOG" 2>&1 || true
   not_run "kata-deploy did not label the node within ten minutes"
 fi
