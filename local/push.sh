@@ -5,8 +5,10 @@
 #   push.sh BRANCH FILE...         commit FILE... on a fresh history and push it
 #                                  to BRANCH, once, without force
 #
-# The deploy key behind the `asb-github` host entry can write every branch the
-# repository's rulesets leave open, and two of those, `status` and
+# A deploy key on this repository is not held by its rulesets (ADR 7: the probe
+# of 27 December), so no machine has one until the receiving scheme exists. This
+# script is what the scheme will use. A key behind the `asb-github` host entry
+# would write every branch the rulesets leave open, and two of those, `status` and
 # `dependabot/**`, are written by Actions and Dependabot and cannot be closed
 # to the key. So the job closes them itself: BRANCH must be
 # local-runs/<UTC date>-<word>, and nothing else is ever pushed: not main, not

@@ -23,7 +23,7 @@ The Mac is somebody's daily machine. Anything that runs there runs at night, on 
 
 ## Not decided here
 
-- **Write access for `m4pro-runner`.** A push from the Mac needs it, restricted by a ruleset to the branches `local-runs/*`. It is the owner's decision, and no part of this change depends on it. Until it is made, nothing is downloaded, installed or run.
+- **Write access for `m4pro-runner`.** A push from the Mac needs it. It was meant to be restricted by a ruleset to the branches `local-runs/*`; the probe of 27 December (ADR 7) showed a deploy key is not held by that ruleset, so the Mac gets no key on this repository either, and pushes only to the receiving scheme ADR 7 describes, when it exists. It is the owner's decision, and no part of this change depends on it. Until it is made, nothing is downloaded, installed or run.
 - **The launchd agent.** `local/local.agent-security-benchmark.plist` is a template. Installing it, and starting a model download or the first run, is the owner's word, asked once for the whole package.
 
 ## Consequences
@@ -32,7 +32,7 @@ The Mac is somebody's daily machine. Anything that runs there runs at night, on 
 - The cluster and a 14B model compete for one memory. The tiers are chosen to fit, and a model that does not fit is not run; it is not run smaller to make it fit.
 - A run that is skipped leaves a record that it was skipped and why, and the README's cadence word waits for two that were not.
 - This change is words, a lock, three static checks and a template. It starts nothing.
-- What a stolen deploy key can do (a pushed `local-runs/**` branch starts the workflows it carries, with nothing secret to read, and a signature that does not come from `main` is refused) and the two rules that hold it are in ADR 7. They bind this Mac's key as they bind any other.
+- What a stolen deploy key can do, and why this repository gives a machine none, is in ADR 7: the fence this paragraph relied on does not hold.
 
 ## Alternatives
 
