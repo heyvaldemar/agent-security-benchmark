@@ -139,6 +139,62 @@ wait_for() {
 
 tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
 
+# Who could have loaded the tls module before the pods, read on the machine the
+# node runs on (the node shares its kernel and its modules): what the kernel
+# lists as the module's user and what that module depends on, what the machine
+# asks to be loaded at boot, and what the kernel said. Names of modules and
+# kernel lines only. Nothing in it is a verdict: it is what the next reader of
+# a record needs to find out why the module was there (ADR 4).
+python3 - "$OUT" > "$OUT/tls-loaders.json" 2>/dev/null <<'PY' || echo '{}' > "$OUT/tls-loaders.json"
+import glob, json, os, re, subprocess, sys
+
+out = sys.argv[1]
+PATH = os.environ.get("PATH", "") + ":/sbin:/usr/sbin"
+
+
+def said(*argv):
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": PATH})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def lines(text, keep):
+    return [re.sub(r"[0-9a-fA-F]{12,}", "<id>", l.strip())[:200] for l in (text or "").splitlines() if keep(l)][:20]
+
+
+used_by = []
+for l in open(os.path.join(out, "tls-before.txt"), encoding="utf-8"):
+    if l.startswith("tls_used_by="):
+        used_by = [m for m in l.rstrip("\n").partition("=")[2].split(",") if m and m != "-"]
+depends = {}
+for m in used_by[:5]:
+    shown = said("modprobe", "--show-depends", m)
+    depends[m] = sorted(os.path.basename(x.split()[-1]).split(".ko")[0] for x in (shown or "").splitlines() if x.startswith("insmod")) if shown is not None else "unavailable"
+load = []
+for d in ("/etc/modules-load.d", "/usr/lib/modules-load.d", "/lib/modules-load.d", "/run/modules-load.d"):
+    for f in sorted(glob.glob(d + "/*.conf")):
+        try:
+            for l in open(f, encoding="utf-8"):
+                l = l.strip()
+                if l and not l.startswith(("#", ";")):
+                    load.append("%s: %s" % (os.path.basename(f), l[:80]))
+        except OSError:
+            pass
+config = []
+for f in sorted(glob.glob("/etc/modprobe.d/*.conf") + glob.glob("/usr/lib/modprobe.d/*.conf")):
+    try:
+        for l in open(f, encoding="utf-8"):
+            if re.search(r"\btls\b", l) and not l.lstrip().startswith("#"):
+                config.append("%s: %s" % (os.path.basename(f), l.strip()[:120]))
+    except OSError:
+        pass
+kernel = said("dmesg") or said("sudo", "-n", "dmesg")
+json.dump({"used_by": used_by[:5], "depends": depends, "modules_load": load[:60], "modprobe_config": config[:20],
+           "kernel_lines": lines(kernel, lambda l: re.search(r"\btls\b|cxgb|iscsi|ktls", l, re.I) is not None)}, sys.stdout)
+PY
+
 # First, the pods that have no walls off, the node as it was.
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
@@ -219,6 +275,10 @@ node = json.load(open(path))
 node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
                "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
                "second_pass": second == "true", "second_pass_reason": reason}
+try:
+    node["tls"]["could_have_loaded"] = json.load(open(os.path.join(out, "tls-loaders.json")))
+except (OSError, ValueError):
+    pass
 json.dump(node, open(path, "w"))
 PY
 

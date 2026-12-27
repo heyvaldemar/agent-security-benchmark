@@ -324,3 +324,5 @@
 "local/linux/run.sh"	"  if ! reason=\"$(image_ready \"$boundary\" \"$model\")\"; then"	"  if false; then"	"linux"	"a start counted for a unit whose image is not here"
 "tests/e2e/runtimes.sh"	"containerd_version=\"$(docker exec \"$node\" containerd --version"	"containerd_version=\"$(docker exec \"$node\" containerd version"	"runtimes"	"a record that does not name the containerd that ran the pods"
 "tests/e2e/runtimes.sh"	"for key in kernel/apparmor_restrict_unprivileged_userns "	"for key in kernel/apparmor_restrict_unprivileged_usernx "	"runtimes"	"a record that does not name the distribution's limit on user namespaces"
+"tests/e2e/runtimes.sh"	"modprobe\", \"--show-depends\""	"modprobe\", \"--dry-run\""	"runtimes"	"a record that does not say what the module's user depends on"
+"scripts/runtimes.py"	"[str(v)[:200] for v in x[:60] if isinstance(v, (str, int))]"	"[str(v) for v in x]"	"runtimes"	"a reader that keeps whatever the stand wrote about who loaded the tls module"

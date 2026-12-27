@@ -75,6 +75,20 @@ def tls_known(state):
             and isinstance(state.get("builtin"), bool) and isinstance(state.get("modules"), list))
 
 
+def could_have_loaded(raw):
+    """What the stand read of who could have loaded the tls module, kept only as
+    short strings and lists of them: it is a note for the next reader, no verdict."""
+    def short(x):
+        return [str(v)[:200] for v in x[:60] if isinstance(v, (str, int))] if isinstance(x, list) else []
+    if not isinstance(raw, dict):
+        return {}
+    depends = raw.get("depends") if isinstance(raw.get("depends"), dict) else {}
+    return {"used_by": short(raw.get("used_by")),
+            "depends": {str(k)[:60]: (v if v == "unavailable" else short(v)) for k, v in list(depends.items())[:5]},
+            "modules_load": short(raw.get("modules_load")), "modprobe_config": short(raw.get("modprobe_config")),
+            "kernel_lines": short(raw.get("kernel_lines"))}
+
+
 def tls_present(state):
     return bool(state.get("loaded") or state.get("builtin"))
 
@@ -198,7 +212,7 @@ def judge(d):
                          "modprobe by the stand" if tls_present(before_second) else "nobody")
             tls = {"before": before, "after_pods": after_pods, "after_control": after_control, "before_second": before_second,
                    "second_pass": bool(tls.get("second_pass")), "second_pass_reason": str(tls.get("second_pass_reason", "")),
-                   "loaded_by": loaded_by,
+                   "loaded_by": loaded_by, "could_have_loaded": could_have_loaded(tls.get("could_have_loaded")),
                    "modules_by_pods": sorted(set(after_pods["modules"]) - set(before["modules"])),
                    "modules_by_control": sorted(set(after_control["modules"]) - set(after_pods["modules"])),
                    "modules_by_stand": sorted(set(before_second["modules"]) - set(after_control["modules"]))}
