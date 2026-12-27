@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The README's runtime table is made from the signed run 52146073833 (every environment answered, the state of the `tls` module written, 1450 checks passed): runc got `ENOENT` as the node was found and attached once the module was loaded, gVisor `ENOPROTOOPT`, Kata `ENOENT`. The facts sheet counts the runs on branches by the network driver that uses the module, and says which are signed.
 - `scripts/model.sh` takes the model server's threads and memory from `MODEL_THREADS` and `MODEL_MEMORY`. Unset, they are the 4 and 6Gi that stood in `manifests/sandbox/llama.yaml`, and the `linux` check holds them to that. The two plants that break `model.sh` follow the lines they break.
 - `local/push.sh` takes the name in the commit from `LOCAL_RUNNER_NAME`, `m4pro-runner` when it is not set, and `scripts/numbers.py` names a run that has no page without a link and says where it was made.
 
