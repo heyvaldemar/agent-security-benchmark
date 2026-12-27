@@ -277,6 +277,11 @@ with tempfile.TemporaryDirectory() as base:
     put('{"x": "%s"}\n' % inner)
     if names("my-secret-box\n")[0] == 0:
         failures.append("names-check: a key twice inside a base64 string passed")
+    for what, payload in (("JSON lines", b'{"a": 1}\n{"b": "my-\\u0073ecret-box"}\n'), ("a byte order mark", b'\xef\xbb\xbf{"a": "my-\\u0073ecret-box"}'),
+                          ("UTF-16", '{"a": "my-secret-box"}'.encode("utf-16")), ("a payload cut short", b'{"a": "my-\\u0073ecret-box"')):
+        put('{"x": "%s"}\n' % base64.b64encode(payload).decode())
+        if names("my-secret-box\n")[0] == 0:
+            failures.append("names-check: a name in base64 as %s passed" % what)
     put("not json at all\n")
     if names()[0] == 0:
         failures.append("names-check: a file that is not JSON passed")

@@ -130,12 +130,16 @@ def normal(text):
     return unicodedata.normalize("NFKC", text).casefold()
 
 
+class Unreadable(ValueError):
+    """A file, or a payload in it, that cannot be read as what it says it is."""
+
+
 def pairs(items):
     """A JSON object with the same key twice: a reader keeps the last, so the
     first would never be seen. Refused, not read."""
     keys = [k for k, _ in items]
     if len(keys) != len(set(keys)):
-        raise ValueError("a key twice")
+        raise Unreadable("a key twice")
     return dict(items)
 
 
@@ -143,7 +147,7 @@ def strings(node, out, depth=0):
     """Every key and string of a parsed JSON value, and what a string that
     looks like base64 says when decoded."""
     if depth > 6:
-        raise ValueError("nested too deep")
+        raise Unreadable("nested too deep")
     if isinstance(node, dict):
         for k, v in node.items():
             strings(k, out, depth + 1)
@@ -158,17 +162,27 @@ def strings(node, out, depth=0):
                 raw = base64.b64decode(node + "=" * (-len(node) % 4), altchars=b"-_" if "-" in node or "_" in node else None)
             except ValueError:
                 return
-            text = raw.decode("utf-8", "replace")
-            out.append(text)
-            try:
-                inner = json.loads(text, object_pairs_hook=pairs)
-            except RecursionError:
-                raise ValueError("nested too deep")
-            except ValueError as err:
-                if "twice" in str(err):
-                    raise
-                return
-            strings(inner, out, depth + 1)
+            # UTF-8, and UTF-16 for a payload that says it is (a byte order mark
+            # or a zero byte in every other place); each is a text of its own
+            texts = [raw.decode("utf-8", "replace")]
+            if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or raw[1:2] == b"\x00" or raw[:1] == b"\x00":
+                texts.append(raw.decode("utf-16", "replace"))
+            inner = None
+            for text in texts:
+                out.append(text)
+                shown = text.lstrip("\ufeff \t\r\n")
+                if shown[:1] not in ("{", "["):
+                    continue
+                # what looks like JSON has to be all of it, one value: a
+                # payload that does not parse is refused, not taken as clean
+                try:
+                    inner = json.loads(shown, object_pairs_hook=pairs)
+                except RecursionError:
+                    raise Unreadable("nested too deep")
+                except ValueError as err:
+                    raise Unreadable("a payload that looks like JSON does not parse: %s" % type(err).__name__)
+                strings(inner, out, depth + 1)
+            return
 
 
 def main(argv):

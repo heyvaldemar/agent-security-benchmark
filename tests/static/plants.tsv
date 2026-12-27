@@ -271,3 +271,4 @@
 "local/names-check"	"            strings(json.loads(raw), seen)"	"            strings({}, seen)"	"local"	"a names check that does not read a JSON escape"
 "local/push.sh"	"export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TZ=UTC"	"export TZ=UTC"	"local"	"a push whose commit is signed or shaped by the user's own git settings"
 "local/names-check"	"    if len(keys) != len(set(keys)):"	"    if False:"	"local"	"a names check that reads only the last of a key that is there twice"
+"local/names-check"	"                    raise Unreadable(\"a payload that looks like JSON does not parse: %s\" % type(err).__name__)"	"                    continue"	"local"	"a names check that takes a payload that looks like JSON and does not parse for a clean one"
