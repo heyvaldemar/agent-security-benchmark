@@ -70,9 +70,9 @@ git init -q
 name="${LOCAL_RUNNER_NAME:-m4pro-runner}"
 email="${LOCAL_RUNNER_EMAIL:?LOCAL_RUNNER_EMAIL is not set}"
 stamp="$(date -u +%Y-%m-%dT%H:%M:%S+0000)"
-export TZ=UTC GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_NAME="$name" GIT_COMMITTER_EMAIL="$email" GIT_AUTHOR_DATE="$stamp" GIT_COMMITTER_DATE="$stamp"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TZ=UTC GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_NAME="$name" GIT_COMMITTER_EMAIL="$email" GIT_AUTHOR_DATE="$stamp" GIT_COMMITTER_DATE="$stamp"
 git config user.name "$name"
 git config user.email "$email"
 git add -A
-git commit -q -m "local run record $(date -u +%Y-%m-%d)"
+git commit -q --no-gpg-sign -m "local run record $(date -u +%Y-%m-%d)"
 git push -q "$REMOTE" "HEAD:refs/heads/$branch"

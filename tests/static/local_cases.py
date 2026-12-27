@@ -192,7 +192,13 @@ with tempfile.TemporaryDirectory() as base:
     # who made the commit, and when, are the script's words and not the machine's:
     # a git config, the environment and a time zone that all say otherwise
     with open(os.path.join(base, ".gitconfig"), "w") as cfg:
-        cfg.write("[user]\n\tname = Leaky Person\n\temail = leak@example.invalid\n")
+        cfg.write("[core]\n\thooksPath = %s\n" % os.path.join(base, "hooks"))
+        cfg.write("[user]\n\tname = Leaky Person\n\temail = leak@example.invalid\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent\n")
+    os.mkdir(os.path.join(base, "hooks"))
+    hook = os.path.join(base, "hooks", "pre-commit")
+    with open(hook, "w") as h:
+        h.write('#!/bin/sh\ntouch "%s"\n' % os.path.join(base, "hook-ran"))
+    os.chmod(hook, 0o755)
     hostile = {**env, "NAMES_CHECK": ok_check, "TZ": "Pacific/Kiritimati", "GIT_AUTHOR_NAME": "Leaky Person",
                "GIT_COMMITTER_NAME": "Leaky Person", "GIT_AUTHOR_EMAIL": "leak@example.invalid",
                "GIT_COMMITTER_EMAIL": "leak@example.invalid", "GIT_AUTHOR_DATE": "2001-01-01T00:00:00-0500",
@@ -200,6 +206,11 @@ with tempfile.TemporaryDirectory() as base:
     done = subprocess.run(["sh", push_path, "local-runs/2026-12-13-c", record], env=hostile, capture_output=True, text=True)
     made = subprocess.run(["git", "--git-dir", bare, "log", "-1", "--format=%an|%ae|%cn|%ce|%ad|%cd", "--date=iso-strict", "local-runs/2026-12-13-c"],
                           capture_output=True, text=True).stdout.strip().split("|")
+    signed = subprocess.run(["git", "--git-dir", bare, "cat-file", "commit", "local-runs/2026-12-13-c"], capture_output=True, text=True).stdout
+    if os.path.exists(os.path.join(base, "hook-ran")):
+        failures.append("push: a hook of the user's own git settings ran")
+    if "gpgsig" in signed:
+        failures.append("push: a commit was signed because of a setting of the user's")
     if done.returncode != 0 or len(made) != 6:
         failures.append("push: the push that tests the commit's author did not happen")
     else:
@@ -252,6 +263,17 @@ with tempfile.TemporaryDirectory() as base:
     put('{"t": "UTC"}\n')
     if names()[0] != 0:
         failures.append("names-check: UTC in a record was refused")
+    # said in a way a plain search does not read: an escape, a full-width letter, base64
+    import base64
+    for what, text in (("an escape", '{"x": "my-\\u0073ecret-box"}'), ("a full-width spelling", '{"x": "\uff4d\uff59-secret-box"}'),
+                       ("base64", '{"x": "%s"}' % base64.b64encode(b"a note of my-secret-box here").decode())):
+        put(text + "\n")
+        if names("my-secret-box\n")[0] == 0:
+            failures.append("names-check: a name said as %s was not found" % what)
+    put("not json at all\n")
+    if names()[0] == 0:
+        failures.append("names-check: a file that is not JSON passed")
+    put('{"schema": "run/0"}\n')
     # a list it cannot trust
     for what, text, mode in (("an empty list", "# nothing\n", 0o600), ("a list others can read", "my-secret-box\n", 0o644),
                              ("a list with a two-letter entry", "my-secret-box\nab\n", 0o600)):

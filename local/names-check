@@ -16,18 +16,25 @@ To the list this adds what the machine knows and no file keeps: its name, the
 user, the home folder, the machine id, the hardware and IP addresses of its
 interfaces and the name of its time zone. UTC, the loopback and the like are
 left out, a record says UTC. The comparison is of fixed strings, upper and
-lower case alike, over the whole of every file.
+lower case alike (Unicode folded), over the whole of every file, over the
+strings a JSON reader sees in it (an escape is one) and over what a base64
+string in it says; a file that is not JSON is refused.
 
 What matched is never printed, here or in an error: only the file and the
 line, and for a fact its kind. Nothing is written or run.
 """
+import base64
 import getpass
+import json
 import os
+import pwd
 import re
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import unicodedata
 
 DEFAULT_LIST = "~/.config/agent-security-benchmark/names.list"
 OFTEN_TRUE = {"", "localhost", "utc", "etc/utc", "gmt", "etc/gmt", "root", "127.0.0.1", "::1", "0.0.0.0", "::",
@@ -65,43 +72,87 @@ def private_list():
 
 
 def run(*cmd):
+    """A tool's output, or None when it is not there or did not succeed."""
+    tool = shutil.which(cmd[0], path="/usr/sbin:/sbin:/usr/bin:/bin")
+    if not tool:
+        return None
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        done = subprocess.run((tool,) + cmd[1:], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def facts():
-    """(kind, value) for what the machine knows about itself. The first four
-    always exist: if they cannot be read the check cannot be trusted."""
+    """(kind, value) for what the machine knows about itself, from every
+    source that can say it, each source as a name of its own. A fact that has
+    to exist and cannot be read stops the check."""
     found = []
     host = socket.gethostname()
+    if not host.strip():
+        raise RuntimeError("the machine's name could not be read")
     found.append(("the machine's name", host))
     found.append(("the machine's short name", host.split(".")[0]))
-    found.append(("the user", os.environ.get("USER") or os.environ.get("LOGNAME") or getpass.getuser()))
-    found.append(("the home folder", os.path.expanduser("~")))
+    entry = pwd.getpwuid(os.getuid())
+    for value in (os.environ.get("USER"), os.environ.get("LOGNAME"), entry.pw_name, getpass.getuser()):
+        found.append(("the user", value or ""))
+    for value in (os.path.expanduser("~"), os.environ.get("HOME"), entry.pw_dir):
+        found.append(("the home folder", value or ""))
     for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
         try:
             found.append(("the machine id", open(p).read().strip()))
         except OSError:
             pass
-    tz = os.environ.get("TZ", "")
-    try:
-        tz = tz or os.readlink("/etc/localtime").split("zoneinfo/")[-1]
-    except OSError:
-        pass
-    try:
-        tz = tz or open("/etc/timezone").read().strip()
-    except OSError:
-        pass
-    found.append(("the time zone", tz.lstrip(":")))
-    # interface addresses: ip(8) on Linux, ifconfig(8) on a Mac
-    text = run("ip", "-o", "addr") + run("ip", "-o", "link") + run("ifconfig")
+    zones = [os.environ.get("TZ", "").lstrip(":")]
+    for read in (lambda: os.readlink("/etc/localtime").split("zoneinfo/")[-1], lambda: open("/etc/timezone").read().strip()):
+        try:
+            zones.append(read())
+        except OSError:
+            pass
+    if not any(z.strip() for z in zones):
+        raise RuntimeError("the machine's time zone could not be read (TZ, /etc/localtime, /etc/timezone)")
+    found.extend(("the time zone", z) for z in zones)
+    # interface addresses: ip(8) on Linux, ifconfig(8) on a Mac. One of the two
+    # has to answer and show an address, the loopback's included: otherwise
+    # nothing was read, and nothing read is not nothing found
+    outputs = [run("ip", "-o", "addr"), run("ip", "-o", "link"), run("ifconfig")]
+    text = "".join(o for o in outputs if o)
+    addresses = [m.group(1) for m in re.finditer(r"\binet6? (?:addr:)?([0-9a-f:.]+)", text, re.I)]
+    if not addresses:
+        raise RuntimeError("the machine's addresses could not be read (ip or ifconfig)")
+    found.extend(("an address", a) for a in addresses)
     for m in re.finditer(r"\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", text, re.I):
         found.append(("a hardware address", m.group(0)))
-    for m in re.finditer(r"\binet6? (?:addr:)?([0-9a-f:.]+)", text, re.I):
-        found.append(("an address", m.group(1)))
     return found
+
+
+def normal(text):
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def strings(node, out):
+    """Every key and string of a parsed JSON value, and what a string that
+    looks like base64 says when decoded."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            strings(k, out)
+            strings(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            strings(v, out)
+    elif isinstance(node, str):
+        out.append(node)
+        if len(node) >= 16 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", node):
+            try:
+                raw = base64.b64decode(node + "=" * (-len(node) % 4), altchars=b"-_" if "-" in node or "_" in node else None)
+                text = raw.decode("utf-8")
+                out.append(text)
+                try:
+                    strings(json.loads(text), out)
+                except ValueError:
+                    pass
+            except (ValueError, UnicodeDecodeError):
+                pass
 
 
 def main(argv):
@@ -111,12 +162,16 @@ def main(argv):
     if why:
         return refuse(why)
     needles = [("a name on the private list", n) for n in names]
-    for kind, value in facts():
+    try:
+        known = facts()
+    except RuntimeError as err:
+        return refuse(str(err))
+    for kind, value in known:
         if value.strip().lower() not in OFTEN_TRUE and len(value.strip()) >= MINIMUM:
             needles.append((kind, value.strip()))
     if not any(k == "the user" for k, _ in needles) or not any(k == "the home folder" for k, _ in needles):
         return refuse("the user or the home folder of this machine could not be read")
-    lowered = [(k, v.lower()) for k, v in needles]
+    lowered = [(k, normal(v)) for k, v in needles]
     files = []
     for root, dirs, names_ in os.walk(argv[1]):
         for n in names_:
@@ -130,13 +185,26 @@ def main(argv):
     for path in sorted(files):
         rel = os.path.relpath(path, argv[1])
         try:
-            data = open(path, "rb").read().decode("utf-8", "replace").lower()
+            raw = open(path, "rb").read().decode("utf-8", "replace")
         except OSError:
             return refuse("%s cannot be read" % rel)
-        for number, line in enumerate(data.split("\n"), 1):
+        # the bytes as they stand, then the strings a JSON reader sees (an escape
+        # such as \u0041 is one), then what a base64 string says: a record that
+        # does not parse is refused, for what it says may be said in a way this
+        # does not read
+        try:
+            seen = []
+            strings(json.loads(raw), seen)
+        except ValueError:
+            return refuse("%s is not JSON, so what it says cannot be read" % rel)
+        for number, line in enumerate(normal(raw).split("\n"), 1):
             for kind, needle in lowered:
                 if needle in line:
                     hits.append((rel, number, kind))
+        for text in seen:
+            for kind, needle in lowered:
+                if needle in normal(text):
+                    hits.append((rel, 0, kind))
         if any(needle in rel.lower() for _, needle in lowered):
             hits.append((rel, 0, "its name"))
     if hits:
