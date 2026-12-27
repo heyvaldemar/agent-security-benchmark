@@ -155,7 +155,7 @@ def main():
     if "ktls_ulp: the tls module was loaded before the pods." not in rt.table(old_state):
         bad.append("a state without the holder is not read as before")
     sh_text = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
-    if "tls_used_by=$used" not in sh_text or 'one["used_by"] = [m for m in got["tls_used_by"].split(",")' not in sh_text:
+    if 'if [ "$name" = tls ]; then echo "tls_used_by=$used"; fi' not in sh_text or "tls_used_by=$used" not in sh_text or 'one["used_by"] = [m for m in got["tls_used_by"].split(",")' not in sh_text:
         bad.append("tests/e2e/runtimes.sh does not write who holds the tls module")
     if "not a wall that held" not in rt.table(res):
         bad.append("the table of a record with the tls state does not say that no module is not a wall")

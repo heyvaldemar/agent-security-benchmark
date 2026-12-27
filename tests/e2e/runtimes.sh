@@ -99,7 +99,7 @@ tls_state() {
     if grep -qs "net/tls/tls.ko" "/lib/modules/$(uname -r)/modules.builtin"; then echo builtin=true; else echo builtin=false; fi
     echo "modules=$(cut -d" " -f1 /proc/modules 2>/dev/null | sort | tr "\n" " ")"
     while read -r name size refs used rest; do
-      [ "$name" = tls ] && echo "tls_used_by=$used"
+      if [ "$name" = tls ]; then echo "tls_used_by=$used"; fi
     done </proc/modules'
 }
 

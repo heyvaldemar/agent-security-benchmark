@@ -315,3 +315,4 @@
 "tests/e2e/runtimes.sh"	"echo \"tls_used_by=$used\""	"echo \"tls_used_by=-\""	"runtimes"	"a stand that does not write who holds the tls module"
 "tests/e2e/runtimes.sh"	"one[\"used_by\"] = [m for m in got[\"tls_used_by\"].split(\",\") if m and m != \"-\"]"	"one[\"used_by\"] = []"	"runtimes"	"a holder of the tls module that is dropped on the way into the record"
 "scripts/runtimes.py"	"(\", \".join(before[\"used_by\"]) or \"no module\")"	"\"no module\""	"runtimes"	"a table that does not say which module held tls"
+"tests/e2e/runtimes.sh"	"if [ \"$name\" = tls ]; then echo \"tls_used_by=$used\"; fi"	"[ \"$name\" = tls ] && echo \"tls_used_by=$used\""	"runtimes"	"a loop whose last line, when it is not tls, ends the whole read with a failure"
