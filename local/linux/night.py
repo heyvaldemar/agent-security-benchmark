@@ -212,7 +212,7 @@ def finished(records):
             # newest one is of an older probe, and the line goes round again. A
             # record that names what is missing at the last try is done, as
             # always, so this cannot hold the queue.
-            if unit["boundary"] == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp"):
+            if unit["boundary"] == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp") and rec["made"]["try"] < TRIES:
                 continue
             done[(unit["boundary"], unit["model"], unit["release"])] += 1
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -500,10 +500,14 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
         rec = make(logs, boundary, model, lock, env, where or place(), results="no-results")
         rec["made"]["left_out"] = why
     # A whole runtime record that has no answer to the newest attack is not
-    # whole: it counts as a leg that did not report, so the tries and the last
-    # try's record bound it as they bound any unit
-    if boundary == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp"):
-        rec["missing"].append("runtimes/ktls_ulp")
+    # whole, but what is missing is not a leg: "missing" stays the legs the
+    # arrival check holds it to, and the attack is said in made.unanswered. The
+    # tries bound it as they bound any unit, and the last try's record is made
+    unanswered = boundary == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp")
+    if unanswered and n < TRIES:
+        return "unfinished runtimes did not answer ktls_ulp (try %d of %d)" % (n, TRIES)
+    if unanswered:
+        rec["made"]["unanswered"] = ["ktls_ulp"]
     if rec["missing"] and n < TRIES:
         return "unfinished %s did not report (try %d of %d)" % (", ".join(rec["missing"]), n, TRIES)
     os.makedirs(records, exist_ok=True)

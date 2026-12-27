@@ -219,6 +219,9 @@ picked("run runtimes none none 60 1", "a runtime record of the probe before ktls
 write("records/run-22.json", json.dumps({"missing": ["runtimes"], "made": {"try": 3, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
 picked("empty", "a runtime record of the last try that names what is missing")
 os.remove(os.path.join(records, "run-22.json"))
+write("records/run-24.json", json.dumps({"missing": [], "made": {"try": 3, "unanswered": ["ktls_ulp"], "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
+picked("empty", "a runtime record of the last try that says what it lacks")
+os.remove(os.path.join(records, "run-24.json"))
 write("records/run-23.json", json.dumps({"missing": [], "runtimes": [1], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
 picked("run runtimes none none 60 1", "a record whose runtime result is not one, and the queue goes on")
 os.remove(os.path.join(records, "run-23.json"))
@@ -252,8 +255,10 @@ for tries_made, attacks, wanted in ((1, ["io_uring"], "unfinished"), (3, ["io_ur
     said = night.record("none", os.path.join(base, "made-records"), tries, "runtimes", "none", "none", env={"UNIT_TRY": str(tries_made)})
     if not said.startswith(wanted):
         fail("record, a runtime result with %s at try %d: %r, wanted %s" % (attacks, tries_made, said, wanted))
-    if tries_made == 3 and json.load(open(os.path.join(base, "made-records", "run-20260102000000.json")))["missing"] != ["runtimes/ktls_ulp"]:
-        fail("record, the runtime record of the last try does not name what is missing")
+    if tries_made == 3 and json.load(open(os.path.join(base, "made-records", "run-20260102000000.json")))["made"].get("unanswered") != ["ktls_ulp"]:
+        fail("record, the runtime record of the last try does not say what it lacks")
+    if tries_made == 3 and json.load(open(os.path.join(base, "made-records", "run-20260102000000.json")))["missing"] != []:
+        fail("record, a runtime record of the last try names a leg as missing that was there")
 night.make = made_by
 write("records/run-20260101000006.json", "not json")
 if night.logs_owed(records, pushed, "20260101000006") != "keep":
