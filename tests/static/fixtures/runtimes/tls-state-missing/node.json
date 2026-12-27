@@ -1,0 +1,39 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kata": {
+  "reason": "",
+  "status": "run"
+ },
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false,
+ "tls": {
+  "after_control": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "nf_tables",
+    "tls"
+   ]
+  },
+  "after_pods": {
+   "builtin": false,
+   "loaded": false,
+   "modules": [
+    "nf_tables"
+   ]
+  },
+  "before_second": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "nf_tables",
+    "tls"
+   ]
+  },
+  "modprobe": "",
+  "second_pass": true,
+  "second_pass_reason": ""
+ }
+}

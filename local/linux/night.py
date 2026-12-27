@@ -189,6 +189,10 @@ def answers(rec, attack):
     """Whether any pod of a record's runtime result answered an attack; a
     shape that is not a runtime result answers nothing."""
     runs = rec.get("runtimes")
+    # An answer to ktls_ulp counts with what the node had loaded written beside
+    # it: without that, a refusal says nothing of the pod's walls (ADR 4)
+    if attack == "ktls_ulp" and not (isinstance(runs, dict) and isinstance(runs.get("node"), dict) and isinstance(runs["node"].get("tls"), dict)):
+        return False
     runs = runs.get("runs") if isinstance(runs, dict) else None
     if not isinstance(runs, dict):
         return False
