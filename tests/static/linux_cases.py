@@ -642,12 +642,12 @@ def rpush(repo, branch, files):
 
 recv, own = rbare("receiver.git"), rbare("own.git")
 BA = "local-runs/2026-12-24-linux20261224040000"
-rpush(recv, "local-runs/2026-12-23-linux20261223040000", {"run-20261223040000.json": "{}"})
+rpush(recv, "local-runs/2026-12-26-linux20261226040000", {"run-20261226040000.json": "{}"})
 rpush(recv, BA, {"run-20261224040000.json": "{}", "run-20261224050000.json": "BAD", "run-20261224060000.json": "x" * 3000, "notes.txt": "n", "run-20261224070000.json": "{}"})
 rpush(recv, "local-runs/2026-12-25-linux20261225040000", {"run-%014d.json" % (20261225040000 + i): "{}" for i in range(61)})
 rpush(recv, "local-runs/x", {"run-20261226040000.json": "{}"})
-rpush(recv, "local-runs/2026-12-26-linux20261226040000", {"run-20261224070000.json": "{}"})
-rpush(own, "local-runs/2026-12-23-linux20261223040000", {"run-20261223040000.json": "{}", "run-20261223040000.json.sigstore.json": "{}"})
+rpush(recv, "local-runs/2026-12-22-linux20261222040000", {"run-20261224070000.json": "{}"})
+rpush(own, "local-runs/2026-12-26-linux20261226040000", {"run-20261226040000.json": "{}", "run-20261226040000.json.sigstore.json": "{}"})
 rpush(own, BA, {"run-20261224040000.json": "{}", "run-20261224040000.json.sigstore.json": "{}"})
 with open(os.path.join(rbase, "arrived.py"), "w") as f:
     f.write("import sys\nsys.exit(1 if 'BAD' in open(sys.argv[3]).read() else 0)\n")

@@ -78,6 +78,7 @@ jobs:
           if [ -f accepted/summary.txt ]; then
             cat accepted/summary.txt >> "$GITHUB_STEP_SUMMARY"
             cat accepted/summary.txt >> "$GITHUB_OUTPUT"
+            if ! grep -qx 'waiting=0' accepted/summary.txt; then echo "::warning::records or branches wait for the next run"; fi
           fi
           exit "$rc"
 
