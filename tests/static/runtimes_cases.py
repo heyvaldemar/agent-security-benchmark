@@ -43,6 +43,9 @@ EXPECT = {
     # Kata installed, its pods were made, and no container ever started: no pod is owed,
     # and the table says "not run" and why.
     "kata-pods-never-started": [],
+    # Pods that wait for anything but their sandbox (an image that cannot be pulled) are this repository's breakage.
+    "kata-pods-image-pull-backoff": ["kata-default: every attack gave a verdict", "kata-default: the probe answered for every attack",
+                                     "kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
     # The containers started and the probe left nothing: the pods are owed, and fail.
     "kata-pods-started-and-silent": ["kata-default: every attack gave a verdict", "kata-default: the probe answered for every attack",
                                      "kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],

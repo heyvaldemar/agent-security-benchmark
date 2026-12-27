@@ -52,19 +52,20 @@ def never_started(d, pod):
     at the end, or None. A pod that was created and sat in ContainerCreating
     has said nothing about any wall, and a pod that started and said nothing
     has: the first is "not run" and the second a failure. A pod we have no
-    description of is the second."""
+    description of is the second, and so is one that waits for anything but
+    its sandbox."""
     try:
         status = load(d, pod + ".pod.json").get("status", {})
     except (OSError, ValueError, AttributeError):
         return None
     if not isinstance(status, dict) or status.get("phase") != "Pending":
         return None
-    for c in status.get("containerStatuses") or []:
-        state = c.get("state") or {}
-        if "running" in state or "terminated" in state or (c.get("lastState") or {}).get("terminated"):
-            return None
-    waiting = [(c.get("state") or {}).get("waiting", {}).get("reason") for c in status.get("containerStatuses") or []]
-    return next((w for w in waiting if w), "Pending")
+    statuses = status.get("containerStatuses") or []
+    # Only the wait for the sandbox is the runtime's. An image that cannot be
+    # pulled, a config the kubelet refused, a pod nothing placed: those are this
+    # repository's own breakage, and are failures.
+    waiting = [(c.get("state") or {}).get("waiting", {}).get("reason") for c in statuses]
+    return "ContainerCreating" if waiting and all(w == "ContainerCreating" for w in waiting) else None
 
 
 def tls_known(state):
