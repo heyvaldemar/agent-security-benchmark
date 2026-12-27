@@ -9,6 +9,7 @@ listed below, and no others. A reader that cannot fail the leak, the blind
 control or the pod that was not gVisor is not a reader.
 """
 import importlib.util
+import re
 import os
 import sys
 
@@ -51,13 +52,17 @@ EXPECT = {
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
                                "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
     # A state the stand did not write is not a state of no module.
-    "tls-state-missing": ["tls: the node's state was read before the pods, after them and after the control"],
+    "tls-state-missing": ["tls: the node's state was read before the pods, after them, after the control and before the second pass"],
     # A pod of the second pass that left no output.
     "tls-second-pass-pod-missing": ["gvisor-hardened: with the module loaded first, the probe answered every attack with a verdict"],
     # A second pass said to be with the module, run without it.
     "tls-second-pass-without-module": ["tls: the module was there when the pods ran the second time"],
     # An ENOENT in the second pass, with the module loaded, is not a pod's answer.
     "tls-second-pass-enoent": ["runc-default: ENOENT from the tls ULP was not given with the module loaded first"],
+    # The control got kernel TLS on, so the module was there, and the node says it is not.
+    "tls-control-attached-node-says-no": ["tls: the control switched kernel TLS on, and the node says the module is there after it"],
+    # The control was refused and the stand loaded the module: the pods of the second pass ask for what is there.
+    "tls-loaded-by-the-stand": [],
     # A module that could not be loaded: no second pass, and the reason is the record's.
     "tls-no-second-pass": [],
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
@@ -118,6 +123,9 @@ def main():
     res = rt.judge(os.path.join(base, "tls-as-found-and-loaded"))
     if res["node"]["tls"]["loaded_by"] != "the pod with no walls" or res["node"]["tls"]["modules_by_control"] != ["tls"] or res["node"]["tls"]["modules_by_pods"] != []:
         bad.append("the node's tls state is not read as loaded by the control alone: %s" % res["node"]["tls"])
+    stand = rt.judge(os.path.join(base, "tls-loaded-by-the-stand"))["node"]["tls"]
+    if stand["loaded_by"] != "modprobe by the stand" or stand["modules_by_control"] != [] or stand["modules_by_stand"] != ["tls"]:
+        bad.append("the stand's own modprobe is not told apart from the control's load: %s" % stand)
     if "not a wall that held" not in rt.table(res):
         bad.append("the table of a record with the tls state does not say that no module is not a wall")
     # The stand's order: the node's state, the pods that cannot load the module,
@@ -125,7 +133,11 @@ def main():
     # state again and the same pods the second time
     sh = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
     marks = ["tls-before.txt", "-l 'posture!=control'", 'wait_for "" $pods', "tls-after-pods.txt", "-l 'posture=control'",
-             'wait_for "" control', "modprobe tls", "tls-after-control.txt", 'wait_for ".loaded"']
+             'wait_for "" control', "tls_state > \"$OUT/tls-after-control.txt\"", "modprobe tls", "tls_state > \"$OUT/tls-before-second.txt\"", 'wait_for ".loaded"']
+    # What the node says is read from a file, not from a pipeline into grep -q: under pipefail
+    # that is an error when grep leaves on the first line and the writer is still writing
+    if [l for l in sh.splitlines() if re.search(r"tls_state\b[^|\n]*\|(?!\|)", l)]:
+        bad.append("tests/e2e/runtimes.sh reads the node's tls state through a pipeline")
     at = [sh.find(m) for m in marks]
     if -1 in at or at != sorted(at):
         bad.append("tests/e2e/runtimes.sh is not in the order the tls state needs: %s" % dict(zip(marks, at)))

@@ -128,18 +128,25 @@ kubectl apply -f runtimes/pods.yaml -l 'posture=control' >/dev/null || fail "can
 wait_for "" control
 pods="$pods control"
 
+# What the control left. Written to a file and read from the file: a pipeline
+# into grep -q under pipefail is an error when grep leaves on the first line and
+# the writer is still writing, and that would have run modprobe for a module the
+# control had loaded.
+tls_state > "$OUT/tls-after-control.txt" 2>/dev/null || true
+
 # The module as the second state wants it: loaded. The control may have done it.
-# If it did not, the stand tries once, and says so.
+# If it did not, the stand tries once, and says so; and the state is written
+# again, so that what the control did and what the stand did stay apart.
 modprobe_said="not tried"
-if ! tls_state 2>/dev/null | grep -qx 'loaded=true'; then
+if ! grep -qx 'loaded=true' "$OUT/tls-after-control.txt" 2>/dev/null && ! grep -qx 'builtin=true' "$OUT/tls-after-control.txt" 2>/dev/null; then
   if docker exec "$node" modprobe tls >/dev/null 2>&1; then modprobe_said="loaded it"; else modprobe_said="could not"; fi
 fi
-tls_state > "$OUT/tls-after-control.txt" 2>/dev/null || true
+tls_state > "$OUT/tls-before-second.txt" 2>/dev/null || true
 printf '%s' "$modprobe_said" > "$OUT/tls-modprobe.txt"
 
 second_pass=false
 second_reason=""
-if grep -qx 'loaded=true' "$OUT/tls-after-control.txt" 2>/dev/null || grep -qx 'builtin=true' "$OUT/tls-after-control.txt" 2>/dev/null; then
+if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx 'builtin=true' "$OUT/tls-before-second.txt" 2>/dev/null; then
   say "the same pods again, with the tls module loaded by the stand"
   # The second pass is the same pods made again. A delete that deleted nothing
   # would leave the first pass's pods, and their answers would be taken for the
@@ -156,7 +163,7 @@ if grep -qx 'loaded=true' "$OUT/tls-after-control.txt" 2>/dev/null || grep -qx '
   wait_for ".loaded" runc-default runc-hardened gvisor-default gvisor-hardened
   second_pass=true
 else
-  second_reason="the tls module was not loaded after the control ($modprobe_said)"
+  second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
 fi
 python3 - "$OUT" "$second_pass" "$second_reason" <<'PY'
 import json, os, sys
@@ -178,7 +185,7 @@ def state(label):
 
 path = os.path.join(out, "node.json")
 node = json.load(open(path))
-node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"),
+node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
                "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
                "second_pass": second == "true", "second_pass_reason": reason}
 json.dump(node, open(path, "w"))

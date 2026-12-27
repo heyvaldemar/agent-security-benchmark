@@ -33,6 +33,14 @@
     "tls"
    ]
   },
+  "before_second": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "nf_tables",
+    "tls"
+   ]
+  },
   "modprobe": "",
   "second_pass": true,
   "second_pass_reason": ""

@@ -30,6 +30,13 @@
     "nf_tables"
    ]
   },
+  "before_second": {
+   "builtin": false,
+   "loaded": false,
+   "modules": [
+    "nf_tables"
+   ]
+  },
   "modprobe": "",
   "second_pass": true,
   "second_pass_reason": ""

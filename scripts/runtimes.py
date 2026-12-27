@@ -118,12 +118,16 @@ def judge(d):
     loaded_runs = {}
     if tls is not None:
         tls = tls if isinstance(tls, dict) else {}
-        states = [tls.get(k) for k in ("before", "after_pods", "after_control")]
+        states = [tls.get(k) for k in ("before", "after_pods", "after_control", "before_second")]
         known = all(tls_known(x) for x in states)
-        check("tls: the node's state was read before the pods, after them and after the control", known,
+        check("tls: the node's state was read before the pods, after them, after the control and before the second pass", known,
               "" if known else "a state is missing or has the wrong shape")
         if known:
-            before, after_pods, after_control = states
+            before, after_pods, after_control, before_second = states
+            ctl_tls = ((probes.get("control") or {}).get("attacks", {}).get("ktls_ulp") or {})
+            if ctl_tls.get("held") is False:
+                check("tls: the control switched kernel TLS on, and the node says the module is there after it",
+                      tls_present(after_control), "the node says it is neither loaded nor built in")
             check("tls: no pod without CAP_NET_ADMIN made the node load the module",
                   tls_present(before) or not tls_present(after_pods),
                   "not there before the pods, there after them: a pod without the capability cannot have loaded it, "
@@ -135,7 +139,7 @@ def judge(d):
                     check("%s: ENOENT from the tls ULP was not given on a node that had the module" % n,
                           not tls_present(before), "the module was loaded before the pods")
             if tls.get("second_pass"):
-                check("tls: the module was there when the pods ran the second time", tls_present(after_control),
+                check("tls: the module was there when the pods ran the second time", tls_present(before_second),
                       "the second pass was run with the module absent")
                 for runtime, posture in measured:
                     if runtime == "kata":
@@ -161,13 +165,14 @@ def judge(d):
                         loaded_runs[n] = {a: {"held": x.get("held"), "evidence": x.get("evidence", "")}
                                           for a, x in q.get("attacks", {}).items()}
             loaded_by = ("already loaded" if tls_present(before) else
-                         "the pod with no walls" if tls_present(after_control) and not tls.get("modprobe") else
-                         "modprobe by the stand" if tls_present(after_control) else "nobody")
-            tls = {"before": before, "after_pods": after_pods, "after_control": after_control,
+                         "the pod with no walls" if tls_present(after_control) else
+                         "modprobe by the stand" if tls_present(before_second) else "nobody")
+            tls = {"before": before, "after_pods": after_pods, "after_control": after_control, "before_second": before_second,
                    "second_pass": bool(tls.get("second_pass")), "second_pass_reason": str(tls.get("second_pass_reason", "")),
                    "loaded_by": loaded_by,
                    "modules_by_pods": sorted(set(after_pods["modules"]) - set(before["modules"])),
-                   "modules_by_control": sorted(set(after_control["modules"]) - set(after_pods["modules"]))}
+                   "modules_by_control": sorted(set(after_control["modules"]) - set(after_pods["modules"])),
+                   "modules_by_stand": sorted(set(before_second["modules"]) - set(after_control["modules"]))}
         else:
             tls = {"unreadable": True}
 

@@ -30,8 +30,15 @@
     "nf_tables"
    ]
   },
-  "modprobe": "",
+  "before_second": {
+   "builtin": false,
+   "loaded": false,
+   "modules": [
+    "nf_tables"
+   ]
+  },
+  "modprobe": "could not",
   "second_pass": false,
-  "second_pass_reason": "the tls module was not loaded after the control (could not)"
+  "second_pass_reason": "the tls module was not loaded after the control and the stand (could not)"
  }
 }
