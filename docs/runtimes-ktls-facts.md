@@ -1,6 +1,6 @@
 # The kernel TLS attack of the runtime leg: the facts and where each comes from
 
-Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and not a result: nothing here is cited in the README until a signed record of the leg that has the row is on `main`.
+Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and not a result. The README cites the signed record of the first run on `main` that has the row (below), and nothing else here.
 
 ## The bug
 
@@ -16,9 +16,15 @@ Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and n
 
 `ktls_ulp` in `runtimes/probe.py` makes a TCP connection on the pod's own loopback, attaches the `tls` ULP to one end and switches on `TLS_TX`. No byte goes through the socket and no file is touched. "Not held" means the pod's kernel let a process reach the code the bug is in. It does not mean the bug was exploited, and nothing was written to a page cache.
 
-## The two runs of the leg on the branch
+## The signed run
 
-Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neither is a scheduled run, neither is on `main`, neither is signed.
+| Fact | Run |
+| --- | --- |
+| The first run on `main` that has the row, with every check passed and the record signed: control, `runc-default` and `runc-hardened` "the tls ULP attached and TLS_TX on" (held false, node kernel `7.0.0-1024-azure`); both gVisor pods "ENOPROTOOPT attaching the tls ULP" (kernel `4.19.0-gvisor`); both Kata pods "ENOENT attaching the tls ULP" (guest kernel `6.18.62`). Kata ran. The record is `docs/runs/52060174837.json` | [52060174837](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52060174837), commit `a053f33`, a push, not a scheduled run |
+
+## Two earlier runs of the leg on the branch
+
+Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neither is a scheduled run, neither is on `main`, neither is signed. The signed run above gave the same words and kernels.
 
 | Fact | Run |
 | --- | --- |
@@ -33,4 +39,4 @@ Runs of the `runtimes` job on the branch `night-queue-2`, started by hand. Neith
 - A hardened runc pod reached kernel TLS as the default one did: the pod's settings did not stop it.
 - gVisor: its own network stack does not know the option (`ENOPROTOOPT`). That is a refusal by the runtime's kernel, not a patched Linux.
 - Kata: the refusal is `ENOENT`, no `tls` module in the guest kernel, and the guest kernel `6.18.62` is older than the fixed `6.18.68`. It was not stopped because the kernel is fixed, and it is the guest's kernel, not the node's. The table reads "no kTLS on the node" for an `ENOENT` only where the pod with no walls was refused too, which is not so for Kata here.
-- Kata ran in one of the two runs. No word of cadence.
+- Kata ran in two of the three runs. No word of cadence: the signed run is a push, not a scheduled run.
