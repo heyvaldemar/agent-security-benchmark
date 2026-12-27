@@ -310,3 +310,5 @@
 "tests/e2e/runtimes.sh"	"*AuthenticAMD*) cpu_vendor=amd ;;"	"*AuthenticAMD*) cpu_vendor=intel ;;"	"runtimes"	"a node's processor maker named wrong"
 "scripts/kata.sh"	"kubectl -n kube-system describe daemonset/kata-deploy"	"true"	"runtimes"	"a Kata install that fails to label the node and leaves no reason in the log"
 "scripts/runtimes.py"	"return \"ContainerCreating\" if waiting and all(w == \"ContainerCreating\" for w in waiting) else None"	"return next((w for w in waiting if w), \"Pending\")"	"runtimes"	"a Kata pod that waits for anything at all read as one that was not run"
+"scripts/kata.sh"	"--namespace kube-system --no-hooks \\\n"	"--namespace kube-system \\\n"	"runtimes"	"a Kata install that applies the chart's post-delete hooks and takes away its own RBAC"
+"scripts/kata.sh"	"if grep -q 'helm.sh/hook' \"$work/rendered.yaml\"; then"	"if false; then"	"runtimes"	"a Kata install that applies a rendered chart that still holds a hook"
