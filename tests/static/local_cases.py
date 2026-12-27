@@ -308,6 +308,11 @@ with tempfile.TemporaryDirectory() as base:
     put('{"x": "%s"}\n' % base64.b64encode(b'{\xff\xfe\x80 nothing of anybody').decode())
     if names("my-secret-box\n")[0] != 0:
         failures.append("names-check: a payload that is not text, and holds no name, was refused")
+    # an escaped name in a payload that parses and holds a bad byte, and in one that does not parse and holds one
+    for what, payload in (("a bad byte that parses", b'{"a": "my-\\u0073ecret-box \xff"}'), ("a bad byte that does not parse", b'{"a": "my-\\u0073ecret-box \xff"')):
+        put('{"x": "%s"}\n' % base64.b64encode(payload).decode())
+        if names("my-secret-box\n")[0] == 0:
+            failures.append("names-check: an escaped name next to %s passed" % what)
     # a payload that is text, starts like JSON and does not parse is refused, and the reason is said without the value
     put('{"x": "%s"}\n' % base64.b64encode(b'{"a": "my-secret-box"').decode())
     rc, said = names("my-secret-box\n")
