@@ -112,10 +112,13 @@ is "$n" "$public" "private: a wall that knows only the private ranges is heard t
 copy broken wall.sh -e 's/policy accept;/policy perhaps;/'
 copy unread night.py -e 's/"ip", "-j"/"ip-is-not-here", "-j"/'
 for w in broken unread; do
-  if behind "$W/src-$w/wall.sh" "$w" 'echo started' 2>/dev/null | grep -q started; then
-    bad "no rules, $w: the command was started without them"
-  else
-    ok "no rules, $w: nothing is started without them"
-  fi
+  # The output first, then the search in it: through a pipe, under pipefail, a
+  # wall that let the command start and then failed would read as "nothing was
+  # started".
+  said="$(behind "$W/src-$w/wall.sh" "$w" 'echo started' 2>/dev/null || true)"
+  case "$said" in
+    *started*) bad "no rules, $w: the command was started without them" ;;
+    *) ok "no rules, $w: nothing is started without them" ;;
+  esac
 done
 exit "$failed"

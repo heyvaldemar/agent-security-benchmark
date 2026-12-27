@@ -288,3 +288,4 @@
 "local/linux/night.py"	"def logs_owed(records, pushed, unit_id):"	"def owed(records, pushed, unit_id):"	"linux"	"a function of the queue that takes the name of another and breaks the unit's record"
 "local/linux/night.py"	"    if unanswered and n < TRIES:"	"    if False:"	"linux"	"a runtime record with no answer to the newest attack that counts as whole"
 "local/linux/run.sh"	"  [ ! -s \"$logs/console.log\" ] || gzip -f \"$logs/console.log\"\n"	""	"linux"	"a console log that is kept as it was, uncompressed"
+"tests/e2e/night-wall.sh"	"  said=\"$(behind \"$W/src-$w/wall.sh\" \"$w\" 'echo started' 2>/dev/null || true)\"\n  case \"$said\" in\n"	"  said=\"$(behind \"$W/src-$w/wall.sh\" \"$w\" 'echo started' 2>/dev/null | grep started)\"\n  case \"$said\" in\n"	"linux"	"a test that reads whether a command was started through a pipe into grep, which a failing wall turns into nothing started"
