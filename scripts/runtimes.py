@@ -123,6 +123,10 @@ def judge(d):
 def table(result):
     cols = [name(r, p) for r, p in PODS + KATA_PODS if name(r, p) in result["runs"]]
     rows = ["| attack | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    # Whether the pod with no walls got as far as switching kernel TLS on: if it
+    # did not, a refusal of the others says nothing about their walls
+    ctl = result["runs"].get("control", {}).get("attacks", {}).get("ktls_ulp", {})
+    reached_tls = ctl.get("held") is False
     for a in ATTACKS:
         # a record made before an attack was added has no answer to it in any
         # column: a row of "n/a" would say the pods were not asked, which is
@@ -136,6 +140,10 @@ def table(result):
                 cells.append("n/a")
             elif not isinstance(v["held"], bool):
                 cells.append("error")
+            elif v["held"] and a == "ktls_ulp" and not reached_tls and str(v.get("evidence", "")).startswith("ENOENT"):
+                # No tls module on the node: the pod was not stopped from it,
+                # the kernel has no kernel TLS to reach, so nothing was held
+                cells.append("no kTLS on the node")
             elif v["held"]:
                 cells.append("held")
             else:

@@ -66,6 +66,16 @@ def main():
         run["attacks"].pop("ktls_ulp", None)
     if "ktls_ulp" in rt.table(old) or "n/a" in rt.table(old):
         bad.append("the table of a record made before an attack has a row for it")
+    # A refusal because the node has no kernel TLS is not a wall that held: it is
+    # said so where the pod with no walls was refused too, and is "held" where
+    # that pod got as far as switching kernel TLS on
+    for control_reached, wanted in ((False, "no kTLS on the node"), (True, "held")):
+        node = rt.judge(os.path.join(base, "kata-ran"))
+        node["runs"]["control"]["attacks"]["ktls_ulp"] = {"held": not control_reached, "evidence": "ENOENT attaching the tls ULP" if not control_reached else "attached"}
+        node["runs"]["runc-default"]["attacks"]["ktls_ulp"] = {"held": True, "evidence": "ENOENT attaching the tls ULP"}
+        row = [l for l in rt.table(node).splitlines() if l.startswith("| ktls_ulp")][0].split("|")[2].strip()
+        if row != wanted:
+            bad.append("the ktls_ulp cell of a pod refused with ENOENT is %r when the control %s, must be %r" % (row, "got through" if control_reached else "was refused too", wanted))
     # The probe asks the same attacks the reader expects, and the kernel-TLS one
     # goes as far as attaching the ULP and no further: no byte is sent or spliced
     import ast

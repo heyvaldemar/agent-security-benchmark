@@ -216,6 +216,12 @@ def runtimes_done(number, attacks):
 
 runtimes_done(20, ["io_uring", "kcore"])
 picked("run runtimes none none 60 1", "a runtime record of the probe before ktls_ulp")
+write("records/run-22.json", json.dumps({"missing": ["runtimes"], "made": {"try": 3, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
+picked("empty", "a runtime record of the last try that names what is missing")
+os.remove(os.path.join(records, "run-22.json"))
+write("records/run-23.json", json.dumps({"missing": [], "runtimes": [1], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
+picked("run runtimes none none 60 1", "a record whose runtime result is not one, and the queue goes on")
+os.remove(os.path.join(records, "run-23.json"))
 runtimes_done(21, ["io_uring", "ktls_ulp"])
 picked("empty", "a runtime record that has ktls_ulp")
 # the logs of a unit stay while they can still explain a record
@@ -229,11 +235,11 @@ for number, failed, missing, sent in ((20260101000001, 0, [], False), (202601010
 for number, wanted, why in ((20260101000001, "keep", "a record not pushed"), (20260101000002, "keep", "a pushed record with a failed check"),
                             (20260101000003, "keep", "a pushed record with a leg that did not report"), (20260101000004, "free", "a pushed record that was clean"),
                             (20260101000005, "free", "a unit that made no record"), ("not-an-id", "keep", "a name that is not a unit's")):
-    got = night.owed(records, pushed, str(number))
+    got = night.logs_owed(records, pushed, str(number))
     if got != wanted:
         fail("logs, %s: %r, wanted %r" % (why, got, wanted))
 write("records/run-20260101000006.json", "not json")
-if night.owed(records, pushed, "20260101000006") != "keep":
+if night.logs_owed(records, pushed, "20260101000006") != "keep":
     fail("logs, a record that cannot be read: they were let go")
 queue = write("queue.tsv", GOOD.replace("sandbox", "flagship") + "\n")
 if not night.pick(queue, records, tries).startswith("bad "):

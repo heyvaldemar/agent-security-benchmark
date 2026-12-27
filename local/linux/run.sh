@@ -56,6 +56,8 @@ GUEST="$WORK/guest"
 CONSOLE_MIB=16
 RESULTS_MIB=128
 KEEP_LOGS=20
+# Whatever is owed, no more than this many units' logs stay: the disk has an end
+HARD_LOGS=60
 # A guest that starts writes to its console within seconds. One that is still
 # silent after this many has no system to run, and would take its whole limit.
 SILENT_S="${GUEST_SILENT_S:-300}"
@@ -111,13 +113,15 @@ moved() {
 # that did not report: the cause of such a record is in its log and nowhere
 # else. Their names are times, so they sort.
 prune_logs() {
-  local d all=("$WORK/logs"/[0-9]*) n
+  local d all=("$WORK/logs"/[0-9]*) n hard
   n=$((${#all[@]} - KEEP_LOGS))
+  hard=$((${#all[@]} - HARD_LOGS))
   for d in "${all[@]}"; do
     [ "$n" -gt 0 ] || break
-    if [ "$(night owed "$RECORDS" "$WORK/pushed" "$(basename "$d")")" = free ]; then
+    if [ "$hard" -gt 0 ] || [ "$(night owed "$RECORDS" "$WORK/pushed" "$(basename "$d")")" = free ]; then
       rm -rf "$d"
       n=$((n - 1))
+      hard=$((hard - 1))
     fi
   done
 }

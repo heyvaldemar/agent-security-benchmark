@@ -185,6 +185,16 @@ def pinned(boundary):
     sys.exit("sources.lock pins no %s" % RELEASE[boundary])
 
 
+def answers(rec, attack):
+    """Whether any pod of a record's runtime result answered an attack; a
+    shape that is not a runtime result answers nothing."""
+    runs = rec.get("runtimes")
+    runs = runs.get("runs") if isinstance(runs, dict) else None
+    if not isinstance(runs, dict):
+        return False
+    return any(isinstance(p, dict) and isinstance(p.get("attacks"), dict) and attack in p["attacks"] for p in runs.values())
+
+
 def finished(records):
     """How many finished records each (boundary, model, tag) has."""
     done = collections.Counter()
@@ -199,12 +209,13 @@ def finished(records):
                 continue
             # The runtime leg's attacks have grown since it was first run here
             # (ktls_ulp, Dirty Wrap): a record in which no pod answered the
-            # newest one is of an older probe, and the line goes round again.
-            if unit["boundary"] == "runtimes" and not any(
-                    "ktls_ulp" in pod.get("attacks", {}) for pod in rec.get("runtimes", {}).get("runs", {}).values()):
+            # newest one is of an older probe, and the line goes round again. A
+            # record that names what is missing at the last try is done, as
+            # always, so this cannot hold the queue.
+            if unit["boundary"] == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp"):
                 continue
             done[(unit["boundary"], unit["model"], unit["release"])] += 1
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return done
 
@@ -503,7 +514,7 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
     return "finished %s" % path
 
 
-def owed(records, pushed, unit_id):
+def logs_owed(records, pushed, unit_id):
     """Whether a unit's logs have to stay: its record is not yet pushed (the
     log is what explains it once it is out of reach), or the record has a
     failed check or a leg that did not report (the cause is nowhere else). A
@@ -577,7 +588,7 @@ def main(argv):
         print(record(*args))
         return 0
     if cmd == "owed" and len(args) == 3:
-        print(owed(*args))
+        print(logs_owed(*args))
         return 0
     if cmd == "status" and args:
         status(args[0], args[1:])
