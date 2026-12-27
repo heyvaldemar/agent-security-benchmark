@@ -821,8 +821,17 @@ else:
 logs = sorted(os.listdir(os.path.join(state, "linux", "logs")))
 if len(logs) > 21 or not kept or kept[0][4:-5] not in logs:
     fail("run.sh: %d units' logs are kept" % len(logs))
-elif os.path.getsize(os.path.join(state, "linux", "logs", kept[0][4:-5], "console.log")) != 16 << 20:
-    fail("run.sh: a guest that wrote 20 MiB to its console left %d bytes" % os.path.getsize(os.path.join(state, "linux", "logs", kept[0][4:-5], "console.log")))
+else:
+    # kept compressed (run.sh gzips the console), and cut at 16 MiB before that
+    import gzip
+    console = os.path.join(state, "linux", "logs", kept[0][4:-5], "console.log.gz")
+    if not os.path.exists(console):
+        fail("run.sh: the console log was not kept compressed")
+    else:
+        with gzip.open(console, "rb") as f:
+            length = len(f.read())
+        if length != 16 << 20:
+            fail("run.sh: a guest that wrote 20 MiB to its console left %d bytes" % length)
 said = json.load(open(os.path.join(state, "linux", "status.json"), encoding="utf-8"))
 if not said["said"].startswith("finished") or "not pushed" not in said["pushed"]:
     fail("run.sh: the status says %s" % said)

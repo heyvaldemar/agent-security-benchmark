@@ -287,3 +287,4 @@
 "scripts/runtimes.py"	"            elif v[\"held\"] and a == \"ktls_ulp\" and not reached_tls"	"            elif False and not reached_tls"	"runtimes"	"a table that calls a refusal for want of kernel TLS a wall that held"
 "local/linux/night.py"	"def logs_owed(records, pushed, unit_id):"	"def owed(records, pushed, unit_id):"	"linux"	"a function of the queue that takes the name of another and breaks the unit's record"
 "local/linux/night.py"	"    if unanswered and n < TRIES:"	"    if False:"	"linux"	"a runtime record with no answer to the newest attack that counts as whole"
+"local/linux/run.sh"	"  [ ! -s \"$logs/console.log\" ] || gzip -f \"$logs/console.log\"\n"	""	"linux"	"a console log that is kept as it was, uncompressed"
