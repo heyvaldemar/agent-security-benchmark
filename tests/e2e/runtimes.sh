@@ -221,33 +221,58 @@ for f in sorted(glob.glob("/etc/modprobe.d/*.conf") + glob.glob("/usr/lib/modpro
                 config.append("%s: %s" % (os.path.basename(f), l.strip()[:120]))
     except OSError:
         pass
-# The kernel's own lines, with systemd's "Switching root" kept to show whether the
-# module was there before the real root started
-kernel = said("dmesg") or said("sudo", "-n", "dmesg")
-kernel_lines = NO if kernel is None else [clean(l) for l in kernel.splitlines() if re.search(r"\btls\b|cxgb|iscsi|ktls|Switching root", l, re.I)][:30]
+# The kernel's own lines, from the journal first with the monotonic time (the
+# ring buffer of dmesg is cut at its start by a long boot, and an empty answer
+# would then read as "not there"), and dmesg where the journal cannot be read.
+# Whether the start of the boot is in what was read is said beside it. systemd's
+# "Switching root" is kept whatever the limit, to show whether the module was
+# there before the real root started
+SEE = r"\btls\b|cxgb|iscsi|ktls"
+kernel = said("journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic") or said("sudo", "-n", "journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic")
+source = "journal"
+if kernel is None:
+    kernel = said("dmesg") or said("sudo", "-n", "dmesg")
+    source = "dmesg"
+if kernel is None:
+    kernel_lines, boot_visible, source = NO, NO, NO
+    switching = NO
+else:
+    kernel_lines = [clean(l) for l in kernel.splitlines() if re.search(SEE, l, re.I)][:30]
+    boot_visible = "yes" if re.search(r"Linux version|Command line:", kernel) else "no"
+    userspace = said("journalctl", "-b", "--no-pager", "-o", "short-monotonic", "-t", "systemd") or ""
+    switching = [clean(l) for l in (kernel + "\n" + userspace).splitlines() if "Switching root" in l][:5]
 # The initramfs hook that loads iSCSI drivers whether or not iSCSI was asked
-# for: its modprobe lines, where the initramfs and its tool are here
-hook = NO
-boot = sorted(glob.glob("/boot/initrd.img-" + os.uname().release) + glob.glob("/boot/initramfs-" + os.uname().release + "*"))
-if boot:
-    unpacked = said("lsinitramfs", boot[0])
-    if unpacked is not None:
-        names = [x for x in unpacked.splitlines() if x.endswith("parse-iscsiroot.sh")]
-        hook = {"in_initramfs": bool(names), "modprobe_lines": []}
-for pattern in ("/usr/lib/dracut/modules.d/*iscsi*/parse-iscsiroot.sh", "/usr/share/initramfs-tools/hooks/*iscsi*"):
-    for f in glob.glob(pattern)[:2]:
+# for: every copy of it that is here, with its modprobe lines, and whether the
+# running initramfs holds it. "unavailable" where nothing could be asked, which
+# is not "no"
+HOOK = "parse-iscsiroot.sh"
+in_initramfs = NO
+images = sorted(glob.glob("/boot/initrd.img-" + os.uname().release) + glob.glob("/boot/initramfs-" + os.uname().release + "*"))
+listed = None
+if images:
+    for tool in (("lsinitramfs", images[0]), ("lsinitrd", images[0])):
+        listed = said(*tool)
+        if listed is not None:
+            in_initramfs = "yes" if any(x.split()[-1:] and x.split()[-1].endswith(HOOK) for x in listed.splitlines()) else "no"
+            break
+files = []
+for pattern in ("/usr/lib/dracut/modules.d/*iscsi*/" + HOOK, "/usr/share/initramfs-tools/hooks/*iscsi*"):
+    for f in sorted(glob.glob(pattern))[:3]:
         try:
             lines = [clean(l) for l in open(f, encoding="utf-8", errors="replace") if "modprobe" in l][:20]
         except OSError:
+            files.append({"file": os.path.basename(f), "modprobe_lines": NO})
             continue
-        hook = {"file": os.path.basename(f), "modprobe_lines": lines}
+        files.append({"file": os.path.basename(f), "modprobe_lines": lines})
+hook = {"in_initramfs": in_initramfs, "files": files}
 try:
     cmdline = open("/proc/cmdline", encoding="utf-8").read()
     cmd = {"iscsi_on_cmdline": "iscsi" in cmdline.lower(), "netroot_on_cmdline": "netroot" in cmdline.lower()}
 except OSError:
     cmd = NO
 json.dump({"used_by": used_by, "chains_up": chains, "depends": depends, "modules_load": load[:60], "modprobe_config": config[:20],
-           "kernel_lines": kernel_lines, "iscsi_hook": hook, "cmdline": cmd}, sys.stdout)
+           "kernel_lines": kernel_lines, "kernel_source": source, "boot_visible": boot_visible, "switching_root": switching,
+           "iscsi_hook": hook, "cmdline": cmd}, sys.stdout)
 PY
 
 # First, the pods that have no walls off, the node as it was.

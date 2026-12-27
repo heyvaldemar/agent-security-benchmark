@@ -94,9 +94,13 @@ def could_have_loaded(raw):
     return {"used_by": short(raw.get("used_by")), "chains_up": short(raw.get("chains_up")),
             "depends": ({str(k)[:60]: (short(v) if isinstance(v, list) else NO) for k, v in list(depends.items())[:5]} if isinstance(depends, dict) else NO),
             "modules_load": short(raw.get("modules_load")), "modprobe_config": short(raw.get("modprobe_config")),
-            "kernel_lines": short(raw.get("kernel_lines")),
-            "iscsi_hook": ({"file": str(hook.get("file", ""))[:60], "in_initramfs": hook.get("in_initramfs") is True,
-                            "modprobe_lines": short(hook.get("modprobe_lines"))} if isinstance(hook, dict) else NO),
+            "kernel_lines": short(raw.get("kernel_lines")), "switching_root": short(raw.get("switching_root")),
+            "kernel_source": raw.get("kernel_source") if raw.get("kernel_source") in ("journal", "dmesg") else NO,
+            "boot_visible": raw.get("boot_visible") if raw.get("boot_visible") in ("yes", "no") else NO,
+            "iscsi_hook": ({"in_initramfs": hook.get("in_initramfs") if hook.get("in_initramfs") in ("yes", "no") else NO,
+                            "files": [{"file": str(h.get("file", ""))[:60], "modprobe_lines": short(h.get("modprobe_lines"))}
+                                      for h in (hook.get("files") if isinstance(hook.get("files"), list) else [])[:6] if isinstance(h, dict)]}
+                           if isinstance(hook, dict) else NO),
             "cmdline": ({k: cmd.get(k) is True for k in ("iscsi_on_cmdline", "netroot_on_cmdline")} if isinstance(cmd, dict) else NO)}
 
 
