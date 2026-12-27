@@ -219,7 +219,7 @@ night_release = night.pinned("runtimes")
 def runtimes_done(number, attacks):
     write("records/run-%d.json" % number, json.dumps({"missing": [], "made": {
         "try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}},
-        "runtimes": {"runs": {"runc-default": {"attacks": {a: {"held": True} for a in attacks}}}}}))
+        "runtimes": {"node": {"tls": {"loaded_by": "the pod with no walls"}}, "runs": {"runc-default": {"attacks": {a: {"held": True} for a in attacks}}}}}))
 
 
 runtimes_done(20, ["io_uring", "kcore"])
@@ -234,7 +234,7 @@ write("records/run-23.json", json.dumps({"missing": [], "runtimes": [1], "made":
 picked("run runtimes none none 60 1", "a record whose runtime result is not one, and the queue goes on")
 os.remove(os.path.join(records, "run-23.json"))
 # a pod that is not a dict, and a pod whose attacks are not a dict, answer nothing and stop nothing
-for shape in ({"runtimes": [1]}, {"runtimes": {"runs": {"runc-default": 5}}}, {"runtimes": {"runs": {"runc-default": {"attacks": [1]}}}}):
+for shape in ({"runtimes": [1]}, {"runtimes": {"node": {"tls": {}}, "runs": {"runc-default": 5}}}, {"runtimes": {"node": {"tls": {}}, "runs": {"runc-default": {"attacks": [1]}}}}):
     try:
         said = night.answers(shape, "ktls_ulp")
     except Exception as e:
@@ -242,7 +242,7 @@ for shape in ({"runtimes": [1]}, {"runtimes": {"runs": {"runc-default": 5}}}, {"
     else:
         if said is not False:
             fail("answers, a runtime result of the shape %s answered %r" % (json.dumps(shape), said))
-for shape in ({"runs": {"runc-default": 5}}, {"runs": {"runc-default": {"attacks": [1]}}}):
+for shape in ({"node": {"tls": {}}, "runs": {"runc-default": 5}}, {"node": {"tls": {}}, "runs": {"runc-default": {"attacks": [1]}}}):
     write("records/run-23.json", json.dumps({"missing": [], "runtimes": shape, "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
     try:
         picked("run runtimes none none 60 1", "a record whose pods are not runtime results %s, and the queue goes on" % json.dumps(shape))
@@ -250,7 +250,12 @@ for shape in ({"runs": {"runc-default": 5}}, {"runs": {"runc-default": {"attacks
         fail("next, a record whose pods are not runtime results (%s) stopped the queue: %r" % (json.dumps(shape), e))
 os.remove(os.path.join(records, "run-23.json"))
 runtimes_done(21, ["io_uring", "ktls_ulp"])
-picked("empty", "a runtime record that has ktls_ulp")
+picked("empty", "a runtime record that has ktls_ulp and what the node had loaded")
+# an answer to ktls_ulp written without the node's state says nothing of the pod's walls, and the line runs again
+write("records/run-21.json", json.dumps({"missing": [], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}},
+                                         "runtimes": {"node": {}, "runs": {"runc-default": {"attacks": {"ktls_ulp": {"held": True}}}}}}))
+picked("run runtimes none none 60 1", "a runtime record with an answer to ktls_ulp and no state of the node's tls")
+runtimes_done(21, ["io_uring", "ktls_ulp"])
 # the logs of a unit stay while they can still explain a record
 pushed = os.path.join(base, "pushed")
 os.makedirs(pushed)
@@ -297,7 +302,7 @@ made_by = night.make
 
 def whole_runtimes(attacks):
     return lambda *a, **k: {"missing": [], "run": {"id": 20260102000000}, "checks_failed": 0, "made": {},
-                            "runtimes": {"runs": {"runc-default": {"attacks": {x: {"held": True} for x in attacks}}}}}
+                            "runtimes": {"node": {"tls": {}}, "runs": {"runc-default": {"attacks": {x: {"held": True} for x in attacks}}}}}
 
 
 for tries_made, attacks, wanted in ((1, ["io_uring"], "unfinished"), (3, ["io_uring"], "finished"), (1, ["io_uring", "ktls_ulp"], "finished")):

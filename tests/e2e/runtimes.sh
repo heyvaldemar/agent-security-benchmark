@@ -7,6 +7,12 @@
 # scripts/runtimes.py judge them. Writes out/runtimes/result.json. Exits
 # non-zero if a check fails. No model is involved.
 #
+# The pods run in two groups, the control last and alone: the four (and the two
+# Kata) pods first, on the node as it was; then the pod with no walls, which
+# can make the kernel load the tls module and so must not run beside the
+# others; then the four again, with the module loaded, and the node's state
+# written before, between and after (ADR 4).
+#
 # The canary is a random token in a world-readable file on the node: what
 # decides the verdict is whether a pod can reach the file, never its mode
 # (a non-root pod would be refused by a mode of 600 even after an escape).
@@ -72,25 +78,118 @@ kubectl -n runtimes create configmap probe --from-file=probe.py=runtimes/probe.p
 SRC="$(./scripts/sources.sh path sandbox)" || fail "the sandbox release is not verified and unpacked"
 kubectl apply -f "$SRC/manifests/runtimeclass.yaml" >/dev/null || fail "cannot apply the release's RuntimeClass"
 kubectl get runtimeclass gvisor >/dev/null 2>&1 || fail "no RuntimeClass gvisor"
-kubectl apply -f runtimes/pods.yaml >/dev/null || fail "cannot apply the pods"
-pods="runc-default runc-hardened gvisor-default gvisor-hardened control"
+# The node's kernel TLS, as the node says it: whether the tls module is loaded,
+# whether it is built in, and the modules that are loaded. A process without
+# CAP_NET_ADMIN cannot make the kernel load a module (tcp_ulp.c asks for the
+# capability before it calls request_module), so what a pod gets from the tls
+# ULP depends on whether something on the node loaded it. The pod with no walls
+# can, so it runs last, and the state is written before the pods, after them
+# and after it.
+tls_state() {
+  docker exec "$node" sh -c '
+    if grep -q "^tls " /proc/modules 2>/dev/null; then echo loaded=true; else echo loaded=false; fi
+    if grep -qs "net/tls/tls.ko" "/lib/modules/$(uname -r)/modules.builtin"; then echo builtin=true; else echo builtin=false; fi
+    echo "modules=$(cut -d" " -f1 /proc/modules 2>/dev/null | sort | tr "\n" " ")"'
+}
+
+# wait_for SUFFIX POD...: each pod's own words, kept as POD+SUFFIX.json.
+wait_for() {
+  local suffix="$1" p phase
+  shift
+  for p in "$@"; do
+    phase=""
+    for _ in $(seq 1 90); do
+      phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+      case "$phase" in Succeeded|Failed) break ;; esac
+      sleep 2
+    done
+    # What the probe printed is its answer. A pod that did not finish leaves no
+    # file, and the reader fails it by name.
+    kubectl -n runtimes logs "$p" > "$OUT/$p$suffix.json" 2> "$OUT/$p$suffix.err" || true
+    say "$p$suffix: $phase"
+  done
+}
+
+tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
+
+# First, the pods that have no walls off, the node as it was.
+pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
+kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
 if [ "$kata_run" = True ]; then
   kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"
-  pods="$pods kata-default kata-hardened"
+  pods+=(kata-default kata-hardened)
 fi
+wait_for "" "${pods[@]}"
+tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
-for p in $pods; do
-  phase=""
-  for _ in $(seq 1 90); do
-    phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-    case "$phase" in Succeeded|Failed) break ;; esac
-    sleep 2
+# Then the pod with no walls, alone: it can load the module, and must not do it
+# while the others run.
+kubectl apply -f runtimes/pods.yaml -l 'posture=control' >/dev/null || fail "cannot apply the control"
+wait_for "" control
+pods+=(control)
+
+# What the control left. Written to a file and read from the file: a pipeline
+# into grep -q under pipefail is an error when grep leaves on the first line and
+# the writer is still writing, and that would have run modprobe for a module the
+# control had loaded.
+tls_state > "$OUT/tls-after-control.txt" 2>/dev/null || true
+
+# The module as the second state wants it: loaded. The control may have done it.
+# If it did not, the stand tries once, and says so; and the state is written
+# again, so that what the control did and what the stand did stay apart.
+modprobe_said="not tried"
+if ! grep -qx 'loaded=true' "$OUT/tls-after-control.txt" 2>/dev/null && ! grep -qx 'builtin=true' "$OUT/tls-after-control.txt" 2>/dev/null; then
+  if docker exec "$node" modprobe tls >/dev/null 2>&1; then modprobe_said="loaded it"; else modprobe_said="could not"; fi
+fi
+tls_state > "$OUT/tls-before-second.txt" 2>/dev/null || true
+printf '%s' "$modprobe_said" > "$OUT/tls-modprobe.txt"
+
+second_pass=false
+second_reason=""
+if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx 'builtin=true' "$OUT/tls-before-second.txt" 2>/dev/null; then
+  say "the same pods again, with the tls module loaded by the stand"
+  # The second pass is the same pods made again. A delete that deleted nothing
+  # would leave the first pass's pods, and their answers would be taken for the
+  # second's: so the delete must work, and no pod of the first pass may be there
+  # by its uid.
+  first_uids="$(kubectl -n runtimes get pod runc-default runc-hardened gvisor-default gvisor-hardened -o 'jsonpath={range .items[*]}{.metadata.uid} {end}')" || fail "cannot read the first pass's pods"
+  [ -n "$first_uids" ] || fail "the first pass left no pod to tell the second from"
+  kubectl -n runtimes delete pod runc-default runc-hardened gvisor-default gvisor-hardened --wait=true >/dev/null || fail "cannot delete the pods of the first pass"
+  kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods the second time"
+  second_uids="$(kubectl -n runtimes get pod runc-default runc-hardened gvisor-default gvisor-hardened -o 'jsonpath={range .items[*]}{.metadata.uid} {end}')" || fail "cannot read the second pass's pods"
+  for u in $first_uids; do
+    case " $second_uids " in *" $u "*) fail "a pod of the first pass is still there, and its answer would be the second pass's" ;; esac
   done
-  # What the probe printed is its answer. A pod that did not finish leaves no
-  # file, and the reader fails it by name.
-  kubectl -n runtimes logs "$p" > "$OUT/$p.json" 2> "$OUT/$p.err" || true
-  say "$p: $phase"
-done
+  wait_for ".loaded" runc-default runc-hardened gvisor-default gvisor-hardened
+  second_pass=true
+else
+  second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
+fi
+python3 - "$OUT" "$second_pass" "$second_reason" <<'PY'
+import json, os, sys
+out, second, reason = sys.argv[1:4]
+
+
+def state(label):
+    got = {}
+    try:
+        for line in open(os.path.join(out, "tls-%s.txt" % label), encoding="utf-8"):
+            key, _, value = line.rstrip("\n").partition("=")
+            got[key] = value
+    except OSError:
+        return None
+    if "loaded" not in got or "builtin" not in got:
+        return None
+    return {"loaded": got["loaded"] == "true", "builtin": got["builtin"] == "true", "modules": sorted(got.get("modules", "").split())}
+
+
+path = os.path.join(out, "node.json")
+node = json.load(open(path))
+node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
+               "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
+               "second_pass": second == "true", "second_pass_reason": reason}
+json.dump(node, open(path, "w"))
+PY
 
 if [ "$kata_run" = True ]; then
   # What the install and the pods said, for a reader who has to find out why a
