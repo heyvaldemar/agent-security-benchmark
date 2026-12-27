@@ -42,8 +42,12 @@ def reasons(branch, name, data, known=on_main):
         return ["%r is not a night record's name" % name]
     bad = []
     stamp = m.group(1)
-    if branch != "local-runs/%s-%s-%s-linux%s" % (stamp[:4], stamp[4:6], stamp[6:8], stamp):
-        bad.append("the branch %s is not the one this record's name makes" % branch)
+    # A machine pushes the records of a run of its units on one branch, named for
+    # the first of them: the branch's date is its own id's, and no record on it
+    # is older than that id
+    on = re.fullmatch(r"local-runs/(\d{4})-(\d{2})-(\d{2})-linux(\d{14})", branch)
+    if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or on.group(4) > stamp:
+        bad.append("the branch %s is not that of a batch of night records that starts at or before this one" % branch)
     try:
         rec = json.loads(data.decode("utf-8"))
         run, made, legs = rec["run"], rec["made"], rec["legs"]

@@ -581,7 +581,10 @@ if good:
         if (word is None and bad) or (word and not any(word in b for b in bad)):
             fail("on arrival, %s: %s" % (name, bad or "was taken"))
     on_arrival("a good record", None)
-    on_arrival("another branch", "not the one this record's name makes", branch="local-runs/2026-12-24-a")
+    on_arrival("another branch", "not that of a batch of night records", branch="local-runs/2026-12-24-a")
+    on_arrival("a batch that starts before this record", None, branch="local-runs/2026-12-24-linux20261224040000")
+    on_arrival("a batch that starts after this record", "starts at or before", branch="local-runs/2026-12-24-linux20261224060000")
+    on_arrival("a batch whose date is not its id's", "starts at or before", branch="local-runs/2026-12-23-linux20261224040000")
     on_arrival("another name", "not a night record's name", file="run-1.json")
     on_arrival("a commit that is not main's", "not on main", known=False)
     on_arrival("another machine", "it was made on", made__where="a very fast computer")
@@ -598,10 +601,29 @@ if good:
         fail("arrived.py: lists in lists stop it where it should refuse them")
     if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
         fail("on arrival: a file of any size was read")
+run_text = read("local", "linux", "run.sh")
+if "${waiting[@]:0:25}" not in run_text or "linux$id" not in run_text:
+    fail("run.sh: the records of a run are not put on branches of up to 25, named for the oldest of them")
 workflow = read(".github", "workflows", "local-runs.yml")
 order = [workflow.find(x) for x in ("local/push.sh --check", "python3 local/arrived.py", "cosign sign-blob", "cosign verify-blob", "git push -q")]
 if -1 in order or order != sorted(order) or re.search(r"pull_request|workflow_run|git checkout|push -q -f|--force", code(workflow)):
     fail("local-runs.yml: it signs or pushes before it has checked, checks out what arrived, or runs for a pull request")
+# two jobs: what reads another repository's branches can write nothing and sign nothing, and what signs
+# takes only words that have passed their patterns, from an artifact and not from the other repository
+first, _, rest = code(workflow).partition("\n  sign:")
+if not rest or re.search(r"id-token|contents: write|cosign|git push|GITHUB_TOKEN|GH_TOKEN", first) or "contents: read" not in first or "ls-remote" not in first:
+    fail("local-runs.yml: the job that reads the other repository can write, sign or hold a token")
+second = rest.partition("\n  refusals:")[0]
+if re.search(r"ls-remote[^\n]*RECEIVER|fetch[^\n]*RECEIVER|RECEIVER", second) or "id-token: write" not in second or "download-artifact" not in second:
+    fail("local-runs.yml: the job that signs reads the other repository itself, or does not take what the first handed over")
+if second.count("=~") < 3 or "[[ \"$idx\" =~" not in second:
+    fail("local-runs.yml: the job that signs puts a word of the artifact in a command before it has held it to its pattern")
+if any(code(workflow).count(w) < 2 for w in ("MAX_RECORDS", "MAX_BYTES", "MAX_BRANCHES", "MAX_FILES_IN_A_BRANCH", "RECORD_BYTES")):
+    fail("local-runs.yml: a run has no limit on what it takes from the other repository")
+if "arrived.py" not in first or "arrived.py" not in second:
+    fail("local-runs.yml: a record is not held to arrived.py by both the job that reads and the job that signs")
+if "agent-security-benchmark-records" not in workflow:
+    fail("local-runs.yml: it does not read the records repository")
 
 # --- the guest ---------------------------------------------------------------
 lock = [l.split() for l in read("local", "linux", "guest.lock").splitlines() if l.strip() and not l.startswith("#")]
@@ -886,7 +908,7 @@ os.unlink(os.path.join(base, "nft-fails"))
 shutil.rmtree(os.path.join(state, "linux", "tries"))
 if os.path.exists(ORDER_LOG):
     os.unlink(ORDER_LOG)
-kept = night_run("a unit", 0, "there is no ssh host entry asb-github", 1)
+kept = night_run("a unit", 0, "there is no ssh host entry asb-records", 1)
 if not os.path.exists(os.path.join(base, "qemu-args")):
     fail("run.sh: no guest was started")
 else:
@@ -952,7 +974,7 @@ subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output
 write("ssh-says", "hostname github.com\n")
 # in the environment and not in a git config file: push.sh ignores the user's own
 REWRITE = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
-           "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
+           "GIT_CONFIG_VALUE_0": "git@asb-records:heyvaldemar/agent-security-benchmark-records.git"}
 names_check = write("names-ok.sh", "#!/bin/sh\nexit 0\n", 0o700)
 night_run("no names check", 1, "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set", 1)
 write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\n")

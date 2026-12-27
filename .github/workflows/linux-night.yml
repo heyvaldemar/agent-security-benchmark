@@ -185,7 +185,7 @@ jobs:
             if pgrep -x "$p" > /dev/null; then echo "$p is still running"; exit 1; fi
           done
           test -z "$(docker ps -aq)"
-          grep -q 'no ssh host entry asb-github' "$state/linux/status.json"
+          grep -q 'no ssh host entry asb-records' "$state/linux/status.json"
           ./local/linux/install.sh --remove
           test ! -e ~/.config/systemd/user/asb-night.timer
 

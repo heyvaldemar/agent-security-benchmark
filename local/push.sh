@@ -5,13 +5,14 @@
 #   push.sh BRANCH FILE...         commit FILE... on a fresh history and push it
 #                                  to BRANCH, once, without force
 #
-# The deploy key behind the `asb-github` host entry can write every branch the
-# repository's rulesets leave open, and two of those, `status` and
-# `dependabot/**`, are written by Actions and Dependabot and cannot be closed
-# to the key. So the job closes them itself: BRANCH must be
-# local-runs/<UTC date>-<word>, and nothing else is ever pushed: not main, not
-# status, not dependabot, not a tag. The key's path is not in this file: ssh
-# reads it from its own configuration.
+# The records go to a repository that holds nothing else
+# (heyvaldemar/agent-security-benchmark-records), through the ssh host entry
+# `asb-records`, whose key opens that repository and none other: a key on the
+# benchmark's own repository is not held by its rulesets (ADR 7). A key can
+# still write every branch of the records repository, so the job closes them
+# itself: BRANCH must be local-runs/<UTC date>-<word>, with up to 25 files, and
+# nothing else is ever pushed: not main, not a tag. The key's path is not in
+# this file: ssh reads it from its own configuration.
 #
 # What may be pushed is a record the leg made: a regular file, not a link, in
 # the records directory (RECORDS_DIR, default
@@ -28,7 +29,8 @@
 
 set -eu
 
-REMOTE="git@asb-github:heyvaldemar/agent-security-benchmark.git"
+REMOTE="git@asb-records:heyvaldemar/agent-security-benchmark-records.git"
+MOST=25
 PATTERN='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]{1,40}$'
 NAME='^run-[0-9]{1,20}\.json(\.sigstore\.json)?$'
 records="${RECORDS_DIR:-$HOME/.local/state/agent-security-benchmark/records}"
@@ -48,6 +50,7 @@ fi
 branch="${1:-}"
 [ $# -ge 2 ] || { echo "usage: push.sh BRANCH FILE..." >&2; exit 2; }
 shift
+[ $# -le "$MOST" ] || { echo "refused: $# files, and at most $MOST go on one branch" >&2; exit 1; }
 branch_ok "$branch" || { echo "refused: $branch is not local-runs/<date>-<word>" >&2; exit 1; }
 [ -x "${NAMES_CHECK:-}" ] && [ -f "$NAMES_CHECK" ] || { echo "refused: NAMES_CHECK is not an executable file" >&2; exit 1; }
 

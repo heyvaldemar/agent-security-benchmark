@@ -237,7 +237,7 @@ guest() {
 # Every record not pushed yet, by local/push.sh and its rules, each on a
 # branch of its own. Prints one line for the status.
 push_waiting() {
-  local f base id waiting=() sent=0
+  local f base id waiting=() batch=() sent=0 total
   mkdir -p "$WORK/pushed"
   for f in "$RECORDS"/run-*.json; do
     base="$(basename "$f")"
@@ -245,24 +245,28 @@ push_waiting() {
     [ -e "$WORK/pushed/$base" ] || waiting+=("$f")
   done
   [ ${#waiting[@]} -gt 0 ] || { echo "nothing waits to be pushed"; return; }
-  if ! ssh -G asb-github 2>/dev/null | grep -qx 'hostname github.com'; then
-    echo "not pushed: ${#waiting[@]} record(s) wait here, there is no ssh host entry asb-github"
+  total=${#waiting[@]}
+  if ! ssh -G asb-records 2>/dev/null | grep -qx 'hostname github.com'; then
+    echo "not pushed: ${#waiting[@]} record(s) wait here, there is no ssh host entry asb-records"
     return
   fi
   if ! { [ -f "${NAMES_CHECK:-}" ] && [ -x "$NAMES_CHECK" ] && [ -n "${LOCAL_RUNNER_EMAIL:-}" ]; }; then
     echo "not pushed: ${#waiting[@]} record(s) wait here, NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set"
     return
   fi
-  for f in "${waiting[@]}"; do
-    base="$(basename "$f")"
+  # Up to 25 records on one branch, named for the oldest of them
+  while [ ${#waiting[@]} -gt 0 ]; do
+    batch=("${waiting[@]:0:25}")
+    waiting=("${waiting[@]:25}")
+    base="$(basename "${batch[0]}")"
     id="${base//[!0-9]/}"
     if RECORDS_DIR="$RECORDS" LOCAL_RUNNER_NAME=linux-runner GIT_SSH_COMMAND="ssh -oBatchMode=yes" \
-        sh "$ROOT/local/push.sh" "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "$f" >&2; then
-      : >"$WORK/pushed/$base"
-      sent=$((sent + 1))
+        sh "$ROOT/local/push.sh" "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "${batch[@]}" >&2; then
+      for f in "${batch[@]}"; do : >"$WORK/pushed/$(basename "$f")"; done
+      sent=$((sent + ${#batch[@]}))
     fi
   done
-  echo "pushed $sent of ${#waiting[@]} record(s) that waited"
+  echo "pushed $sent of $total record(s) that waited"
 }
 
 mkdir -p "$WORK" "$RECORDS"
