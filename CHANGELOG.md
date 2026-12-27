@@ -34,6 +34,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The claim that the repository's rulesets fence a machine's deploy key to `local-runs/**` was wrong: a probe on 27 December pushed a branch outside them, as a bypass of the owner who added the key. ADR 5, ADR 7 and the new-machine page say so, and the steps that made a key are withdrawn until records go to a repository the machines' keys can write and this one's code is not in.
 - The guest of the night leg runs the legs with a runner's umask, 0022. On the first workstation every try of the three Cypress units stopped at the release's model build: Ubuntu gives its user 0002, so the downloaded model file was 0664, the image keeps that mode, and its digest was not the one the release pins. The same other digest was then made on a runner by the umask alone ([run 51809594045](https://github.com/heyvaldemar/cypress-cloud-triage-agent/actions/runs/51809594045)), and the release's own script is fixed in cypress-cloud-triage-agent#23. The units through the sandbox hold their model image to no digest, only the file inside it to its sha256, and ran. The `linux` check asks for the line, and a plant takes it away.
 
 ## [1.0.0] - 2026-12-07
