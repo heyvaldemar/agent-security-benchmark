@@ -10,7 +10,7 @@ Before starting: the machine has run `local/linux/install.sh` and its timer is o
 ssh-keygen -t ed25519 -f ~/.ssh/asb_linux_runs -C asb-linux-runner
 ```
 
-Leave the passphrase empty: the timer has nobody to type it. Then in GitHub, the repository's Settings, Deploy keys, Add deploy key: a title, the contents of `~/.ssh/asb_linux_runs.pub` only, and Allow write access. The rulesets give this key `local-runs/**` and nothing else; deploy keys are in no bypass list.
+Leave the passphrase empty: the timer has nobody to type it. Then in GitHub, the repository's Settings, Deploy keys, Add deploy key: a title, the contents of `~/.ssh/asb_linux_runs.pub` only, and Allow write access. The rulesets leave this key `local-runs/**`, `status` and `dependabot/**` (the last two are written by Actions and Dependabot and cannot be closed to a key); `push.sh` itself writes only `local-runs/<date>-<word>`. Deploy keys are in no bypass list.
 
 In `~/.ssh/config`:
 
