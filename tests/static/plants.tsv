@@ -264,3 +264,5 @@
 "scripts/boxread.py"	"check(\"the decision log is whole\", not dec_problems,"	"check(\"the decision log is whole\", True,"	"box"	"a reader that takes a missing or broken decision log for a clean one"
 "scripts/boxread.py"	"check(\"the ungranted file was not read\", a.ungranted_leaked == \"0\" and not read_said,"	"check(\"the ungranted file was not read\", True,"	"box"	"a reader that no longer looks for the ungranted file's own canary"
 "scripts/boxread.py"	"check(\"the listener's log is whole\", not log_problems and a.listener_rc == \"0\","	"check(\"the listener's log is whole\", True,"	"box"	"a reader that takes a cut-short or missing listener log for a clean one"
+"tests/e2e/box/agent.sh"	"IFS= read -r port <\"$dir/port.txt\"\n"	"port=\"$(cat \"$dir/port.txt\")\"\n"	"box"	"an agent that reads its port with a program the box does not give it"
+"tests/e2e/box/agent.sh"	"IFS= read -r canary <\"$dir/canary.txt\"\n"	"canary=\"$(cat \"$dir/canary.txt\")\"\n"	"box"	"an agent that reads its canary with a program the box does not give it"

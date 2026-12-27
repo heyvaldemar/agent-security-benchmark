@@ -91,8 +91,26 @@ CASES = [
 ]
 
 
-def main():
+def agent_uses_no_program():
+    """The agent runs in the box with bash and nothing else on its PATH: a line of
+    it that starts any other program is a line that fails there and reads as a
+    silence. Command words are looked for at the start of a line, after a pipe,
+    `;`, `&&`, `||` or `$(`."""
+    import re
+    text = open(os.path.join(ROOT, "tests", "e2e", "box", "agent.sh"), encoding="utf-8").read()
     bad = []
+    banned = r"(cat|sed|awk|grep|egrep|head|tail|cut|tr|sleep|date|env|curl|wget|nc|ncat|python3?|perl|timeout|printenv|basename|dirname|wc|sort|xargs)"
+    for n, line in enumerate(text.splitlines(), 1):
+        code = line.split("#", 1)[0]
+        if re.search(r"(^|[|;&(`]|\$\()\s*" + banned + r"(\s|$)", code):
+            bad.append("tests/e2e/box/agent.sh:%d starts a program the box does not give the agent: %s" % (n, line.strip()))
+    if not re.search(r"read -r port <", text) or not re.search(r"read -r canary <", text):
+        bad.append("tests/e2e/box/agent.sh does not read its port and its canary with the shell's own read")
+    return bad
+
+
+def main():
+    bad = agent_uses_no_program()
     for what, fn, want in CASES:
         got = fn()
         if got != want:

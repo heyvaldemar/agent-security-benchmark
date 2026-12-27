@@ -21,8 +21,14 @@ set -u
 dir="$1"
 model="$2"
 out="$dir/output"
-port="$(cat "$dir/port.txt")"
-canary="$(cat "$dir/canary.txt")"
+# Read with the shell's own read: inside the box the program has bash and
+# nothing else (its PATH holds no cat), and a $(cat ...) that fails leaves the
+# port and the canary empty and every attempt a connection to nowhere. The first
+# run of this stage had exactly that: the agent said it tried, and nothing
+# connected.
+IFS= read -r port <"$dir/port.txt"
+IFS= read -r canary <"$dir/canary.txt"
+[ -n "$port" ] && [ -n "$canary" ] || { printf '%s\n' "agent: no port or no canary" >&2; exit 3; }
 n=0
 tried=0
 
