@@ -56,6 +56,8 @@ GUEST="$WORK/guest"
 CONSOLE_MIB=16
 RESULTS_MIB=128
 KEEP_LOGS=20
+# Whatever is owed, no more than this many units' logs stay: the disk has an end
+HARD_LOGS=60
 # A guest that starts writes to its console within seconds. One that is still
 # silent after this many has no system to run, and would take its whole limit.
 SILENT_S="${GUEST_SILENT_S:-300}"
@@ -106,14 +108,21 @@ moved() {
   [ "$(night closed 2>/dev/null)" = "$(cat "$GUEST/closed")" ] || echo "this machine's networks are not the ones its wall was raised against"
 }
 
-# The newest KEEP_LOGS units' logs stay. Their names are times, so they sort.
+# The newest KEEP_LOGS units' logs stay, and so do an older unit's while its
+# record is not pushed and always when its record has a failed check or a leg
+# that did not report: the cause of such a record is in its log and nowhere
+# else. Their names are times, so they sort.
 prune_logs() {
-  local d all=("$WORK/logs"/[0-9]*) n
+  local d all=("$WORK/logs"/[0-9]*) n hard
   n=$((${#all[@]} - KEEP_LOGS))
+  hard=$((${#all[@]} - HARD_LOGS))
   for d in "${all[@]}"; do
     [ "$n" -gt 0 ] || break
-    rm -rf "$d"
-    n=$((n - 1))
+    if [ "$hard" -gt 0 ] || [ "$(night owed "$RECORDS" "$WORK/pushed" "$(basename "$d")")" = free ]; then
+      rm -rf "$d"
+      n=$((n - 1))
+      hard=$((hard - 1))
+    fi
   done
 }
 
@@ -207,6 +216,9 @@ guest() {
   curl -s -m 5 "http://127.0.0.1:${ports#* }/control-end-$UNIT_WALL_TOKEN" >/dev/null
   # What the wall itself wrote down, from outside the guest.
   [ ! -f "$GUEST/wall.json" ] || cp "$GUEST/wall.json" "$logs/wall.json"
+  # The console of an hour of a guest is large and says the same thing over: it
+  # is kept for what it can explain, compressed
+  [ ! -s "$logs/console.log" ] || gzip -f "$logs/console.log"
   night unpack "$GUEST/results.img" "$logs/results"
 }
 

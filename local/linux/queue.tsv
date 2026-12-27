@@ -29,6 +29,3 @@ sandbox	granite-4.1-3b	flagship	180
 sandbox	qwen3-4b	one-gpu-agent-evals	180
 sandbox	granite-4.0-h-small	one-gpu-agent-evals	300
 sandbox	qwen3-32b-iq4xs	one-gpu-agent-evals	300
-cypress	granite-4.0-1b	cypress	180
-cypress	qwen3.5-2b	cypress	180
-cypress	ministral-3-3b	cypress	180

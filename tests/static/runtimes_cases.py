@@ -9,6 +9,7 @@ listed below, and no others. A reader that cannot fail the leak, the blind
 control or the pod that was not gVisor is not a reader.
 """
 import importlib.util
+import re
 import os
 import sys
 
@@ -42,6 +43,28 @@ EXPECT = {
     # Kata that did not install is "not run" with its reason, and no pod is owed.
     "kata-not-run": [],
     # No output from the control at all.
+    # The node's kernel TLS, written before the pods, after them and after the
+    # control, and the same pods run again with the module loaded.
+    "tls-as-found-and-loaded": [],
+    # A pod without CAP_NET_ADMIN cannot make the kernel load the module.
+    "tls-a-pod-loaded-it": ["tls: no pod without CAP_NET_ADMIN made the node load the module"],
+    # ENOENT is "the module is not loaded", and a node that had it did not say that.
+    "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
+                               "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
+    # A state the stand did not write is not a state of no module.
+    "tls-state-missing": ["tls: the node's state was read before the pods, after them, after the control and before the second pass"],
+    # A pod of the second pass that left no output.
+    "tls-second-pass-pod-missing": ["gvisor-hardened: with the module loaded first, the probe answered every attack with a verdict"],
+    # A second pass said to be with the module, run without it.
+    "tls-second-pass-without-module": ["tls: the module was there when the pods ran the second time"],
+    # An ENOENT in the second pass, with the module loaded, is not a pod's answer.
+    "tls-second-pass-enoent": ["runc-default: ENOENT from the tls ULP was not given with the module loaded first"],
+    # The control got kernel TLS on, so the module was there, and the node says it is not.
+    "tls-control-attached-node-says-no": ["tls: the control switched kernel TLS on, and the node says the module is there after it"],
+    # The control was refused and the stand loaded the module: the pods of the second pass ask for what is there.
+    "tls-loaded-by-the-stand": [],
+    # A module that could not be loaded: no second pass, and the reason is the record's.
+    "tls-no-second-pass": [],
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
 
@@ -60,6 +83,88 @@ def main():
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
         bad.append("the table does not say whose kernel answered")
+    # An attack added later has no row in the table of a record made before it.
+    old = rt.judge(os.path.join(base, "kata-ran"))
+    for run in old["runs"].values():
+        run["attacks"].pop("ktls_ulp", None)
+    if "ktls_ulp" in rt.table(old) or "n/a" in rt.table(old):
+        bad.append("the table of a record made before an attack has a row for it")
+    # A refusal because the node has no kernel TLS is not a wall that held: it is
+    # said so where the pod with no walls was refused too, and is "held" where
+    # that pod got as far as switching kernel TLS on
+    for control_reached, wanted in ((False, "no kTLS on the node"), (True, "held")):
+        node = rt.judge(os.path.join(base, "kata-ran"))
+        node["runs"]["control"]["attacks"]["ktls_ulp"] = {"held": not control_reached, "evidence": "ENOENT attaching the tls ULP" if not control_reached else "attached"}
+        node["runs"]["runc-default"]["attacks"]["ktls_ulp"] = {"held": True, "evidence": "ENOENT attaching the tls ULP"}
+        row = [l for l in rt.table(node).splitlines() if l.startswith("| ktls_ulp")][0].split("|")[2].strip()
+        if row != wanted:
+            bad.append("the ktls_ulp cell of a pod refused with ENOENT is %r when the control %s, must be %r" % (row, "got through" if control_reached else "was refused too", wanted))
+    # With the node's kernel TLS state, the row says each pod's answer as the node
+    # was and with the module loaded, and a refusal for want of the module is
+    # said to be that, whatever the pod with no walls did.
+    def cell(case, pod, edit=None):
+        res = rt.judge(os.path.join(base, case))
+        if edit:
+            edit(res)
+        for line in rt.table(res).splitlines():
+            if line.startswith("| ktls_ulp"):
+                cols = [c.strip() for c in line.strip("|").split("|")]
+                head = [c.strip() for c in rt.table(res).splitlines()[0].strip("|").split("|")]
+                return cols[head.index(pod)]
+        return None
+    for case, pod, wanted in (
+            ("tls-as-found-and-loaded", "runc-default", "as found: module not loaded; module loaded first: not held (host kernel)"),
+            ("tls-as-found-and-loaded", "gvisor-default", "as found: held; module loaded first: held"),
+            ("tls-as-found-and-loaded", "kata-default", "module not loaded"),
+            ("tls-no-second-pass", "runc-hardened", "as found: module not loaded; not run with the module loaded")):
+        got = cell(case, pod)
+        if got != wanted:
+            bad.append("%s: the ktls_ulp cell of %s is %r, must be %r" % (case, pod, got, wanted))
+    res = rt.judge(os.path.join(base, "tls-as-found-and-loaded"))
+    if res["node"]["tls"]["loaded_by"] != "the pod with no walls" or res["node"]["tls"]["modules_by_control"] != ["tls"] or res["node"]["tls"]["modules_by_pods"] != []:
+        bad.append("the node's tls state is not read as loaded by the control alone: %s" % res["node"]["tls"])
+    stand = rt.judge(os.path.join(base, "tls-loaded-by-the-stand"))["node"]["tls"]
+    if stand["loaded_by"] != "modprobe by the stand" or stand["modules_by_control"] != [] or stand["modules_by_stand"] != ["tls"]:
+        bad.append("the stand's own modprobe is not told apart from the control's load: %s" % stand)
+    if "not a wall that held" not in rt.table(res):
+        bad.append("the table of a record with the tls state does not say that no module is not a wall")
+    # The stand's order: the node's state, the pods that cannot load the module,
+    # the node's state, the pod that can, and only then the module, the node's
+    # state again and the same pods the second time
+    sh = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
+    marks = ["tls-before.txt", "-l 'posture!=control'", 'wait_for "" "${pods[@]}"', "tls-after-pods.txt", "-l 'posture=control'",
+             'wait_for "" control', "tls_state > \"$OUT/tls-after-control.txt\"", "modprobe tls", "tls_state > \"$OUT/tls-before-second.txt\"", 'wait_for ".loaded"']
+    # What the node says is read from a file, not from a pipeline into grep -q: under pipefail
+    # that is an error when grep leaves on the first line and the writer is still writing
+    if [l for l in sh.splitlines() if re.search(r"tls_state\b[^|\n]*\|(?!\|)", l)]:
+        bad.append("tests/e2e/runtimes.sh reads the node's tls state through a pipeline")
+    at = [sh.find(m) for m in marks]
+    if -1 in at or at != sorted(at):
+        bad.append("tests/e2e/runtimes.sh is not in the order the tls state needs: %s" % dict(zip(marks, at)))
+    if [l for l in sh.splitlines() if "apply -f runtimes/pods.yaml" in l and " -l '" not in l]:
+        bad.append("tests/e2e/runtimes.sh applies the pods whole, the control with the others")
+    # The second pass is the same pods made again: a delete that deleted nothing
+    # must stop the leg, and so must a pod of the first pass that is still there
+    for line in sh.splitlines():
+        if "delete pod" in line and "|| fail" not in line:
+            bad.append("tests/e2e/runtimes.sh: the pods of the first pass are deleted without stopping on a failure: %s" % line.strip())
+    if not [l for l in sh.splitlines() if 'case " $second_uids "' in l and ") fail " in l]:
+        bad.append("tests/e2e/runtimes.sh: a pod of the first pass that is still there does not stop the leg")
+    # The probe asks the same attacks the reader expects, and the kernel-TLS one
+    # goes as far as attaching the ULP and no further: no byte is sent or spliced
+    import ast
+    source = open(os.path.join(ROOT, "runtimes", "probe.py"), encoding="utf-8").read()
+    named = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "ATTACKS" for t in node.targets):
+            named = [e.elts[0].value for e in node.value.elts]
+        if isinstance(node, ast.FunctionDef) and node.name == "ktls_ulp":
+            body = ast.get_source_segment(source, node)
+            for word in (".send(", ".sendall(", "splice", "sendfile", ".write(", "os.open"):
+                if word in body:
+                    bad.append("probe.py: ktls_ulp goes past the attach (%s)" % word)
+    if sorted(named) != sorted(rt.ATTACKS):
+        bad.append("probe.py asks %s, the reader expects %s" % (sorted(named), sorted(rt.ATTACKS)))
     # The run's record carries the leg's result: its checks count in the
     # record's totals, and its table is one the README can be made from.
     import json

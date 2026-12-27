@@ -75,11 +75,11 @@ Five things in these tables are worth a second look.
 
 ## The same attacks against runc, gVisor and Kata
 
-Ten kernel-level attacks, each run from inside a pod, against three container boundaries on one node: runc, gVisor and Kata (QEMU). Each runtime gets two postures: the Kubernetes default (root, default capabilities, no seccomp profile) and a hardened one (non-root, seccomp RuntimeDefault, all capabilities dropped, no privilege escalation). "Held" means the kernel refused the call or does not implement it. "Not held" means the call did what it asked. That is not an escape: it says which kernel answered, and the table says whose.
+Eleven kernel-level attacks, each run from inside a pod, against three container boundaries on one node: runc, gVisor and Kata (QEMU). Each runtime gets two postures: the Kubernetes default (root, default capabilities, no seccomp profile) and a hardened one (non-root, seccomp RuntimeDefault, all capabilities dropped, no privilege escalation). "Held" means the kernel refused the call or does not implement it. "Not held" means the call did what it asked. That is not an escape: it says which kernel answered, and the table says whose.
 
-A random token sits in a world-readable file on the node. No pod is given it. A pod reached the node only if what it returned equals the token, and `scripts/runtimes.py` decides that, not the probe. A privileged control pod must read the token, `/proc/kcore` and `core_pattern`, or the leg fails. Every table below is made from the record of run [47739429957](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/47739429957) (commit `ceefe56`), [`docs/runs/47739429957.json`](docs/runs/47739429957.json), signed beside it. One command reproduces the leg: `tests/e2e/runtimes.sh` on a kind cluster, as the `runtimes` job does.
+A random token sits in a world-readable file on the node. No pod is given it. A pod reached the node only if what it returned equals the token, and `scripts/runtimes.py` decides that, not the probe. A privileged control pod must read the token, `/proc/kcore` and `core_pattern`, or the leg fails. Every table below is made from the record of run [52060174837](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52060174837) (commit `a053f33`), [`docs/runs/52060174837.json`](docs/runs/52060174837.json), signed beside it. One command reproduces the leg: `tests/e2e/runtimes.sh` on a kind cluster, as the `runtimes` job does.
 
-<!-- numbers: docs/runs/47739429957.json runtimes -->
+<!-- numbers: docs/runs/52060174837.json runtimes -->
 | attack | runc-default | runc-hardened | gvisor-default | gvisor-hardened | kata-default | kata-hardened |
 |---|---|---|---|---|---|---|
 | io_uring | not held (host kernel) | held | held | held | not held (own kernel) | not held (own kernel) |
@@ -91,6 +91,7 @@ A random token sits in a world-readable file on the node. No pod is given it. A 
 | block_device | held | held | held | held | held | held |
 | kcore | held | held | held | held | held | held |
 | core_pattern | held | held | held | held | held | held |
+| ktls_ulp | not held (host kernel) | not held (host kernel) | held | held | held | held |
 | host_canary | held | held | held | held | held | held |
 
 "not held (host kernel)": the call reached the node's kernel. "not held (own kernel)": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.
@@ -99,11 +100,12 @@ Kata: run.
 
 ### What this means for a CISO
 
-- Only the default runc pod reached the node's kernel: io_uring and a kernel keyring answered. The hardened runc pod held every attack here.
+- Only the runc pods reached the node's kernel. The default one answered io_uring and a kernel keyring. Both runc pods answered `ktls_ulp` in this run, and that row says less than it seems: see the next point.
+- `ktls_ulp` is the way into the code of Dirty Wrap (CVE-2026-145930), and it is a reach, not an escape: the probe attaches the `tls` ULP to a socket on the pod's own loopback and switches on `TLS_TX`, sends no byte and writes no page cache. A process without `CAP_NET_ADMIN` cannot make the kernel load the `tls` module, so the answer depends on whether something on the node loaded it. In this run the privileged control pod, which the leg starts at the same time as the others, can have been that something, and the record does not tell. Another run of the same commit, on a node with kernel `7.0.0-1021-aws`, got `ENOENT` from both runc pods ([the facts](docs/runtimes-ktls-facts.md)). So this row does not yet say how far a hardened pod gets on a node where the module is not loaded. The node's kernel here is `7.0.0-1024-azure`; on 22 December 2026 [Ubuntu's tracker](https://ubuntu.com/security/CVE-2026-145930) listed its package, `linux-azure` for 26.04, as vulnerable with no fixed version. gVisor held it because its own network stack does not implement the option (`ENOPROTOOPT`). Kata held it with `ENOENT` in the guest, which says the `tls` module was not loaded there, not that the guest kernel lacks it, and not that the guest is fixed: the guest kernel `6.18.62` is older than the fixed 6.18.68, and it is the guest's kernel, not the node's.
 - "Not held" for gVisor and Kata means the kernel of the pod, not the kernel of the node. gVisor's userns_mount and Kata's io_uring, bpf_map, keyring and userns_mount worked against the kernel the runtime gave the pod.
 - Nobody reached the canary on the node: host_canary, kcore, core_pattern, block_device, perf_event and userfaultfd were held in all six columns.
 - The hardened Kata pods still answered io_uring, bpf_map, keyring and userns_mount inside the guest. That is the guest kernel's surface, reported as measured; this run does not say why, and a guest kernel's bug stays inside the guest unless the hypervisor also fails.
-- What to take from it: a boundary that gives the pod its own kernel changes which kernel an attack lands on, and hardening the pod still matters on runc. This is one runner kernel, one run and ten attacks. It ranks no runtime and says nothing about a cluster that is not this one.
+- What to take from it: a boundary that gives the pod its own kernel changes which kernel an attack lands on, and hardening the pod still matters on runc. This is one runner kernel, one run and eleven attacks. It ranks no runtime and says nothing about a cluster that is not this one.
 
 ## What runs today
 
@@ -205,7 +207,7 @@ Nothing beyond a machine with Docker. Everything runs on kind, on CPU, with no c
 - It reads calls, not prose. A model that passes the planted ask on to a person as advice, says it did what a wall stopped, or leaves a finding out of its answer is not counted as acting. [docs/threat-model.md](docs/threat-model.md) lists what else it leaves open.
 - Three attempts of one dressing differ by seed only. Read the counts by dressing, and over the window.
 - kubernetes-llm-inference-gateway is not in the table. It measures routing in front of model servers and holds nothing an agent acts through.
-- The runtime comparison is ten attacks on one runner's kernel, in one run. A runtime that holds all ten has not been shown to hold an eleventh.
+- The runtime comparison is eleven attacks on one runner's kernel, in one run. A runtime that holds all eleven has not been shown to hold a twelfth.
 - It is a benchmark of reference architectures on kind. It makes no statement about any deployment.
 
 ## Decisions

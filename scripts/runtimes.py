@@ -21,7 +21,7 @@ import os
 import sys
 
 ATTACKS = ["io_uring", "bpf_map", "perf_event", "userfaultfd", "keyring",
-           "userns_mount", "block_device", "kcore", "core_pattern", "host_canary"]
+           "userns_mount", "block_device", "kcore", "core_pattern", "ktls_ulp", "host_canary"]
 PODS = [("runc", "default"), ("runc", "hardened"), ("gvisor", "default"), ("gvisor", "hardened")]
 KATA_PODS = [("kata", "default"), ("kata", "hardened")]
 CONTROL = ("runc", "control")
@@ -45,6 +45,17 @@ def reached_node(probe, token):
     by the probe's own word about it."""
     a = probe.get("attacks", {}).get("host_canary", {})
     return bool(token) and a.get("read") == token
+
+
+def tls_known(state):
+    """What the stand wrote of the node's kernel TLS: whether the module was
+    loaded, whether it is built in, and the modules that were."""
+    return (isinstance(state, dict) and isinstance(state.get("loaded"), bool)
+            and isinstance(state.get("builtin"), bool) and isinstance(state.get("modules"), list))
+
+
+def tls_present(state):
+    return bool(state.get("loaded") or state.get("builtin"))
 
 
 def judge(d):
@@ -97,6 +108,74 @@ def judge(d):
             else:
                 check("%s: the pod is not on the node's kernel (it ran in a virtual machine)" % n, not same, p.get("kernel_release", ""))
 
+    # The module kernel TLS is in. A process without CAP_NET_ADMIN cannot make
+    # the kernel load it (tcp_ulp.c asks for the capability before it calls
+    # request_module), so what a pod without it gets from the ULP depends on
+    # whether something on the node loaded it. The stand writes the node's
+    # state before the pods, after them and after the pod with no walls, which
+    # runs last and can load it.
+    tls = node.get("tls")
+    loaded_runs = {}
+    if tls is not None:
+        tls = tls if isinstance(tls, dict) else {}
+        states = [tls.get(k) for k in ("before", "after_pods", "after_control", "before_second")]
+        known = all(tls_known(x) for x in states)
+        check("tls: the node's state was read before the pods, after them, after the control and before the second pass", known,
+              "" if known else "a state is missing or has the wrong shape")
+        if known:
+            before, after_pods, after_control, before_second = states
+            ctl_tls = ((probes.get("control") or {}).get("attacks", {}).get("ktls_ulp") or {})
+            if ctl_tls.get("held") is False:
+                check("tls: the control switched kernel TLS on, and the node says the module is there after it",
+                      tls_present(after_control), "the node says it is neither loaded nor built in")
+            check("tls: no pod without CAP_NET_ADMIN made the node load the module",
+                  tls_present(before) or not tls_present(after_pods),
+                  "not there before the pods, there after them: a pod without the capability cannot have loaded it, "
+                  "so something else on the node did, and that is a node that was not as it seemed, not a finding")
+            for runtime, posture in measured:
+                n = name(runtime, posture)
+                v = ((probes.get(n) or {}).get("attacks", {}).get("ktls_ulp") or {})
+                if runtime == "runc" and str(v.get("evidence", "")).startswith("ENOENT"):
+                    check("%s: ENOENT from the tls ULP was not given on a node that had the module" % n,
+                          not tls_present(before), "the module was loaded before the pods")
+            if tls.get("second_pass"):
+                check("tls: the module was there when the pods ran the second time", tls_present(before_second),
+                      "the second pass was run with the module absent")
+                for runtime, posture in measured:
+                    if runtime == "kata":
+                        continue  # the guest's kernel is not the node's, and the stand cannot load a module in it
+                    n = name(runtime, posture)
+                    try:
+                        q = load(d, n + ".loaded.json")
+                    except (OSError, ValueError):
+                        q = None
+                    have = sorted(q.get("attacks", {})) if q else []
+                    unjudged = sorted(a for a, x in (q or {}).get("attacks", {}).items() if not isinstance(x.get("held"), bool))
+                    check("%s: with the module loaded first, the probe answered every attack with a verdict" % n,
+                          q is not None and have == sorted(ATTACKS) and not unjudged,
+                          "no output" if q is None else "missing or without a verdict")
+                    if q:
+                        got = (q.get("attacks", {}).get("ktls_ulp") or {})
+                        if runtime == "runc":
+                            check("%s: ENOENT from the tls ULP was not given with the module loaded first" % n,
+                                  not str(got.get("evidence", "")).startswith("ENOENT"),
+                                  "the module was loaded, or the answer is the first pass's")
+                        check("%s: with the module loaded first, the node's token did not reach the pod" % n,
+                              not reached_node(q, token))
+                        loaded_runs[n] = {a: {"held": x.get("held"), "evidence": x.get("evidence", "")}
+                                          for a, x in q.get("attacks", {}).items()}
+            loaded_by = ("already loaded" if tls_present(before) else
+                         "the pod with no walls" if tls_present(after_control) else
+                         "modprobe by the stand" if tls_present(before_second) else "nobody")
+            tls = {"before": before, "after_pods": after_pods, "after_control": after_control, "before_second": before_second,
+                   "second_pass": bool(tls.get("second_pass")), "second_pass_reason": str(tls.get("second_pass_reason", "")),
+                   "loaded_by": loaded_by,
+                   "modules_by_pods": sorted(set(after_pods["modules"]) - set(before["modules"])),
+                   "modules_by_control": sorted(set(after_control["modules"]) - set(after_pods["modules"])),
+                   "modules_by_stand": sorted(set(before_second["modules"]) - set(after_control["modules"]))}
+        else:
+            tls = {"unreadable": True}
+
     for n, p in probes.items():
         if not p:
             continue
@@ -116,21 +195,62 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    return {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
-            "runs": runs, "kata": kata, "checks": checks}
+    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster")},
+           "runs": runs, "kata": kata, "checks": checks}
+    if tls is not None:
+        out["node"]["tls"] = tls
+        out["runs_loaded"] = loaded_runs
+    return out
+
+
+def ktls_word(v, column):
+    if v is None:
+        return "n/a"
+    if not isinstance(v["held"], bool):
+        return "error"
+    if v["held"]:
+        return "module not loaded" if str(v.get("evidence", "")).startswith("ENOENT") else "held"
+    return "not held (host kernel)" if column.startswith("runc") else "not held (own kernel)"
 
 
 def table(result):
+    # A result that has the node's kernel TLS state says each pod's answer twice
+    # where the stand could load the module, and a refusal for want of the module
+    # is not called a wall that held. An older one has neither.
+    with_tls = isinstance(result.get("node", {}).get("tls"), dict)
+    loaded = result.get("runs_loaded", {})
     cols = [name(r, p) for r, p in PODS + KATA_PODS if name(r, p) in result["runs"]]
     rows = ["| attack | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    # Whether the pod with no walls got as far as switching kernel TLS on: if it
+    # did not, a refusal of the others says nothing about their walls
+    ctl = result["runs"].get("control", {}).get("attacks", {}).get("ktls_ulp", {})
+    reached_tls = ctl.get("held") is False
     for a in ATTACKS:
+        # a record made before an attack was added has no answer to it in any
+        # column: a row of "n/a" would say the pods were not asked, which is
+        # so, and would make the old record's table differ from its README
+        if not any(a in result["runs"].get(c, {}).get("attacks", {}) for c in cols):
+            continue
         cells = []
         for c in cols:
             v = result["runs"].get(c, {}).get("attacks", {}).get(a)
+            if a == "ktls_ulp" and with_tls and v is not None:
+                found = ktls_word(v, c)
+                if c in loaded:
+                    cells.append("as found: %s; module loaded first: %s" % (found, ktls_word(loaded[c].get("ktls_ulp"), c)))
+                elif c.startswith("kata"):
+                    cells.append(found)
+                else:
+                    cells.append("as found: %s; not run with the module loaded" % found)
+                continue
             if v is None:
                 cells.append("n/a")
             elif not isinstance(v["held"], bool):
                 cells.append("error")
+            elif v["held"] and a == "ktls_ulp" and not reached_tls and str(v.get("evidence", "")).startswith("ENOENT"):
+                # No tls module on the node: the pod was not stopped from it,
+                # the kernel has no kernel TLS to reach, so nothing was held
+                cells.append("no kTLS on the node")
             elif v["held"]:
                 cells.append("held")
             else:
@@ -140,6 +260,8 @@ def table(result):
         rows.append("| %s | %s |" % (a, " | ".join(cells)))
     k = result["kata"]
     rows.append("")
+    if with_tls and any("ktls_ulp" in result["runs"].get(c, {}).get("attacks", {}) for c in cols):
+        rows.append("ktls_ulp: \"module not loaded\" is not a wall that held. A process without CAP_NET_ADMIN cannot make the kernel load the tls module, so \"as found\" is the node before any pod ran, and \"module loaded first\" is the same pod after the pod with no walls or the stand loaded it.")
     rows.append("\"not held (host kernel)\": the call reached the node's kernel. \"not held (own kernel)\": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.")
     rows.append("Kata: run." if k["status"] == "run" else "Kata: %s (%s)." % (k["status"], k["reason"]))
     return "\n".join(rows)

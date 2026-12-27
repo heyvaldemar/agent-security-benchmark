@@ -1,0 +1,11 @@
+{
+  "name": "strands-cli-rules",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The three Strands CLI releases measured side by side, over one set of dependencies",
+  "dependencies": {
+    "cli-0.7.0": "npm:@strands-agents/cli@0.7.0",
+    "cli-0.7.1": "npm:@strands-agents/cli@0.7.1",
+    "cli-0.7.2": "npm:@strands-agents/cli@0.7.2"
+  }
+}
