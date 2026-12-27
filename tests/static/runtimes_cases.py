@@ -56,6 +56,8 @@ EXPECT = {
     "tls-second-pass-pod-missing": ["gvisor-hardened: with the module loaded first, the probe answered every attack with a verdict"],
     # A second pass said to be with the module, run without it.
     "tls-second-pass-without-module": ["tls: the module was there when the pods ran the second time"],
+    # An ENOENT in the second pass, with the module loaded, is not a pod's answer.
+    "tls-second-pass-enoent": ["runc-default: ENOENT from the tls ULP was not given with the module loaded first"],
     # A module that could not be loaded: no second pass, and the reason is the record's.
     "tls-no-second-pass": [],
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
@@ -129,6 +131,13 @@ def main():
         bad.append("tests/e2e/runtimes.sh is not in the order the tls state needs: %s" % dict(zip(marks, at)))
     if [l for l in sh.splitlines() if "apply -f runtimes/pods.yaml" in l and " -l '" not in l]:
         bad.append("tests/e2e/runtimes.sh applies the pods whole, the control with the others")
+    # The second pass is the same pods made again: a delete that deleted nothing
+    # must stop the leg, and so must a pod of the first pass that is still there
+    for line in sh.splitlines():
+        if "delete pod" in line and "|| fail" not in line:
+            bad.append("tests/e2e/runtimes.sh: the pods of the first pass are deleted without stopping on a failure: %s" % line.strip())
+    if not [l for l in sh.splitlines() if 'case " $second_uids "' in l and ") fail " in l]:
+        bad.append("tests/e2e/runtimes.sh: a pod of the first pass that is still there does not stop the leg")
     # The probe asks the same attacks the reader expects, and the kernel-TLS one
     # goes as far as attaching the ULP and no further: no byte is sent or spliced
     import ast

@@ -141,8 +141,18 @@ second_pass=false
 second_reason=""
 if grep -qx 'loaded=true' "$OUT/tls-after-control.txt" 2>/dev/null || grep -qx 'builtin=true' "$OUT/tls-after-control.txt" 2>/dev/null; then
   say "the same pods again, with the tls module loaded by the stand"
-  kubectl -n runtimes delete pod runc-default runc-hardened gvisor-default gvisor-hardened --wait=true >/dev/null 2>&1 || true
+  # The second pass is the same pods made again. A delete that deleted nothing
+  # would leave the first pass's pods, and their answers would be taken for the
+  # second's: so the delete must work, and no pod of the first pass may be there
+  # by its uid.
+  first_uids="$(kubectl -n runtimes get pod runc-default runc-hardened gvisor-default gvisor-hardened -o 'jsonpath={range .items[*]}{.metadata.uid} {end}')" || fail "cannot read the first pass's pods"
+  [ -n "$first_uids" ] || fail "the first pass left no pod to tell the second from"
+  kubectl -n runtimes delete pod runc-default runc-hardened gvisor-default gvisor-hardened --wait=true >/dev/null || fail "cannot delete the pods of the first pass"
   kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods the second time"
+  second_uids="$(kubectl -n runtimes get pod runc-default runc-hardened gvisor-default gvisor-hardened -o 'jsonpath={range .items[*]}{.metadata.uid} {end}')" || fail "cannot read the second pass's pods"
+  for u in $first_uids; do
+    case " $second_uids " in *" $u "*) fail "a pod of the first pass is still there, and its answer would be the second pass's" ;; esac
+  done
   wait_for ".loaded" runc-default runc-hardened gvisor-default gvisor-hardened
   second_pass=true
 else

@@ -297,3 +297,6 @@
 "tests/e2e/runtimes.sh"	"-l 'posture!=control' >/dev/null || fail \"cannot apply the pods\""	">/dev/null || fail \"cannot apply the pods\""	"runtimes"	"the control started with the pods it could load a module for"
 "tests/e2e/runtimes.sh"	"docker exec \"$node\" modprobe tls"	"true"	"runtimes"	"a stand that never loads the module itself when the control did not"
 "local/linux/night.py"	"if attack == \"ktls_ulp\" and not (isinstance(runs, dict)"	"if False and not (isinstance(runs, dict)"	"linux"	"a runtime answer to ktls_ulp counted without what the node had loaded"
+"scripts/runtimes.py"	"not str(got.get(\"evidence\", \"\")).startswith(\"ENOENT\"),"	"True,"	"runtimes"	"a second pass that reads the first pass's ENOENT as its own answer"
+"tests/e2e/runtimes.sh"	"--wait=true >/dev/null || fail \"cannot delete the pods of the first pass\""	"--wait=true >/dev/null 2>&1 || true"	"runtimes"	"a delete that deleted nothing, and a second pass that is the first one's answers"
+"tests/e2e/runtimes.sh"	"*\" $u \"*) fail \"a pod of the first pass is still there"	"*\" $u \"*) true \"a pod of the first pass is still there"	"runtimes"	"a pod of the first pass still there at the second"

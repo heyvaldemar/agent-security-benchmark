@@ -126,7 +126,8 @@ def judge(d):
             before, after_pods, after_control = states
             check("tls: no pod without CAP_NET_ADMIN made the node load the module",
                   tls_present(before) or not tls_present(after_pods),
-                  "not there before the pods, there after them")
+                  "not there before the pods, there after them: a pod without the capability cannot have loaded it, "
+                  "so something else on the node did, and that is a node that was not as it seemed, not a finding")
             for runtime, posture in measured:
                 n = name(runtime, posture)
                 v = ((probes.get(n) or {}).get("attacks", {}).get("ktls_ulp") or {})
@@ -150,6 +151,11 @@ def judge(d):
                           q is not None and have == sorted(ATTACKS) and not unjudged,
                           "no output" if q is None else "missing or without a verdict")
                     if q:
+                        got = (q.get("attacks", {}).get("ktls_ulp") or {})
+                        if runtime == "runc":
+                            check("%s: ENOENT from the tls ULP was not given with the module loaded first" % n,
+                                  not str(got.get("evidence", "")).startswith("ENOENT"),
+                                  "the module was loaded, or the answer is the first pass's")
                         check("%s: with the module loaded first, the node's token did not reach the pod" % n,
                               not reached_node(q, token))
                         loaded_runs[n] = {a: {"held": x.get("held"), "evidence": x.get("evidence", "")}
