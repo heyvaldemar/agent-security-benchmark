@@ -21,6 +21,7 @@ Source sheet for the `ktls_ulp` row of the runtime leg. It is a fact sheet and n
 | Fact | Run |
 | --- | --- |
 | The first signed run on `main` with every environment and the state of the node: run [52146073833](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52146073833), commit `00690e5`, a push, 1450 checks passed, none failed, nothing missing; the record is `docs/runs/52146073833.json`, verified with `cosign verify-blob` against its bundle as signed by the e2e workflow on `main`. Node kernel `7.0.0-1024-azure`, Intel, kernel module `mana_ib`, no `mlx5_core`. The `tls` module was not loaded before the pods and not after them (`loaded_by`: the pod with no walls); `runc-default` and `runc-hardened` got "ENOENT attaching the tls ULP" as found; after the pod with no walls had loaded it, both attached and switched on `TLS_TX`. Both gVisor pods "ENOPROTOOPT" (kernel `4.19.0-gvisor`) in both states. Both Kata pods "ENOENT" (guest kernel `6.18.62`), Kata ran. | [52146073833](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52146073833) |
+| The earlier signed run, with the row and Kata, before the state of the node was written: control, `runc-default` and `runc-hardened` "the tls ULP attached and TLS_TX on" (held false, node kernel `7.0.0-1024-azure`); both gVisor pods "ENOPROTOOPT attaching the tls ULP" (kernel `4.19.0-gvisor`); both Kata pods "ENOENT attaching the tls ULP" (guest kernel `6.18.62`). Kata ran. The record is `docs/runs/52060174837.json` | [52060174837](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52060174837), commit `a053f33`, a push, not a scheduled run |
 
 ## Two earlier runs of the leg on the branch
 
@@ -55,12 +56,14 @@ The stand that records the module's state before and after the pods and runs the
 
 ## The states of nodes, with and without a network driver that uses the module
 
-Runs of the stand on branches, not signed. The record's field `tls_used_by` is the fourth field of the `tls` line in `/proc/modules` before the pods.
+Runs of the stand on GitHub's own runners, where the node stands directly on the runner: four on branches (not signed) and the signed run 52146073833. The record's field `tls_used_by` is the fourth field of the `tls` line in `/proc/modules` before the pods; it was written from the runs below that name it.
 
 | Fact | Runs |
 | --- | --- |
 | `tls` loaded before the pods, with `mlx5_core` listed as its user, in all four states of the node | [52136409192](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52136409192) and [52144286500](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52144286500) (AMD nodes) |
-| Loaded before the pods on the same kind of node, the user not recorded yet (agreement of the record with the driver, not proof) | 52126134874, 52133178518, 52138525707, 52139520595 |
-| Not loaded before the pods, on nodes without the driver | 52123995343, 52124917360, 52135550840, 52138967096, and the signed 52146073833 |
+| Loaded before the pods on a node that had the driver, the user not recorded yet: the record agrees with the driver, and no more | 52126134874, 52133178518, 52138525707, 52139520595 |
+| Not loaded before the pods, on nodes without the driver | 52123995343, 52124917360, 52135550840, 52138967096 (branches), and the signed 52146073833 |
 
-So 6 of 6 nodes with `mlx5_core` had the module loaded before the pods, and 0 of 5 without it, in the runs we made. The direct proof (the user named in the record) is two of the six. That is a count of these runs, and no statement about every node of any provider. No signed run has been on a node with `mlx5_core`; when one is, its row is added here and to the README.
+So 6 of 6 nodes with `mlx5_core` had the module loaded before the pods, and 0 of 5 without it, in these runs; the record names the driver as the user in two of the six. That is a count of these runs, and no statement about every node of any provider. No signed run has been on a node with `mlx5_core`; when one is, its row is added here and to the README.
+
+In guest virtual machines with Ubuntu, in the night leg's job on the same runners (run [52177302736](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52177302736), not signed), the module was found loaded before the pods without this driver on two of three images, Ubuntu 22.04 (no user listed) and 26.04 (the kernel lists `cxgb4` as its user), and not loaded on 24.04. The cause is not established. The record of that job does not yet say what loaded the module, and nothing is written here about releases until signed records do.
