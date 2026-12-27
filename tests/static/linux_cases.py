@@ -226,6 +226,14 @@ write("records/run-23.json", json.dumps({"missing": [], "runtimes": [1], "made":
 picked("run runtimes none none 60 1", "a record whose runtime result is not one, and the queue goes on")
 os.remove(os.path.join(records, "run-23.json"))
 # a pod that is not a dict, and a pod whose attacks are not a dict, answer nothing and stop nothing
+for shape in ({"runtimes": [1]}, {"runtimes": {"runs": {"runc-default": 5}}}, {"runtimes": {"runs": {"runc-default": {"attacks": [1]}}}}):
+    try:
+        said = night.answers(shape, "ktls_ulp")
+    except Exception as e:
+        fail("answers, a runtime result of the shape %s raised %r" % (json.dumps(shape), e))
+    else:
+        if said is not False:
+            fail("answers, a runtime result of the shape %s answered %r" % (json.dumps(shape), said))
 for shape in ({"runs": {"runc-default": 5}}, {"runs": {"runc-default": {"attacks": [1]}}}):
     write("records/run-23.json", json.dumps({"missing": [], "runtimes": shape, "made": {"try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}}}))
     try:
