@@ -238,6 +238,23 @@ for number, wanted, why in ((20260101000001, "keep", "a record not pushed"), (20
     got = night.logs_owed(records, pushed, str(number))
     if got != wanted:
         fail("logs, %s: %r, wanted %r" % (why, got, wanted))
+# a runtime result with no answer to the newest attack is a leg that did not report, and is bounded by the tries
+made_by = night.make
+
+
+def whole_runtimes(attacks):
+    return lambda *a, **k: {"missing": [], "run": {"id": 20260102000000}, "checks_failed": 0, "made": {},
+                            "runtimes": {"runs": {"runc-default": {"attacks": {x: {"held": True} for x in attacks}}}}}
+
+
+for tries_made, attacks, wanted in ((1, ["io_uring"], "unfinished"), (3, ["io_uring"], "finished"), (1, ["io_uring", "ktls_ulp"], "finished")):
+    night.make = whole_runtimes(attacks)
+    said = night.record("none", os.path.join(base, "made-records"), tries, "runtimes", "none", "none", env={"UNIT_TRY": str(tries_made)})
+    if not said.startswith(wanted):
+        fail("record, a runtime result with %s at try %d: %r, wanted %s" % (attacks, tries_made, said, wanted))
+    if tries_made == 3 and json.load(open(os.path.join(base, "made-records", "run-20260102000000.json")))["missing"] != ["runtimes/ktls_ulp"]:
+        fail("record, the runtime record of the last try does not name what is missing")
+night.make = made_by
 write("records/run-20260101000006.json", "not json")
 if night.logs_owed(records, pushed, "20260101000006") != "keep":
     fail("logs, a record that cannot be read: they were let go")

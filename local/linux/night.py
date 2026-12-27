@@ -499,6 +499,11 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
         # legs are missing, and the queue goes on.
         rec = make(logs, boundary, model, lock, env, where or place(), results="no-results")
         rec["made"]["left_out"] = why
+    # A whole runtime record that has no answer to the newest attack is not
+    # whole: it counts as a leg that did not report, so the tries and the last
+    # try's record bound it as they bound any unit
+    if boundary == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp"):
+        rec["missing"].append("runtimes/ktls_ulp")
     if rec["missing"] and n < TRIES:
         return "unfinished %s did not report (try %d of %d)" % (", ".join(rec["missing"]), n, TRIES)
     os.makedirs(records, exist_ok=True)
