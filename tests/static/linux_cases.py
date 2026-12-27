@@ -157,6 +157,14 @@ bad = night.against_locks(write("queue.tsv", "sandbox\tnomic-embed-text-v1.5\tfl
 if not bad:
     fail("queue: a model that only embeds was taken for one an agent can ask")
 
+# night-wall.sh asks whether a command was started from what the wall printed, taken first: through a
+# pipe into grep -q under pipefail, a wall that let it start and then failed would read as "nothing started"
+nw = read("tests", "e2e", "night-wall.sh")
+if re.search(r"behind[^\n]*\|(?!\|)\s*grep", nw):
+    fail("night-wall.sh: whether the command was started is read through a pipe into grep")
+if 'said="$(behind' not in nw:
+    fail("night-wall.sh: what the wall printed is not taken before it is searched")
+
 # --- which unit is next ------------------------------------------------------
 records, tries = os.path.join(base, "records"), os.path.join(base, "tries")
 os.makedirs(records)
