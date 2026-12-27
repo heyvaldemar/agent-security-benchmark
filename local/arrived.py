@@ -13,6 +13,7 @@ not agree with itself or with this repository.
 
 Standard library only.
 """
+import datetime
 import json
 import os
 import re
@@ -26,6 +27,21 @@ WORDS = "Made on %s, pushed by `linux-runner`, signed by a workflow when it arri
 # What a record has no business carrying: an address that is not one of the
 # suite's own names, which end in .example, or a path in somebody's home.
 PRIVATE = re.compile(r"\b(?:192\.168|169\.254|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b|/home/(?!ubuntu\b)\w+|/Users/\w+")
+
+
+# A batch of up to 25 records is the work of a few nights: a record made more
+# than this long after the branch's first is not of that batch
+WINDOW_DAYS = 7
+
+
+def within_days(first, last, days):
+    """Both are UTC stamps of fourteen digits; whether last is at most days after first."""
+    try:
+        a = datetime.datetime.strptime(first, "%Y%m%d%H%M%S")
+        b = datetime.datetime.strptime(last, "%Y%m%d%H%M%S")
+    except ValueError:
+        return False
+    return datetime.timedelta(0) <= b - a <= datetime.timedelta(days=days)
 
 
 def on_main(commit):
@@ -46,8 +62,8 @@ def reasons(branch, name, data, known=on_main):
     # the first of them: the branch's date is its own id's, and no record on it
     # is older than that id
     on = re.fullmatch(r"local-runs/(\d{4})-(\d{2})-(\d{2})-linux(\d{14})", branch)
-    if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or on.group(4) > stamp:
-        bad.append("the branch %s is not that of a batch of night records that starts at or before this one" % branch)
+    if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or on.group(4) > stamp or not within_days(on.group(4), stamp, WINDOW_DAYS):
+        bad.append("the branch %s is not that of a batch of night records that starts at or before this one, and not more than %d days before it" % (branch, WINDOW_DAYS))
     try:
         rec = json.loads(data.decode("utf-8"))
         run, made, legs = rec["run"], rec["made"], rec["legs"]

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# read-records.sh - what the records repository holds that this repository has
+# not signed yet, held to what a record has to be (ADR 5, ADR 7).
+#
+#   RECEIVER=URL OWN=URL OUT=DIR read-records.sh
+#
+# Run by the first job of .github/workflows/local-runs.yml, which has no right
+# to write here and holds no identity to sign with. The branches of RECEIVER
+# are data from a key that can write anything there: nothing on them is run,
+# a name is held to its pattern before it is used, and no file is read before
+# its type and size are known. A branch is counted against the limit of a run
+# only when it holds a record nobody has signed here. What does not fit in a
+# run waits for the next.
+#
+# OUT gets manifest.tsv (number, branch, name), a directory for each number
+# with the record in it (record.json), and summary.txt.
+set -euo pipefail
+
+: "${RECEIVER:?}" "${OWN:?}" "${OUT:?}"
+ARRIVED="${ARRIVED:-local/arrived.py}"
+MAX_BRANCHES="${MAX_BRANCHES:-12}"
+MAX_FILES="${MAX_FILES_IN_A_BRANCH:-60}"
+MAX_RECORDS="${MAX_RECORDS:-40}"
+MAX_BYTES="${MAX_BYTES:-41943040}"
+RECORD_BYTES="${RECORD_BYTES:-8388608}"
+MAX_OWN_BRANCHES=500
+BRANCH='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-linux[0-9]{14}$'
+RECORD='^run-[0-9]{14}\.json$'
+# A record that is not here in full never starts a fetch of what the other
+# repository decides to send us after we asked for names only
+export GIT_NO_LAZY_FETCH=1
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/records.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$OUT"
+: > "$OUT/manifest.tsv"
+# Two remotes that may be fetched from with a filter: names first, then the files
+# of a branch that is worth them. A fetch from an address alone cannot be
+# partial, and the objects it left out would be missing from the checkout
+for r in receiver own; do
+  git remote remove "$r" 2>/dev/null || true
+done
+git remote add receiver "$RECEIVER"
+git remote add own "$OWN"
+for r in receiver own; do
+  git config "remote.$r.promisor" true
+  git config "remote.$r.partialclonefilter" blob:none
+done
+
+# What is signed here already, on any branch: a name that has a signature
+# anywhere is not signed a second time under another branch
+: > "$work/signed"
+own=0
+while read -r _ ref; do
+  own=$((own + 1))
+  [ "$own" -le "$MAX_OWN_BRANCHES" ] || { echo "this repository has more than $MAX_OWN_BRANCHES signed branches: the rest are not read"; break; }
+  if timeout 120 git fetch -q --depth 1 --filter=blob:none own "$ref"; then
+    git ls-tree --name-only FETCH_HEAD >> "$work/signed"
+  fi
+done < <(git ls-remote --heads "$OWN" 'refs/heads/local-runs/*')
+
+n=0; bytes=0; branches=0; refused=0; waiting=0
+while read -r _ ref; do
+  branch="${ref#refs/heads/}"
+  if ! [[ "$branch" =~ $BRANCH ]]; then
+    echo "refused: a branch whose name is not a batch of night records"
+    refused=$((refused + 1)); continue
+  fi
+  # Names only, first: how many files, and which of them are not signed
+  if ! timeout 120 git fetch -q --depth 1 --filter=blob:none receiver "$ref"; then
+    echo "refused: $branch could not be read"; refused=$((refused + 1)); continue
+  fi
+  git ls-tree --name-only FETCH_HEAD > "$work/names"
+  if [ "$(wc -l < "$work/names")" -gt "$MAX_FILES" ]; then
+    echo "refused: $branch holds more than $MAX_FILES files"; refused=$((refused + 1)); continue
+  fi
+  : > "$work/todo"
+  while read -r name; do
+    [[ "$name" =~ $RECORD ]] || continue
+    if grep -qxF "$name.sigstore.json" "$work/signed"; then continue; fi
+    if cut -f3 "$OUT/manifest.tsv" | grep -qxF "$name"; then
+      echo "refused: $name is on more than one branch"; refused=$((refused + 1)); continue
+    fi
+    printf '%s\n' "$name" >> "$work/todo"
+  done < "$work/names"
+  [ -s "$work/todo" ] || continue
+  branches=$((branches + 1))
+  if [ "$branches" -gt "$MAX_BRANCHES" ]; then
+    waiting=$((waiting + $(wc -l < "$work/todo"))); continue
+  fi
+  # The files, but none larger than a record may be
+  if ! timeout 300 git fetch -q --depth 1 --refetch --filter="blob:limit=$RECORD_BYTES" receiver "$ref"; then
+    echo "refused: $branch could not be read"; refused=$((refused + 1)); continue
+  fi
+  while read -r name; do
+    if [ "$n" -ge "$MAX_RECORDS" ]; then waiting=$((waiting + 1)); continue; fi
+    kind="$(git cat-file -t "FETCH_HEAD:$name" 2>/dev/null || true)"
+    size="$(git cat-file -s "FETCH_HEAD:$name" 2>/dev/null || echo 0)"
+    if [ "$kind" != blob ] || [ "$size" -le 0 ] || [ "$size" -gt "$RECORD_BYTES" ]; then
+      echo "refused: $name on $branch is not a file of the size a record is"; refused=$((refused + 1)); continue
+    fi
+    if [ "$((bytes + size))" -gt "$MAX_BYTES" ]; then waiting=$((waiting + 1)); continue; fi
+    git cat-file blob "FETCH_HEAD:$name" > "$work/record.json"
+    echo "== $branch: $name"
+    if ! python3 "$ARRIVED" "$branch" "$name" "$work/record.json"; then
+      refused=$((refused + 1)); continue
+    fi
+    n=$((n + 1)); bytes=$((bytes + size))
+    mkdir -p "$OUT/$n"
+    cp "$work/record.json" "$OUT/$n/record.json"
+    printf '%s\t%s\t%s\n' "$n" "$branch" "$name" >> "$OUT/manifest.tsv"
+  done < "$work/todo"
+done < <(git ls-remote --heads "$RECEIVER" 'refs/heads/local-runs/*')
+
+printf 'accepted=%s\nrefused=%s\nwaiting=%s\n' "$n" "$refused" "$waiting" | tee "$OUT/summary.txt"

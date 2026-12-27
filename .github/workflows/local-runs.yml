@@ -65,46 +65,10 @@ jobs:
         id: read
         env:
           OWN: https://github.com/${{ github.repository }}.git
+          OUT: accepted
         run: |
-          mkdir -p accepted
-          : > accepted/manifest.tsv
-          n=0; bytes=0; branches=0; refused=0
-          while read -r _ ref; do
-            branch="${ref#refs/heads/}"
-            sh local/push.sh --check "$branch" || { refused=$((refused + 1)); continue; }
-            branches=$((branches + 1))
-            [ "$branches" -le "$MAX_BRANCHES" ] || { echo "the rest of the branches wait for the next run"; break; }
-            # What this repository already keeps beside a signature, on the branch of the same name
-            have=""
-            if git ls-remote --exit-code --heads "$OWN" "refs/heads/$branch" >/dev/null 2>&1; then
-              git fetch -q --depth 1 "$OWN" "refs/heads/$branch"
-              have="$(git ls-tree --name-only FETCH_HEAD)"
-            fi
-            git fetch -q --depth 1 "$RECEIVER" "$ref"
-            names="$(git ls-tree --name-only FETCH_HEAD | head -n "$((MAX_FILES_IN_A_BRANCH + 1))")"
-            if [ "$(printf '%s\n' "$names" | wc -l)" -gt "$MAX_FILES_IN_A_BRANCH" ]; then
-              echo "refused: $branch holds more than $MAX_FILES_IN_A_BRANCH files"
-              refused=$((refused + 1))
-              continue
-            fi
-            for name in $(grep -E '^run-[0-9]{14}\.json$' <<<"$names" || true); do
-              if grep -qxF "$name.sigstore.json" <<<"$have"; then continue; fi
-              if [ "$n" -ge "$MAX_RECORDS" ]; then echo "the rest of the records wait for the next run"; break 2; fi
-              work="$(mktemp -d)"
-              git cat-file blob "FETCH_HEAD:$name" | head -c "$((RECORD_BYTES + 1))" > "$work/record.json"
-              size="$(wc -c < "$work/record.json")"
-              if [ "$((bytes + size))" -gt "$MAX_BYTES" ]; then echo "the rest of the records wait for the next run"; break 2; fi
-              echo "== $branch: $name"
-              python3 local/arrived.py "$branch" "$name" "$work/record.json" || { refused=$((refused + 1)); continue; }
-              n=$((n + 1)); bytes=$((bytes + size))
-              mkdir -p "accepted/$n"
-              cp "$work/record.json" "accepted/$n/record.json"
-              printf '%s\t%s\t%s\n' "$n" "$branch" "$name" >> accepted/manifest.tsv
-            done
-          done < <(git ls-remote --heads "$RECEIVER" 'refs/heads/local-runs/*')
-          echo "accepted=$n" >> "$GITHUB_OUTPUT"
-          echo "refused=$refused" >> "$GITHUB_OUTPUT"
-          echo "accepted $n record(s), refused $refused" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash local/read-records.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          cat accepted/summary.txt >> "$GITHUB_OUTPUT"
 
       - name: Hand over what was accepted
         if: steps.read.outputs.accepted != '0'
