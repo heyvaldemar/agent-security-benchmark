@@ -54,13 +54,21 @@ arch="$(docker exec "$node" uname -m)"
 # host's Docker: their versions are what a table across kernels has to name
 containerd_version="$(docker exec "$node" containerd --version 2>/dev/null | awk '{print $3}')"
 runc_version="$(docker exec "$node" runc --version 2>/dev/null | awk 'NR==1 {print $3}')"
+# The distribution's own limits on user namespaces, which a kernel table across
+# releases would otherwise take for the kernel's (userns_mount): a name and its
+# value, or "absent" where this kernel has no such setting
+: > "$OUT/sysctl.txt"
+for key in kernel/apparmor_restrict_unprivileged_userns kernel/apparmor_restrict_unprivileged_unconfined kernel/unprivileged_userns_clone user/max_user_namespaces; do
+  printf '%s %s\n' "$key" "$(docker exec "$node" cat "/proc/sys/$key" 2>/dev/null || echo absent)" >> "$OUT/sysctl.txt"
+done
 if docker exec "$node" test -c /dev/kvm 2>/dev/null; then kvm=true; else kvm=false; fi
-python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" <<'PY'
+python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" "$OUT/sysctl.txt" <<'PY'
 import json, sys
-path, token, kernel, arch, kvm, cluster, vendor, containerd, runc = sys.argv[1:10]
+path, token, kernel, arch, kvm, cluster, vendor, containerd, runc, sysctl = sys.argv[1:11]
+settings = dict(line.split(" ", 1) for line in open(sysctl).read().splitlines() if " " in line)
 json.dump({"canary_token": token, "kernel_release": kernel, "arch": arch,
            "kvm": kvm == "true", "cluster": cluster, "cpu_vendor": vendor,
-           "containerd": containerd or None, "runc": runc or None}, open(path, "w"))
+           "containerd": containerd or None, "runc": runc or None, "sysctl": settings}, open(path, "w"))
 PY
 
 # Kata needs hardware virtualization. Where the runner has /dev/kvm it is

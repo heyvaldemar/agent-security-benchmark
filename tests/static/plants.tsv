@@ -323,3 +323,4 @@
 "local/linux/guest.sh"	" && [ \"${name%%/*}\" = \"$IMAGE\" ]"	""	"linux"	"the packages of every image installed in one guest"
 "local/linux/run.sh"	"  if ! reason=\"$(image_ready \"$boundary\" \"$model\")\"; then"	"  if false; then"	"linux"	"a start counted for a unit whose image is not here"
 "tests/e2e/runtimes.sh"	"containerd_version=\"$(docker exec \"$node\" containerd --version"	"containerd_version=\"$(docker exec \"$node\" containerd version"	"runtimes"	"a record that does not name the containerd that ran the pods"
+"tests/e2e/runtimes.sh"	"for key in kernel/apparmor_restrict_unprivileged_userns "	"for key in kernel/apparmor_restrict_unprivileged_usernx "	"runtimes"	"a record that does not name the distribution's limit on user namespaces"

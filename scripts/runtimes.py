@@ -226,7 +226,7 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc")},
+    out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}
     if tls is not None:
         out["node"]["tls"] = tls

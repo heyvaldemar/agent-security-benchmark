@@ -167,6 +167,8 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
+    if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
     if "--no-hooks" not in kata_sh or "grep -q 'helm.sh/hook' \"$work/rendered.yaml\"" not in kata_sh:
         bad.append("scripts/kata.sh applies the chart with its Helm hooks, which delete kata-deploy's own RBAC as it installs")
