@@ -41,8 +41,8 @@ for n in $nodes; do
   printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && chmod 755 /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 644 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
 done
 kernel="$(docker exec "$node" uname -r)"
-# The processor's maker, and not its model: Kata has started on one maker's
-# runners and not on the other's, and the record should say which this was.
+# The processor's maker, and not its model: a fact of the node that a reader
+# comparing runs may want beside the others. It is no cause of anything.
 vendor_id="$(docker exec "$node" sh -c 'grep -m1 "^vendor_id" /proc/cpuinfo' 2>/dev/null || true)"
 case "$vendor_id" in
   *GenuineIntel*) cpu_vendor=intel ;;
