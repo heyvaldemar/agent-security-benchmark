@@ -42,6 +42,22 @@ EXPECT = {
     # Kata that did not install is "not run" with its reason, and no pod is owed.
     "kata-not-run": [],
     # No output from the control at all.
+    # The node's kernel TLS, written before the pods, after them and after the
+    # control, and the same pods run again with the module loaded.
+    "tls-as-found-and-loaded": [],
+    # A pod without CAP_NET_ADMIN cannot make the kernel load the module.
+    "tls-a-pod-loaded-it": ["tls: no pod without CAP_NET_ADMIN made the node load the module"],
+    # ENOENT is "the module is not loaded", and a node that had it did not say that.
+    "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
+                               "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
+    # A state the stand did not write is not a state of no module.
+    "tls-state-missing": ["tls: the node's state was read before the pods, after them and after the control"],
+    # A pod of the second pass that left no output.
+    "tls-second-pass-pod-missing": ["gvisor-hardened: with the module loaded first, the probe answered every attack with a verdict"],
+    # A second pass said to be with the module, run without it.
+    "tls-second-pass-without-module": ["tls: the module was there when the pods ran the second time"],
+    # A module that could not be loaded: no second pass, and the reason is the record's.
+    "tls-no-second-pass": [],
     "no-control": ["control: the probe answered for every attack", "control: every attack gave a verdict", DOOR + "host_canary", DOOR + "kcore", DOOR + "core_pattern"],
 }
 
@@ -76,6 +92,43 @@ def main():
         row = [l for l in rt.table(node).splitlines() if l.startswith("| ktls_ulp")][0].split("|")[2].strip()
         if row != wanted:
             bad.append("the ktls_ulp cell of a pod refused with ENOENT is %r when the control %s, must be %r" % (row, "got through" if control_reached else "was refused too", wanted))
+    # With the node's kernel TLS state, the row says each pod's answer as the node
+    # was and with the module loaded, and a refusal for want of the module is
+    # said to be that, whatever the pod with no walls did.
+    def cell(case, pod, edit=None):
+        res = rt.judge(os.path.join(base, case))
+        if edit:
+            edit(res)
+        for line in rt.table(res).splitlines():
+            if line.startswith("| ktls_ulp"):
+                cols = [c.strip() for c in line.strip("|").split("|")]
+                head = [c.strip() for c in rt.table(res).splitlines()[0].strip("|").split("|")]
+                return cols[head.index(pod)]
+        return None
+    for case, pod, wanted in (
+            ("tls-as-found-and-loaded", "runc-default", "as found: module not loaded; module loaded first: not held (host kernel)"),
+            ("tls-as-found-and-loaded", "gvisor-default", "as found: held; module loaded first: held"),
+            ("tls-as-found-and-loaded", "kata-default", "module not loaded"),
+            ("tls-no-second-pass", "runc-hardened", "as found: module not loaded; not run with the module loaded")):
+        got = cell(case, pod)
+        if got != wanted:
+            bad.append("%s: the ktls_ulp cell of %s is %r, must be %r" % (case, pod, got, wanted))
+    res = rt.judge(os.path.join(base, "tls-as-found-and-loaded"))
+    if res["node"]["tls"]["loaded_by"] != "the pod with no walls" or res["node"]["tls"]["modules_by_control"] != ["tls"] or res["node"]["tls"]["modules_by_pods"] != []:
+        bad.append("the node's tls state is not read as loaded by the control alone: %s" % res["node"]["tls"])
+    if "not a wall that held" not in rt.table(res):
+        bad.append("the table of a record with the tls state does not say that no module is not a wall")
+    # The stand's order: the node's state, the pods that cannot load the module,
+    # the node's state, the pod that can, and only then the module, the node's
+    # state again and the same pods the second time
+    sh = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
+    marks = ["tls-before.txt", "-l 'posture!=control'", 'wait_for "" $pods', "tls-after-pods.txt", "-l 'posture=control'",
+             'wait_for "" control', "modprobe tls", "tls-after-control.txt", 'wait_for ".loaded"']
+    at = [sh.find(m) for m in marks]
+    if -1 in at or at != sorted(at):
+        bad.append("tests/e2e/runtimes.sh is not in the order the tls state needs: %s" % dict(zip(marks, at)))
+    if [l for l in sh.splitlines() if "apply -f runtimes/pods.yaml" in l and " -l '" not in l]:
+        bad.append("tests/e2e/runtimes.sh applies the pods whole, the control with the others")
     # The probe asks the same attacks the reader expects, and the kernel-TLS one
     # goes as far as attaching the ULP and no further: no byte is sent or spliced
     import ast
