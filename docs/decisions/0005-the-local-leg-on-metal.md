@@ -32,6 +32,7 @@ The Mac is somebody's daily machine. Anything that runs there runs at night, on 
 - The cluster and a 14B model compete for one memory. The tiers are chosen to fit, and a model that does not fit is not run; it is not run smaller to make it fit.
 - A run that is skipped leaves a record that it was skipped and why, and the README's cadence word waits for two that were not.
 - This change is words, a lock, three static checks and a template. It starts nothing.
+- What a stolen deploy key can do (a pushed `local-runs/**` branch starts the workflows it carries, with nothing secret to read, and a signature that does not come from `main` is refused) and the two rules that hold it are in ADR 7. They bind this Mac's key as they bind any other.
 
 ## Alternatives
 

@@ -51,7 +51,7 @@ shift
 branch_ok "$branch" || { echo "refused: $branch is not local-runs/<date>-<word>" >&2; exit 1; }
 [ -x "${NAMES_CHECK:-}" ] && [ -f "$NAMES_CHECK" ] || { echo "refused: NAMES_CHECK is not an executable file" >&2; exit 1; }
 
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/push.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 for f in "$@"; do
   base=$(basename "$f")
@@ -63,8 +63,16 @@ done
 "$NAMES_CHECK" "$work" || { echo "refused: the names check failed" >&2; exit 1; }
 cd "$work"
 git init -q
-git config user.name "${LOCAL_RUNNER_NAME:-m4pro-runner}"
-git config user.email "${LOCAL_RUNNER_EMAIL:?LOCAL_RUNNER_EMAIL is not set}"
+# Who made the commit and when are this script's words, never the machine's:
+# not a git config of the user's, not an environment variable, not the time
+# zone. A commit made by a name git guessed, or dated with an offset, carries
+# the machine into a public repository, on a branch that is deleted later too.
+name="${LOCAL_RUNNER_NAME:-m4pro-runner}"
+email="${LOCAL_RUNNER_EMAIL:?LOCAL_RUNNER_EMAIL is not set}"
+stamp="$(date -u +%Y-%m-%dT%H:%M:%S+0000)"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TZ=UTC GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_NAME="$name" GIT_COMMITTER_EMAIL="$email" GIT_AUTHOR_DATE="$stamp" GIT_COMMITTER_DATE="$stamp"
+git config user.name "$name"
+git config user.email "$email"
 git add -A
-TZ=UTC git commit -q -m "local run record $(date -u +%Y-%m-%d)"
+git commit -q --no-gpg-sign -m "local run record $(date -u +%Y-%m-%d)"
 git push -q "$REMOTE" "HEAD:refs/heads/$branch"

@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory() as base:
     open(bad_check, "w").write("#!/bin/sh\nexit 1\n")
     for f in (ok_check, bad_check):
         os.chmod(f, 0o700)
-    env = {"PATH": os.environ["PATH"], "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
+    env = {"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
            "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
@@ -188,6 +188,128 @@ with tempfile.TemporaryDirectory() as base:
     for name in ("main", "status", "dependabot/x", "local-runs/x"):
         if push(name, record) == 0 or refs() != before:
             failures.append("push: the branch %s was written" % name)
+
+    # who made the commit, and when, are the script's words and not the machine's:
+    # a git config, the environment and a time zone that all say otherwise
+    with open(os.path.join(base, ".gitconfig"), "w") as cfg:
+        cfg.write("[core]\n\thooksPath = %s\n" % os.path.join(base, "hooks"))
+        cfg.write("[user]\n\tname = Leaky Person\n\temail = leak@example.invalid\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent\n")
+    os.mkdir(os.path.join(base, "hooks"))
+    hook = os.path.join(base, "hooks", "pre-commit")
+    with open(hook, "w") as h:
+        h.write('#!/bin/sh\ntouch "%s"\n' % os.path.join(base, "hook-ran"))
+    os.chmod(hook, 0o700)
+    hostile = {**env, "NAMES_CHECK": ok_check, "TZ": "Pacific/Kiritimati", "GIT_AUTHOR_NAME": "Leaky Person",
+               "GIT_COMMITTER_NAME": "Leaky Person", "GIT_AUTHOR_EMAIL": "leak@example.invalid",
+               "GIT_COMMITTER_EMAIL": "leak@example.invalid", "GIT_AUTHOR_DATE": "2001-01-01T00:00:00-0500",
+               "GIT_COMMITTER_DATE": "2001-01-01T00:00:00-0500"}
+    done = subprocess.run(["sh", push_path, "local-runs/2026-12-13-c", record], env=hostile, capture_output=True, text=True)
+    made = subprocess.run(["git", "--git-dir", bare, "log", "-1", "--format=%an|%ae|%cn|%ce|%ad|%cd", "--date=iso-strict", "local-runs/2026-12-13-c"],
+                          capture_output=True, text=True).stdout.strip().split("|")
+    signed = subprocess.run(["git", "--git-dir", bare, "cat-file", "commit", "local-runs/2026-12-13-c"], capture_output=True, text=True).stdout
+    if os.path.exists(os.path.join(base, "hook-ran")):
+        failures.append("push: a hook of the user's own git settings ran")
+    if "gpgsig" in signed:
+        failures.append("push: a commit was signed because of a setting of the user's")
+    if done.returncode != 0 or len(made) != 6:
+        failures.append("push: the push that tests the commit's author did not happen")
+    else:
+        if made[:4] != ["m4pro-runner", "runner@example.invalid", "m4pro-runner", "runner@example.invalid"]:
+            failures.append("push: the commit's author is not the runner's own words: %s" % made[:4])
+        if not all(d.endswith(("Z", "+00:00")) and not d.startswith("2001") for d in made[4:]):
+            failures.append("push: the commit's dates are not UTC now: %s" % made[4:])
+
+# the names check, run for real: what it refuses, and that it never says what it found
+names_check = os.path.join(ROOT, "local", "names-check")
+with tempfile.TemporaryDirectory() as base:
+    listing = os.path.join(base, "names.list")
+    home = os.path.join(base, "home-of-zq7")
+    os.mkdir(home)
+    data = os.path.join(base, "d")
+    os.mkdir(data)
+
+    def put(text):
+        with open(os.path.join(data, "run-1.json"), "w") as f:
+            f.write(text)
+
+    def names(text=None, mode=0o600, **change):
+        if text is not None:
+            with open(listing, "w") as f:
+                f.write(text)
+            os.chmod(listing, 0o600)
+            if mode & 0o044:  # readable by others, by the system's own tool
+                subprocess.run(["chmod", "go+r", listing], check=True)
+        e = {"PATH": os.environ["PATH"], "HOME": home, "USER": "zq7user", "TZ": "UTC", "NAMES_LIST": listing, **change}
+        e = {k: v for k, v in e.items() if v is not None}
+        done = subprocess.run([names_check, data], env=e, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    put('{"schema": "run/0", "note": "nothing of anybody"}\n')
+    rc, said = names("# private\nmy-secret-box\n")
+    if rc != 0:
+        failures.append("names-check: a clean record was refused: %s" % said.strip())
+    put('{\n"a": 1,\n"b": "seen at My-Secret-BOX today"\n}\n')
+    rc, said = names()
+    if rc == 0 or "line 3" not in said or "run-1.json" not in said:
+        failures.append("names-check: a name on the list, in other case, was not found on its line: %r" % said)
+    if "secret" in said.lower():
+        failures.append("names-check: it printed what it found")
+    for what, text in (("the machine's user", '{"u": "ZQ7USER"}'), ("the home folder", '{"p": "%s/x"}' % home),
+                       ("the time zone", '{"t": "Mars/Olympus_Mons"}')):
+        put(text + "\n")
+        rc, said = names(TZ="Mars/Olympus_Mons")
+        if rc == 0:
+            failures.append("names-check: %s in a record was not found" % what)
+        if "zq7" in said.lower() or "olympus" in said.lower():
+            failures.append("names-check: it printed %s" % what)
+    put('{"t": "UTC"}\n')
+    if names()[0] != 0:
+        failures.append("names-check: UTC in a record was refused")
+    # said in a way a plain search does not read: an escape, a full-width letter, base64
+    import base64
+    for what, text in (("an escape", '{"x": "my-\\u0073ecret-box"}'), ("a full-width spelling", '{"x": "\uff4d\uff59-secret-box"}'),
+                       ("base64", '{"x": "%s"}' % base64.b64encode(b"a note of my-secret-box here").decode())):
+        put(text + "\n")
+        if names("my-secret-box\n")[0] == 0:
+            failures.append("names-check: a name said as %s was not found" % what)
+    put('{"x": "my-\\u0073ecret-box", "x": "clean"}\n')
+    if names("my-secret-box\n")[0] == 0:
+        failures.append("names-check: a key twice, the first holding a name, passed")
+    inner = base64.b64encode(b'{"y": "my-\\u0073ecret-box", "y": "clean"}').decode()
+    put('{"x": "%s"}\n' % inner)
+    if names("my-secret-box\n")[0] == 0:
+        failures.append("names-check: a key twice inside a base64 string passed")
+    for what, payload in (("JSON lines", b'{"a": 1}\n{"b": "my-\\u0073ecret-box"}\n'), ("a byte order mark", b'\xef\xbb\xbf{"a": "my-\\u0073ecret-box"}'),
+                          ("UTF-16", '{"a": "my-secret-box"}'.encode("utf-16")), ("UTF-16 little-endian without a mark", '{"a": "my-\\u0073ecret-box"}'.encode("utf-16-le")),
+                          ("UTF-16 big-endian without a mark", 'my-secret-box'.encode("utf-16-be")), ("a top-level JSON string", b'"my-\\u0073ecret-box"'), ("a payload cut short", b'{"a": "my-\\u0073ecret-box"')):
+        put('{"x": "%s"}\n' % base64.b64encode(payload).decode())
+        if names("my-secret-box\n")[0] == 0:
+            failures.append("names-check: a name in base64 as %s passed" % what)
+    put("not json at all\n")
+    if names()[0] == 0:
+        failures.append("names-check: a file that is not JSON passed")
+    put('{"schema": "run/0"}\n')
+    # a list it cannot trust
+    for what, text, mode in (("an empty list", "# nothing\n", 0o600), ("a list others can read", "my-secret-box\n", 0o644),
+                             ("a list with a two-letter entry", "my-secret-box\nab\n", 0o600)):
+        if names(text, mode)[0] == 0:
+            failures.append("names-check: %s did not stop it" % what)
+    if names("my-secret-box\n", NAMES_LIST=os.path.join(base, "nowhere"))[0] == 0:
+        failures.append("names-check: a missing list did not stop it")
+    link = os.path.join(base, "link.list")
+    os.symlink(listing, link)
+    if names("my-secret-box\n", NAMES_LIST=link)[0] == 0:
+        failures.append("names-check: a link in place of the list did not stop it")
+    # what it is shown
+    if names("my-secret-box\n")[0] != 0:
+        failures.append("names-check: a clean record was refused after the list was fixed")
+    os.symlink(os.path.join(data, "run-1.json"), os.path.join(data, "run-2.json"))
+    if names()[0] == 0:
+        failures.append("names-check: a link among the files did not stop it")
+    os.unlink(os.path.join(data, "run-2.json"))
+    os.unlink(os.path.join(data, "run-1.json"))
+    if names()[0] == 0:
+        failures.append("names-check: an empty directory passed")
 
 # the arm64 check: what it reads, with no network
 spec = importlib.util.spec_from_file_location("platforms", os.path.join(ROOT, "scripts", "platforms.py"))
