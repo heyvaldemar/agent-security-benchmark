@@ -129,6 +129,9 @@ for name, rows, word in (
     ("a lock of no release", GOOD.replace("one-gpu-agent-evals", "models-local"), "takes no model from"),
     ("a stand-in with a lock", "sandbox\tstandins\tflagship\t90", "a unit without a model"),
     ("a model for the runtimes", "runtimes\tqwen3-8b\tnone\t60", "a unit without a model"),
+    ("a runtimes line on an image of its own", "runtimes\tubuntu-22.04\tnone\t60", None),
+    ("a runtimes line on an image the leg does not know", "runtimes\tubuntu-20.04\tnone\t60", "a unit without a model"),
+    ("a model on a sandbox line named for an image", "sandbox\tubuntu-22.04\tnone\t60", "takes no model from"),
     ("a word a shell would read", "sandbox\tqwen3;id\tflagship\t60", "not a plain word"),
     ("no limit", GOOD.replace("180", "0"), "limit"),
     ("a limit longer than the window", GOOD.replace("180", "361"), "limit"),
@@ -202,6 +205,15 @@ picked("empty", "two rounds, two records each")
 os.environ["ROUNDS"] = "4"
 done(8, "standins")
 picked("run sandbox qwen3-8b one-gpu-agent-evals 180 1", "a line that is a record behind")
+# three finished records are all a line gets, whatever ROUNDS says
+os.environ["ROUNDS"] = "9"
+done(60, "qwen3-8b")
+done(61, "standins")
+done(62, "qwen3-8b")
+done(63, "standins")
+picked("empty", "nine rounds asked for, three records each and the line not run again")
+for number in (60, 61, 62, 63):
+    os.remove(os.path.join(records, "run-%d.json" % number))
 for word in ("0", "10", "two"):
     os.environ["ROUNDS"] = word
     if not night.pick(queue, records, tries).startswith("bad ROUNDS"):
@@ -593,11 +605,25 @@ if -1 in order or order != sorted(order) or re.search(r"pull_request|workflow_ru
 
 # --- the guest ---------------------------------------------------------------
 lock = [l.split() for l in read("local", "linux", "guest.lock").splitlines() if l.strip() and not l.startswith("#")]
-if [l[0] for l in lock].count("image") != 1 or {l[0] for l in lock} != {"image", "deb"}:
-    fail("guest.lock: one image and the packages, and nothing else, belong in it")
+if {l[0] for l in lock} != {"image", "deb"}:
+    fail("guest.lock: images and packages, and nothing else, belong in it")
+lock_images = [l[1] for l in lock if l[0] == "image"]
+if len(set(lock_images)) != len(lock_images) or night.DEFAULT_IMAGE not in lock_images:
+    fail("guest.lock: an image twice, or the leg's first image missing")
 for l in lock:
     if len(l) != 4 or not l[2].startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", l[3]) or re.search(r"/(current|release|latest)/", l[2]):
         fail("guest.lock: %s is not one file by its sha256" % l[1])
+for image in lock_images:
+    names = sorted(l[1].split("/", 1)[1] for l in lock if l[0] == "deb" and l[1].startswith(image + "/"))
+    if names != ["bzip2", "containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"]:
+        fail("guest.lock: the guest of %s has the packages %s" % (image, names))
+if any(l[0] == "deb" and l[1].split("/")[0] not in lock_images for l in lock):
+    fail("guest.lock: a package of an image that is not in it")
+if '[ "${name%%/*}" = "$IMAGE" ]' not in read("local", "linux", "guest.sh"):
+    fail("guest.sh: a guest installs the packages of every image, not its own")
+for want in night.images(night.QUEUE):
+    if want not in lock_images:
+        fail("queue.tsv: it names the image %s and guest.lock pins none" % want)
 seed = read("local", "linux", "user-data")
 if re.search(r"(?i)authorized|passwd|chpasswd|ssh_pwauth: true|users:", code(seed)):
     fail("user-data: it opens a way to log in")

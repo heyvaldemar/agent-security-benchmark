@@ -77,7 +77,9 @@ docker_by_the_lock() {
   local kind name url want got dir=/var/cache/asb files=()
   mkdir -p "$dir"
   while read -r kind name url want; do
-    [ "$kind" = deb ] || continue
+    # The packages of this guest's image only: IMAGE/package
+    [ "$kind" = deb ] && [ "${name%%/*}" = "$IMAGE" ] || continue
+    name="${name#*/}"
     curl -fsSL --retry 5 --retry-all-errors -o "$dir/$name.deb" "$url" || return 1
     got="$(sha256sum "$dir/$name.deb" | cut -d' ' -f1)"
     [ "$got" = "$want" ] || { echo "$name.deb is $got; guest.lock pins $want"; return 1; }
@@ -184,7 +186,7 @@ legs() {
   export PATH="$ROOT/.cache/bin:$PATH"
   step "the releases, verified as a stranger would" ./scripts/sources.sh sandbox flagship || return 1
   case "$BOUNDARY $MODEL" in
-    "runtimes none") kernel_attacks ;;
+    "runtimes none" | "runtimes ubuntu-"*) kernel_attacks ;;
     "sandbox standins") calibration ;;
     sandbox\ *) calibration && through_sandbox ;;
     cypress\ *) calibration && through_cypress ;;

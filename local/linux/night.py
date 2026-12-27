@@ -12,6 +12,9 @@
                                       run BOUNDARY MODEL LOCK MINUTES TRY
                                       empty
                                       bad WHY
+    night.py image BOUNDARY MODEL   the guest image of a unit: a runtimes line
+                                    names its own, any other runs on ubuntu-24.04
+    night.py images [QUEUE]         the images a queue needs, once each
     night.py try TRIES BOUNDARY MODEL
                                     one more start of this unit is on its way
     night.py unpack IMAGE DIR       what the guest wrote on its results disk:
@@ -42,7 +45,8 @@ third leaves a record that names what is missing, so one unit that cannot run
 does not hold the queue for ever and is not passed over in silence either.
 
 ROUNDS, 1 unless the owner's settings say more, is how many finished records
-each line is to have. The whole queue has one before any line gets its second.
+each line is to have, and never more than CAP (3). The whole queue has one
+before any line gets its second.
 
 Standard library only.
 """
@@ -74,6 +78,16 @@ RELEASE = {"sandbox": "sandbox", "cypress": "cypress", "runtimes": "sandbox"}
 LOCKS = {"sandbox": ("flagship", "one-gpu-agent-evals"), "cypress": ("cypress",)}
 LOCK_FILE = {"flagship": "models/models.lock", "cypress": "models/models.lock", "one-gpu-agent-evals": "models.lock"}
 STANDINS = "standins"
+# The runtime leg's one unit is a kernel: the "model" of a runtimes line names
+# the guest's image, and "none" is the image the leg began with. Each image is
+# a line of guest.lock with its own Docker packages (ADR 7)
+DEFAULT_IMAGE = "ubuntu-24.04"
+RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04")
+# A line that has this many finished records at the release pinned now is not
+# run again, whatever ROUNDS says: a fourth record of the same question is a
+# double run. A new release of the boundary or a new probe starts the count
+# again, since the records of the older ones are not counted
+CAP = 3
 # Lines of those locks that are not models an agent can ask.
 NOT_CHAT = ("nomic-embed-text-v1.5",)
 # The same list as scripts/locallock.py: a licence anyone may run under.
@@ -128,8 +142,9 @@ def rules(path):
             bad.append("%s: %s through %s is on the queue twice" % (where, model, boundary))
         seen.add((boundary, model))
         if boundary == "runtimes" or model == STANDINS:
-            if lock != "none" or (boundary, model) not in (("runtimes", "none"), ("sandbox", STANDINS)):
-                bad.append("%s: a unit without a model is \"runtimes none none\" or \"sandbox %s none\"" % (where, STANDINS))
+            if lock != "none" or not (model in RUNTIME_IMAGES if boundary == "runtimes" else (boundary, model) == ("sandbox", STANDINS)):
+                bad.append("%s: a unit without a model is \"runtimes IMAGE none\" (IMAGE one of %s) or \"sandbox %s none\""
+                           % (where, ", ".join(RUNTIME_IMAGES), STANDINS))
         elif lock not in LOCKS[boundary]:
             bad.append("%s: %s takes no model from %r (%s)" % (where, boundary, lock, ", ".join(LOCKS[boundary])))
         if not re.fullmatch(r"[1-9][0-9]{1,2}", minutes) or not 30 <= int(minutes) <= WINDOW:
@@ -183,6 +198,21 @@ def pinned(boundary):
         if f and not raw.lstrip().startswith("#") and f[0] == RELEASE[boundary]:
             return f[2]
     sys.exit("sources.lock pins no %s" % RELEASE[boundary])
+
+
+def image_of(boundary, model):
+    """The guest image a unit runs on: a runtimes line names it; every other
+    unit runs on the one the leg began with."""
+    return model if boundary == "runtimes" and model != "none" else DEFAULT_IMAGE
+
+
+def images(path):
+    """The images a queue needs, in the order it needs them, each once."""
+    seen = []
+    for _, f in rows(path):
+        if len(f) == 4 and image_of(f[0], f[1]) not in seen:
+            seen.append(image_of(f[0], f[1]))
+    return seen
 
 
 def answers(rec, attack):
@@ -244,7 +274,7 @@ def pick(queue, records, tries):
     if not re.fullmatch(r"[1-9]", rounds):
         return "bad ROUNDS is %r, not a number from 1 to 9" % rounds
     done = finished(records)
-    for had in range(int(rounds)):
+    for had in range(min(int(rounds), CAP)):
         for _, (boundary, model, lock, minutes) in rows(queue):
             if done[(boundary, model, pinned(boundary))] <= had:
                 return "run %s %s %s %s %d" % (boundary, model, lock, minutes, tried(tries, boundary, model) + 1)
@@ -407,7 +437,8 @@ def owed(boundary, model):
     ran = {"runtimes"} if boundary == "runtimes" else {"calibration"}
     if boundary != "runtimes" and model != STANDINS:
         ran.add(boundary)
-    return json.dumps({j: {"result": "success"} for j in sorted(ran)}), json.dumps([model])
+    # The runtimes legs have no model: their image is the unit's, not a model's
+    return json.dumps({j: {"result": "success"} for j in sorted(ran)}), json.dumps(["none" if boundary == "runtimes" else model])
 
 
 def heard(log, token):
@@ -581,6 +612,12 @@ def main(argv):
         return 1 if bad else 0
     if cmd == "next" and len(args) == 3:
         print(pick(*args))
+        return 0
+    if cmd == "image" and len(args) == 2:
+        print(image_of(*args))
+        return 0
+    if cmd == "images" and len(args) <= 1:
+        print(" ".join(images(args[0] if args else QUEUE)))
         return 0
     if cmd == "try" and len(args) == 3:
         one_more(*args)

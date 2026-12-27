@@ -139,7 +139,10 @@ gone() {
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
   local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
-  read -r _ name url want < <(grep '^image ' "$HERE/guest.lock")
+  # A runtimes line names its own image (a kernel); the rest run on the first
+  name="$(night image "$1" "$2")" || return 1
+  read -r _ _ url want < <(grep "^image $name " "$HERE/guest.lock")
+  [ -n "$want" ] || { say "guest.lock pins no image $name"; return 1; }
   image="$WORK/image/$name.img"
   [ -f "$image" ] || { say "no image at $image ($url): run local/linux/install.sh"; return 1; }
   got="$(sha256sum "$image" | cut -d' ' -f1)"
@@ -162,7 +165,7 @@ guest() {
   printf 'instance-id: asb-%s\nlocal-hostname: asb-guest\n' "$UNIT_ID" >"$GUEST/seed/meta-data"
   # Three quarters of the guest's CPUs think, the rest run the cluster; the
   # model's memory is a ceiling, and leaves the cluster its own.
-  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
+  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@IMAGE@/$name/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
     -e "s/@THREADS@/$(((GUEST_CPUS * 3 + 3) / 4))/" -e "s/@MEMORY@/$((GUEST_MEM_GIB > 16 ? GUEST_MEM_GIB - 10 : 6))Gi/" \
     -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$UNIT_PROBES/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
     "$HERE/user-data" >"$GUEST/seed/user-data" || return 1
