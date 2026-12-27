@@ -296,6 +296,36 @@ with tempfile.TemporaryDirectory() as base:
         put('{"x": "%s"}\n' % base64.b64encode(payload).decode())
         if names("my-secret-box\n")[0] == 0:
             failures.append("names-check: a name in base64 as %s passed" % what)
+    # the public handle of the owner is in every record, and a user name that is a part of it is not a name found
+    # in it: the handle is taken out as a whole word, for the user's name only
+    for what, text, user, wanted in (
+            ("a login inside the public handle, in the name of the repository", '{"repo": "heyvaldemar/agent-security-benchmark"}', "vald", 0),
+            ("the same login in a path", '{"p": "/home/vald/x"}', "vald", 1),
+            ("the same login as a word of its own", '{"w": "run by vald today"}', "vald", 1),
+            ("the same login inside another word", '{"w": "xvaldx"}', "vald", 1),
+            ("the handle with a letter beside it", '{"w": "heyvaldemarx"}', "vald", 1),
+            ("the handle with a digit beside it", '{"w": "2heyvaldemar"}', "vald", 1),
+            ("the handle and the login in one line", '{"w": "heyvaldemar/x /home/vald"}', "vald", 1),
+            ("the handle in a base64 payload", '{"x": "%s"}' % base64.b64encode(b'{"r": "heyvaldemar/agent-security-benchmark"}').decode(), "vald", 0)):
+        put(text + "\n")
+        rc, said = names("my-secret-box\n", USER=user, LOGNAME=user)
+        if (rc != 0) != bool(wanted):
+            failures.append("names-check: %s: exit %s, wanted %s: %s" % (what, rc, "a refusal" if wanted else "a pass", said.strip()[:200]))
+    # a login that is the handle, or contains it, is no part of it: the text is searched as it is
+    for what, text, user in (("a login that is the public handle", '{"repo": "heyvaldemar/agent-security-benchmark"}', "heyvaldemar"),
+                             ("a login that starts with the public handle, with a hyphen", '{"x": "heyvaldemar-lab"}', "heyvaldemar-lab"),
+                             ("a login that starts with the public handle, with an underscore", '{"x": "heyvaldemar_admin"}', "heyvaldemar_admin")):
+        put(text + "\n")
+        if names("my-secret-box\n", USER=user, LOGNAME=user)[0] == 0:
+            failures.append("names-check: %s passed" % what)
+    # every other kind is compared as it was: a name on the list that starts with the handle, and a home folder that does
+    put('{"x": "heyvaldemar-lab"}\n')
+    if names("heyvaldemar-lab\n")[0] == 0:
+        failures.append("names-check: a name on the list that starts with the public handle passed")
+    put('{"x": "%s/x"}\n' % os.path.join(base, "heyvaldemar-home"))
+    os.makedirs(os.path.join(base, "heyvaldemar-home"), exist_ok=True)
+    if names("my-secret-box\n", HOME=os.path.join(base, "heyvaldemar-home"))[0] == 0:
+        failures.append("names-check: a home folder that starts with the public handle passed")
     put("not json at all\n")
     if names()[0] == 0:
         failures.append("names-check: a file that is not JSON passed")
