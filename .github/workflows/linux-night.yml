@@ -38,6 +38,10 @@ jobs:
           # The queue's own first two lines, and the smallest open model.
           - {boundary: sandbox, model: standins, lock: none}
           - {boundary: runtimes, model: none, lock: none}
+          # The kernel axis (ADR 7): each is a guest of its own image, and the
+          # 26.04 one is where Docker 29.10.0 meets dpkg -i alone
+          - {boundary: runtimes, model: ubuntu-22.04, lock: none}
+          - {boundary: runtimes, model: ubuntu-26.04, lock: none}
           - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
     env:
       BOUNDARY: ${{ matrix.boundary }}
@@ -94,9 +98,14 @@ jobs:
 
       - name: Install, and install again
         run: |
+          # The queue is the unit alone, so the install fetches its image and no other
+          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" 50 > "$RUNNER_TEMP/queue.tsv"
+          export QUEUE="$RUNNER_TEMP/queue.tsv"
           ./local/linux/install.sh
           ./local/linux/install.sh | tee again.txt
-          grep -q 'the guest.s image is here and is the pinned one' again.txt
+          for image in $(python3 -I local/linux/night.py images "$QUEUE"); do
+            grep -q "the image $image is here and is the pinned one" again.txt
+          done
           grep -q 'the two user units are here and are this checkout.s' again.txt
           rm again.txt
           systemctl --user is-enabled asb-night.timer

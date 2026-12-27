@@ -150,15 +150,12 @@ image_ready() {
 # guest BOUNDARY MODEL LOCK MINUTES: one guest, from its disk to its power-off.
 # What it wrote is in $WORK/logs/$UNIT_ID after it.
 guest() {
-  local name url want got image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
-  # A runtimes line names its own image (a kernel); the rest run on the first
+  local name image logs="$WORK/logs/$UNIT_ID" ports="" ends heard rc why=""
+  # A runtimes line names its own image (a kernel); the rest run on the first.
+  # That it is here and is the pinned one is image_ready's to say, once, before
+  # the unit is tried
   name="$(night image "$1" "$2")" || return 1
-  read -r _ _ url want < <(grep "^image $name " "$HERE/guest.lock")
-  [ -n "$want" ] || { say "guest.lock pins no image $name"; return 1; }
   image="$WORK/image/$name.img"
-  [ -f "$image" ] || { say "no image at $image ($url): run local/linux/install.sh"; return 1; }
-  got="$(sha256sum "$image" | cut -d' ' -f1)"
-  [ "$got" = "$want" ] || { say "the guest's image is $got and guest.lock pins $want: not started"; return 1; }
   mkdir -p "$GUEST/seed" "$logs"
 
   # Not through night(): a function put in the background is a shell of its
