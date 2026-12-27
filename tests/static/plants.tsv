@@ -337,7 +337,6 @@
 ".github/workflows/local-runs.yml"	"            python3 local/arrived.py \"$branch\" \"$name\" \"$f\" || { bad=$((bad + 1)); continue; }\n"	""	"linux"	"a signing job that trusts what the artifact holds"
 "local/read-records.sh"	"    if [ \"$kind\" != blob ] || [ \"$size\" -le 0 ] || [ \"$size\" -gt \"$RECORD_BYTES\" ]; then"	"    if false; then"	"linux"	"a record read whatever its size or type"
 "local/read-records.sh"	"--refetch --filter=\"blob:limit=$RECORD_BYTES\""	"--refetch --filter=\"blob:none\""	"linux"	"the files of a branch fetched without the limit on their size"
-"local/read-records.sh"	"  if [[ \"${ref#refs/heads/}\" =~ $BRANCH ]]; then"	"  if true; then"	"linux"	"a branch of the other repository read whatever its name"
 "local/read-records.sh"	"    if grep -qxF \"$name.sigstore.json\" \"$work/signed\"; then continue; fi\n"	""	"linux"	"a record signed a second time"
 "local/read-records.sh"	"  [ -s \"$work/todo\" ] || continue\n  branches=$((branches + 1))"	"  branches=$((branches + 1))\n  [ -s \"$work/todo\" ] || continue"	"linux"	"a branch that has nothing to sign counted against the limit of a run"
 "local/read-records.sh"	"  if [ \"$(wc -l < \"$work/names\")\" -gt \"$MAX_FILES\" ]; then"	"  if false; then"	"linux"	"a branch with any number of files read"
@@ -366,3 +365,5 @@
 "local/arrived.py"	"bad.append(\"it was made on %r\" % str(made[\"where\"])[:60])"	"bad.append(\"it was made on %s\" % str(made[\"where\"]))"	"linux"	"a word of the record printed as it is"
 ".github/workflows/local-runs.yml"	"          echo \"::stop-commands::$token\"\n"	""	"linux"	"what the reader prints read for commands by the workflow"
 ".github/workflows/local-runs.yml"	"              if GIT_INDEX_FILE=\"$index\" git ls-files --error-unmatch -- \"$name.sigstore.json\" >/dev/null 2>&1; then"	"              if false; then"	"linux"	"a record put on a branch that already holds its signature"
+"local/read-records.sh"	"    if when is None or m.group(4)[:8] != \"\".join(m.group(1, 2, 3)) or when > now + datetime.timedelta(days=1):"	"    if m is None:"	"linux"	"a branch of the other repository read whatever its date"
+"local/read-records.sh"	"        order.append(good.pop(0))"	"        pass"	"linux"	"only the newest branches of the other repository ever read"

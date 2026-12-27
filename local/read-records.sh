@@ -27,7 +27,6 @@ MAX_OWN_BRANCHES="${MAX_OWN_BRANCHES:-2000}"
 MAX_EXAMINED="${MAX_EXAMINED:-60}"
 DEADLINE_SECONDS="${DEADLINE_SECONDS:-480}"
 started="$SECONDS"
-BRANCH='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-linux[0-9]{14}$'
 RECORD='^run-[0-9]{14}\.json$'
 # A record that is not here in full never starts a fetch of what the other
 # repository decides to send us after we asked for names only
@@ -66,17 +65,36 @@ done < "$work/own.refs"
 n=0; bytes=0; branches=0; refused=0; waiting=0; examined=0
 git ls-remote --heads receiver 'refs/heads/local-runs/*' > "$work/receiver.refs"
 # A name that is not a batch's is refused at once and is no part of the bound:
-# branches made to fill it do not take the place of the ones that are read
-: > "$work/receiver.valid"
-while read -r _ ref; do
-  if [[ "${ref#refs/heads/}" =~ $BRANCH ]]; then
-    printf '%s\n' "$ref" >> "$work/receiver.valid"
-  else
-    echo "refused: a branch whose name is not a batch of night records"; refused=$((refused + 1))
-  fi
-done < "$work/receiver.refs"
-# Newest first: what was just made is what waits to be signed
-sort -r "$work/receiver.valid" -o "$work/receiver.valid"
+# branches made to fill it do not take the place of the ones that are read. A
+# name is held to its meaning as well as its shape: the date is that of the id,
+# the id is a time that exists, and it is not in the future. What is left is
+# read alternately from the newest and from the oldest, so neither end can be
+# filled with branches that have nothing to sign and keep the other from a run
+python3 -I - "$work/receiver.refs" "$work/receiver.valid" <<'PY' > "$work/receiver.refused"
+import datetime, re, sys
+now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+good, refused = [], 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    ref = line.split()[-1] if line.split() else ""
+    m = re.fullmatch(r"refs/heads/local-runs/(\d{4})-(\d{2})-(\d{2})-linux(\d{14})", ref)
+    try:
+        when = datetime.datetime.strptime(m.group(4), "%Y%m%d%H%M%S") if m else None
+    except ValueError:
+        when = None
+    if when is None or m.group(4)[:8] != "".join(m.group(1, 2, 3)) or when > now + datetime.timedelta(days=1):
+        refused += 1
+        continue
+    good.append(ref)
+good.sort()
+order = []
+while good:
+    order.append(good.pop())
+    if good:
+        order.append(good.pop(0))
+open(sys.argv[2], "w", encoding="utf-8").write("".join(r + "\n" for r in order))
+print(refused)
+PY
+refused=$((refused + $(cat "$work/receiver.refused")))
 while read -r ref; do
   # Branches of the other repository are read until a bound is reached: a number
   # of them looked at, counted before the first is fetched, and the time. What

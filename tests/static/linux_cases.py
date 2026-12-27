@@ -644,9 +644,12 @@ recv, own = rbare("receiver.git"), rbare("own.git")
 BA = "local-runs/2026-12-24-linux20261224040000"
 rpush(recv, "local-runs/2026-12-26-linux20261226040000", {"run-20261226040000.json": "{}"})
 rpush(recv, BA, {"run-20261224040000.json": "{}", "run-20261224050000.json": "BAD", "run-20261224060000.json": "x" * 3000, "notes.txt": "n", "run-20261224070000.json": "{}"})
-rpush(recv, "local-runs/2026-12-25-linux20261225040000", {"run-%014d.json" % (20261225040000 + i): "{}" for i in range(61)})
+rpush(recv, "local-runs/2026-12-27-linux20261227040000", {"run-%014d.json" % (20261227040000 + i): "{}" for i in range(61)})
+rpush(recv, "local-runs/2099-01-01-linux20990101000000", {"run-20990101000000.json": "{}"})
+rpush(recv, "local-runs/2026-13-45-linux20261345000000", {"run-20261345000000.json": "{}"})
+rpush(recv, "local-runs/2026-12-20-linux20261221040000", {"run-20261221040000.json": "{}"})
 rpush(recv, "local-runs/x", {"run-20261226040000.json": "{}"})
-rpush(recv, "local-runs/2026-12-22-linux20261222040000", {"run-20261224070000.json": "{}"})
+rpush(recv, "local-runs/2026-12-25-linux20261225040000", {"run-20261224070000.json": "{}"})
 rpush(own, "local-runs/2026-12-26-linux20261226040000", {"run-20261226040000.json": "{}", "run-20261226040000.json.sigstore.json": "{}"})
 rpush(own, BA, {"run-20261224040000.json": "{}", "run-20261224040000.json.sigstore.json": "{}"})
 with open(os.path.join(rbase, "arrived.py"), "w") as f:
@@ -667,7 +670,7 @@ def read_records(**limits):
 
 
 rc, manifest, said = read_records()
-if rc != 0 or manifest != ["1\t%s\trun-20261224070000.json" % BA] or "accepted=1\nrefused=5\nwaiting=0" not in said:
+if rc != 0 or manifest != ["1\t%s\trun-20261224070000.json" % BA] or "accepted=1\nrefused=8\nwaiting=0" not in said:
     fail("the reader took %s from the other repository (exit %s): %s" % (manifest, rc, said[-500:]))
 # a branch whose records are all signed is not counted against the limit, so the one behind it is still read
 rc, manifest, said = read_records(MAX_BRANCHES="1")
