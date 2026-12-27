@@ -309,3 +309,6 @@
 "tests/e2e/runtimes.sh"	"*AuthenticAMD*) cpu_vendor=amd ;;"	"*AuthenticAMD*) cpu_vendor=intel ;;"	"runtimes"	"a node's processor maker named wrong"
 "scripts/kata.sh"	"kubectl -n kube-system describe daemonset/kata-deploy"	"true"	"runtimes"	"a Kata install that fails to label the node and leaves no reason in the log"
 "scripts/runtimes.py"	"return \"ContainerCreating\" if waiting and all(w == \"ContainerCreating\" for w in waiting) else None"	"return next((w for w in waiting if w), \"Pending\")"	"runtimes"	"a Kata pod that waits for anything at all read as one that was not run"
+"tests/e2e/runtimes.sh"	"echo \"tls_used_by=$used\""	"echo \"tls_used_by=-\""	"runtimes"	"a stand that does not write who holds the tls module"
+"tests/e2e/runtimes.sh"	"one[\"used_by\"] = [m for m in got[\"tls_used_by\"].split(\",\") if m and m != \"-\"]"	"one[\"used_by\"] = []"	"runtimes"	"a holder of the tls module that is dropped on the way into the record"
+"scripts/runtimes.py"	"(\", \".join(before[\"used_by\"]) or \"no module\")"	"\"no module\""	"runtimes"	"a table that does not say which module held tls"
