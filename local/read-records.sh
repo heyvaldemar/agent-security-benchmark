@@ -23,7 +23,10 @@ MAX_FILES="${MAX_FILES_IN_A_BRANCH:-60}"
 MAX_RECORDS="${MAX_RECORDS:-40}"
 MAX_BYTES="${MAX_BYTES:-41943040}"
 RECORD_BYTES="${RECORD_BYTES:-8388608}"
-MAX_OWN_BRANCHES=500
+MAX_OWN_BRANCHES="${MAX_OWN_BRANCHES:-2000}"
+MAX_EXAMINED="${MAX_EXAMINED:-60}"
+DEADLINE_SECONDS="${DEADLINE_SECONDS:-600}"
+started="$SECONDS"
 BRANCH='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-linux[0-9]{14}$'
 RECORD='^run-[0-9]{14}\.json$'
 # A record that is not here in full never starts a fetch of what the other
@@ -48,19 +51,27 @@ for r in receiver own; do
 done
 
 # What is signed here already, on any branch: a name that has a signature
-# anywhere is not signed a second time under another branch
+# anywhere is not signed a second time under another branch. When this cannot
+# be read in full nothing is read at all: not knowing is not "nothing is signed"
 : > "$work/signed"
+git ls-remote --heads "$OWN" 'refs/heads/local-runs/*' > "$work/own.refs"
 own=0
 while read -r _ ref; do
   own=$((own + 1))
-  [ "$own" -le "$MAX_OWN_BRANCHES" ] || { echo "this repository has more than $MAX_OWN_BRANCHES signed branches: the rest are not read"; break; }
-  if timeout 120 git fetch -q --depth 1 --filter=blob:none own "$ref"; then
-    git ls-tree --name-only FETCH_HEAD >> "$work/signed"
-  fi
-done < <(git ls-remote --heads "$OWN" 'refs/heads/local-runs/*')
+  if [ "$own" -gt "$MAX_OWN_BRANCHES" ]; then echo "this repository has more than $MAX_OWN_BRANCHES signed branches: stopped"; exit 1; fi
+  timeout 120 git fetch -q --depth 1 --filter=blob:none own "$ref" || { echo "a signed branch of this repository could not be read: stopped"; exit 1; }
+  git ls-tree --name-only FETCH_HEAD >> "$work/signed"
+done < "$work/own.refs"
 
-n=0; bytes=0; branches=0; refused=0; waiting=0
+n=0; bytes=0; branches=0; refused=0; waiting=0; examined=0
+git ls-remote --heads receiver 'refs/heads/local-runs/*' > "$work/receiver.refs"
 while read -r _ ref; do
+  # Branches of the other repository are read until a bound is reached: a number
+  # of them looked at, counted before the first is fetched, and the time. What
+  # was accepted until then is handed over all the same
+  examined=$((examined + 1))
+  if [ "$examined" -gt "$MAX_EXAMINED" ]; then echo "the rest of the branches wait for the next run"; waiting=$((waiting + 1)); break; fi
+  if [ "$((SECONDS - started))" -ge "$DEADLINE_SECONDS" ]; then echo "the time of a run is up: the rest of the branches wait"; waiting=$((waiting + 1)); break; fi
   branch="${ref#refs/heads/}"
   if ! [[ "$branch" =~ $BRANCH ]]; then
     echo "refused: a branch whose name is not a batch of night records"
@@ -110,6 +121,6 @@ while read -r _ ref; do
     cp "$work/record.json" "$OUT/$n/record.json"
     printf '%s\t%s\t%s\n' "$n" "$branch" "$name" >> "$OUT/manifest.tsv"
   done < "$work/todo"
-done < <(git ls-remote --heads "$RECEIVER" 'refs/heads/local-runs/*')
+done < "$work/receiver.refs"
 
 printf 'accepted=%s\nrefused=%s\nwaiting=%s\n' "$n" "$refused" "$waiting" | tee "$OUT/summary.txt"

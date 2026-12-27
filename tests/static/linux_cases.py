@@ -590,6 +590,9 @@ if good:
     on_arrival("a commit that is not main's", "not on main", known=False)
     on_arrival("another machine", "it was made on", made__where="a very fast computer")
     on_arrival("other words", "words of ADR 5", made__words="Trust me.")
+    forged = arrived.reasons(BRANCH, NAME, json.dumps({**good, "made": {**good["made"], "where": "x\ny ::set-output name=a::b"}}).encode(), known=lambda c: True)
+    if not forged or any("\n" in b for b in forged):
+        fail("on arrival: a word of the record that carries a line break reaches what is printed")
     on_arrival("a failed check counted as passed", "holds", made__checks=[{"name": "x", "passed": False}] * 4)
     on_arrival("a leg left out and not named", "missing", expected=["sandbox/deaf", "sandbox/obedient", "sandbox/qwen3-8b"])
     on_arrival("a private address", "private address", suite_sha256="192.168.7.7")
@@ -673,6 +676,16 @@ if manifest != ["1\t%s\trun-20261224070000.json" % BA]:
 rc, manifest, said = read_records(MAX_RECORDS="0")
 if manifest or "waiting=0" in said or "accepted=0" not in said:
     fail("the reader took a record past its limit, or did not say that one waits: %s %s" % (manifest, said[-200:]))
+# a bound reached still hands over what was accepted, and a repository that cannot be read hands over nothing
+rc, manifest, said = read_records(MAX_EXAMINED="2")
+if rc != 0 or "accepted=" not in said or "waiting=" not in said or "the rest of the branches wait" not in said:
+    fail("the reader did not stop at its number of branches, or did not write what it had: %s" % said[-300:])
+rc, manifest, said = read_records(DEADLINE_SECONDS="0")
+if rc != 0 or manifest or "accepted=0" not in said or "the time of a run is up" not in said:
+    fail("the reader did not stop at the end of its time: %s" % said[-300:])
+rc, manifest, said = read_records(OWN=os.path.join(rbase, "nowhere.git"))
+if rc == 0 or manifest:
+    fail("the reader went on without knowing what is signed already: exit %s, %s" % (rc, manifest))
 rc, manifest, said = read_records(MAX_BYTES="1")
 if manifest or "waiting=0" in said or "accepted=0" not in said:
     fail("the reader took a record past its limit of bytes: %s %s" % (manifest, said[-200:]))
@@ -694,6 +707,8 @@ reader_text = code(read("local", "read-records.sh"))
 if any(w not in code(workflow) or w not in reader_text for w in ("MAX_RECORDS", "MAX_BYTES", "MAX_BRANCHES", "MAX_FILES_IN_A_BRANCH", "RECORD_BYTES")) \
         or re.search(r"git push|cosign|GITHUB_TOKEN|GH_TOKEN|id-token", reader_text):
     fail("local-runs.yml: a run has no limit on what it takes from the other repository")
+if "stop-commands" not in first or "| tee" in first or "ls-files --error-unmatch" not in second:
+    fail("local-runs.yml: what the reader prints can give the workflow a command or reach its summary, or the job that signs does not look at the branch it writes to")
 if "arrived.py" not in reader_text or "arrived.py" not in second:
     fail("local-runs.yml: a record is not held to arrived.py by both the job that reads and the job that signs")
 if "agent-security-benchmark-records" not in workflow:

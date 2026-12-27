@@ -63,7 +63,7 @@ def reasons(branch, name, data, known=on_main):
     # is older than that id
     on = re.fullmatch(r"local-runs/(\d{4})-(\d{2})-(\d{2})-linux(\d{14})", branch)
     if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or on.group(4) > stamp or not within_days(on.group(4), stamp, WINDOW_DAYS):
-        bad.append("the branch %s is not that of a batch of night records that starts at or before this one, and not more than %d days before it" % (branch, WINDOW_DAYS))
+        bad.append("the branch %r is not that of a batch of night records that starts at or before this one, and not more than %d days before it" % (branch[:80], WINDOW_DAYS))
     try:
         rec = json.loads(data.decode("utf-8"))
         run, made, legs = rec["run"], rec["made"], rec["legs"]
@@ -75,7 +75,7 @@ def reasons(branch, name, data, known=on_main):
         if run["id"] != int(stamp) or run["event"] != "local" or run["url"] is not None:
             bad.append("its run is not %s, made locally, with no page of its own" % stamp)
         if not WHERE.fullmatch(made["where"]):
-            bad.append("it was made on %s" % str(made["where"])[:120])
+            bad.append("it was made on %r" % str(made["where"])[:60])
         elif made["words"] != WORDS % made["where"] or made["by"] != "linux-runner":
             bad.append("it does not say where it was made in the words of ADR 5")
         if not all(isinstance(p, bool) for p in passed) or not passed:

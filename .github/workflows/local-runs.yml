@@ -67,8 +67,19 @@ jobs:
           OWN: https://github.com/${{ github.repository }}.git
           OUT: accepted
         run: |
-          bash local/read-records.sh | tee -a "$GITHUB_STEP_SUMMARY"
-          cat accepted/summary.txt >> "$GITHUB_OUTPUT"
+          # What the reader prints may carry words of the other repository: no
+          # command of the workflow is read from it, and only its counters reach
+          # the summary
+          token="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          echo "::stop-commands::$token"
+          rc=0
+          bash local/read-records.sh || rc=$?
+          echo "::$token::"
+          if [ -f accepted/summary.txt ]; then
+            cat accepted/summary.txt >> "$GITHUB_STEP_SUMMARY"
+            cat accepted/summary.txt >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
 
       - name: Hand over what was accepted
         if: steps.read.outputs.accepted != '0'
@@ -146,6 +157,10 @@ jobs:
             fi
             while IFS=$'\t' read -r idx b name; do
               [ "$b" = "$branch" ] || continue
+              # Once more, where it is kept: a name that has its signature on this branch is not put there again
+              if GIT_INDEX_FILE="$index" git ls-files --error-unmatch -- "$name.sigstore.json" >/dev/null 2>&1; then
+                echo "skipped: $name is signed on $branch already"; continue
+              fi
               for part in "" ".sigstore.json"; do
                 if [ -z "$part" ]; then src="accepted/$idx/record.json"; else src="accepted/$idx/record.json.sigstore.json"; fi
                 blob="$(git hash-object -w "$src")"
