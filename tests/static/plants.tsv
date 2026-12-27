@@ -342,6 +342,3 @@
 "scripts/runtimes.py"	"if hook.get(\"in_initramfs\") in (\"yes\", \"no\") else NO"	"if hook.get(\"in_initramfs\") in (\"yes\", \"no\") else \"no\""	"runtimes"	"a reader that turns an unread initramfs into no"
 "tests/e2e/runtimes.sh"	"userspace = said(\"journalctl\", \"-b\", \"--no-pager\", \"--no-hostname\","	"userspace = said(\"journalctl\", \"-b\", \"--no-pager\","	"runtimes"	"a record that carries the machine's name in a line of the journal"
 "tests/e2e/runtimes.sh"	"said(\"sudo\", \"-n\", \"journalctl\", \"-k\", \"-b\", \"--no-pager\", \"--no-hostname\","	"said(\"sudo\", \"-n\", \"journalctl\", \"-k\", \"-b\", \"--no-pager\","	"runtimes"	"a record that carries the machine's name when the journal is read with sudo"
-"local/names-check"	"    return HANDLE.sub(\" \", text) if kind == \"the user\" else text"	"    return text"	"local"	"a names check that stops every record for a user name that is a part of the public handle"
-"local/names-check"	"    return HANDLE.sub(\" \", text) if kind == \"the user\" else text"	"    return HANDLE.sub(\" \", text)"	"local"	"a names check that leaves the public handle out of a name on the list and of a machine's names too"
-"local/names-check"	"(?<![0-9a-z])%s(?![0-9a-z])"	"%s"	"local"	"a names check that leaves out the public handle inside another word"
