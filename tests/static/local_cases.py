@@ -3,6 +3,7 @@
 shut and open (ADR 5). Nothing here starts a model or reads the machine: every
 fact the gates read is given."""
 import importlib.util
+import json
 import os
 import plistlib
 import re
@@ -288,6 +289,65 @@ with tempfile.TemporaryDirectory() as base:
     put("not json at all\n")
     if names()[0] == 0:
         failures.append("names-check: a file that is not JSON passed")
+    # a hex token is valid base64, and one that starts with e and a digit decodes to bytes that
+    # start with "{": about one in twenty-six, of every digest and id a record holds. It is not a payload
+    import random
+    rng = random.Random(7)
+    tokens = ["e%d%s" % (d, "".join(rng.choice("0123456789abcdef") for _ in range(30))) for d in range(10)]
+    tokens += ["e240bdafa398d092", "e09d0643e8a33bde", "e829b0c2d86ae14b"]  # these decode to UTF-8 text that starts with "{"
+    tokens += ["".join(rng.choice("0123456789abcdef") for _ in range(64)) for _ in range(40)]
+    put(json.dumps({"digests": tokens, "nested": {"id": tokens[0]}}) + "\n")
+    rc, said = names("my-secret-box\n")
+    if rc != 0:
+        failures.append("names-check: hex tokens were refused: %s" % said.strip()[:200])
+    # a payload that is not text is no JSON, and a name in it is found all the same
+    put('{"x": "%s"}\n' % base64.b64encode(b'{\xff\xfe\x80 a note of my-secret-box').decode())
+    rc, said = names("my-secret-box\n")
+    if rc == 0 or "holds a name" not in said:
+        failures.append("names-check: a name in a payload that is not text was not found: %r" % said)
+    put('{"x": "%s"}\n' % base64.b64encode(b'{\xff\xfe\x80 nothing of anybody').decode())
+    if names("my-secret-box\n")[0] != 0:
+        failures.append("names-check: a payload that is not text, and holds no name, was refused")
+    # a payload that is text, starts like JSON and does not parse is refused, and the reason is said without the value
+    put('{"x": "%s"}\n' % base64.b64encode(b'{"a": "my-secret-box"').decode())
+    rc, said = names("my-secret-box\n")
+    if rc == 0 or "does not parse" not in said or "secret" in said.lower() or "string " not in said:
+        failures.append("names-check: a cut-short JSON payload was not refused with its reason: %r" % said)
+    # nesting: what a record really has passes, a bomb does not, and the reason names the limit
+    deep = {"a": 1}
+    for _ in range(11):
+        deep = {"k": [deep]}
+    put(json.dumps(deep) + "\n")
+    if names("my-secret-box\n")[0] != 0:
+        failures.append("names-check: a record nested 23 levels was refused")
+    for _ in range(20):
+        deep = {"k": deep}
+    put(json.dumps(deep) + "\n")
+    rc, said = names("my-secret-box\n")
+    if rc == 0 or "nested deeper than" not in said:
+        failures.append("names-check: a record nested past the limit was not refused with its reason: %r" % said)
+    # records of the shape the repository's own signed runs have (depth 7, a bundle with a payload): read as the
+    # check reads them, apart from the machine's own facts, which a runner's user name ("runner") is a word of
+    import importlib.machinery
+    loader = importlib.machinery.SourceFileLoader("names_check_module", names_check)
+    nc = importlib.util.module_from_spec(importlib.util.spec_from_loader("names_check_module", loader))
+    loader.exec_module(nc)
+    for rel in ("52060174837.json", "52060174837.json.sigstore.json"):
+        real = open(os.path.join(ROOT, "docs", "runs", rel), encoding="utf-8").read()
+        try:
+            seen = []
+            nc.strings(json.loads(real, object_pairs_hook=nc.pairs), seen)
+        except ValueError as err:
+            failures.append("names-check: a real record, %s, was refused: %s" % (rel, err))
+            continue
+        planted = json.loads(real)
+        planted["note"] = "seen at my-secret-box"
+        if rel.endswith("sigstore.json"):
+            planted["x"] = base64.b64encode(rb'{"a": "my-\u0073ecret-box"}').decode()
+        seen = []
+        nc.strings(json.loads(json.dumps(planted), object_pairs_hook=nc.pairs), seen)
+        if not any("my-secret-box" in nc.normal(t) for t in seen):
+            failures.append("names-check: a name in a real record, %s, was not found" % rel)
     put('{"schema": "run/0"}\n')
     # a list it cannot trust
     for what, text, mode in (("an empty list", "# nothing\n", 0o600), ("a list others can read", "my-secret-box\n", 0o644),

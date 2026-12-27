@@ -34,6 +34,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- `local/names-check` refused every real signed record, for its nesting limit of 6 (a record has 7 levels), and refused a record for a hex token that happens to decode to bytes starting with "{" (about one in twenty-six). It now reads 24 levels, holds a base64 string to be JSON only when it decodes to text that starts like JSON and is not plain hex, still searches every decoding for the names, and says why it refused, with no value. Cases on the hex tokens, on bytes that are not text, on the nesting and on the repository's own signed records, each with its plant.
 - The guest of the night leg runs the legs with a runner's umask, 0022. On the first workstation every try of the three Cypress units stopped at the release's model build: Ubuntu gives its user 0002, so the downloaded model file was 0664, the image keeps that mode, and its digest was not the one the release pins. The same other digest was then made on a runner by the umask alone ([run 51809594045](https://github.com/heyvaldemar/cypress-cloud-triage-agent/actions/runs/51809594045)), and the release's own script is fixed in cypress-cloud-triage-agent#23. The units through the sandbox hold their model image to no digest, only the file inside it to its sha256, and ran. The `linux` check asks for the line, and a plant takes it away.
 
 ## [1.0.0] - 2026-12-07

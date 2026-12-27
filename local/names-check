@@ -19,6 +19,11 @@ left out, a record says UTC. The comparison is of fixed strings, upper and
 lower case alike (Unicode folded), over the whole of every file, over the
 strings a JSON reader sees in it (an escape is one) and over what a base64
 string in it says; a file that is not JSON is refused.
+A base64 string insists on being JSON only when it decodes to text, whole, that
+starts like JSON, and is not plain hex (a digest is valid base64 too); what it
+decodes to is searched for the names in every case. Nesting is read down to 24
+levels (a signed record has 7). A refusal says why and where, as the number of
+the string, and never what was there.
 
 What matched is never printed, here or in an error: only the file and the
 line, and for a fact its kind. Nothing is written or run.
@@ -139,7 +144,15 @@ def normal(text):
 
 
 class Unreadable(ValueError):
-    """A file, or a payload in it, that cannot be read as what it says it is."""
+    """A file, or a payload in it, that cannot be read as what it says it is.
+    The reason is a fixed phrase and where in the file it is, as a count of
+    strings: what the file holds is never in it."""
+
+
+# A signed record is a JSON that holds a result that holds a payload that is a
+# JSON: the real ones reach 7 (docs/runs), and each payload adds one more
+MAX_DEPTH = 24
+HEX = re.compile(r"[0-9a-fA-F]+")
 
 
 def pairs(items):
@@ -154,8 +167,8 @@ def pairs(items):
 def strings(node, out, depth=0):
     """Every key and string of a parsed JSON value, and what a string that
     looks like base64 says when decoded."""
-    if depth > 6:
-        raise Unreadable("nested too deep")
+    if depth > MAX_DEPTH:
+        raise Unreadable("nested deeper than %d levels" % MAX_DEPTH)
     if isinstance(node, dict):
         for k, v in node.items():
             strings(k, out, depth + 1)
@@ -167,28 +180,44 @@ def strings(node, out, depth=0):
         out.append(node)
         if len(node) >= 16 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", node):
             try:
-                raw = base64.b64decode(node + "=" * (-len(node) % 4), altchars=b"-_" if "-" in node or "_" in node else None)
+                raw = base64.b64decode((node.replace("-", "+").replace("_", "/")) + "=" * (-len(node) % 4))
             except ValueError:
                 return
             # UTF-8, and UTF-16 for a payload that says it is (a byte order mark
             # or a zero byte in every other place); each is a text of its own
-            texts = [raw.decode("utf-8", "replace")]
+            # for the names to be looked for in. A plain hex string (a digest, an
+            # id) is also valid base64, and the bytes of one starting with e and a
+            # digit start with "{": it is searched like the rest, and not held to
+            # be JSON
+            texts = [(raw.decode("utf-8", "replace"), raw)]
             if b"\x00" in raw or raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-                texts += [raw.decode(c, "replace") for c in ("utf-16", "utf-16-le", "utf-16-be")]
+                texts += [(raw.decode(c, "replace"), raw) for c in ("utf-16", "utf-16-le", "utf-16-be")]
             inner = None
-            for text in texts:
+            for text, _ in texts:
                 out.append(text)
+            if HEX.fullmatch(node):
+                return
+            for codec, (text, _) in zip(("utf-8", "utf-16", "utf-16-le", "utf-16-be"), texts):
                 shown = text.lstrip("\ufeff \t\r\n")
                 if shown[:1] not in ("{", "[", '"'):
+                    continue
+                # only a payload that is a text, whole, says it is JSON: bytes that
+                # are not UTF-8 (or not the UTF-16 they start as) are a token or a
+                # key, and nothing was hidden in a format this reads
+                try:
+                    raw.decode(codec if codec != "utf-8" else "utf-8")
+                except UnicodeDecodeError:
                     continue
                 # what looks like JSON has to be all of it, one value: a
                 # payload that does not parse is refused, not taken as clean
                 try:
                     inner = json.loads(shown, object_pairs_hook=pairs)
                 except RecursionError:
-                    raise Unreadable("nested too deep")
+                    raise Unreadable("a payload nested too deep, at string %d" % len(out))
+                except Unreadable:
+                    raise
                 except ValueError as err:
-                    raise Unreadable("a payload that looks like JSON does not parse: %s" % type(err).__name__)
+                    raise Unreadable("a payload that is text and looks like JSON does not parse (%s), at string %d" % (type(err).__name__, len(out)))
                 strings(inner, out, depth + 1)
             return
 
@@ -233,8 +262,10 @@ def main(argv):
         try:
             seen = []
             strings(json.loads(raw, object_pairs_hook=pairs), seen)
-        except ValueError:
-            return refuse("%s is not JSON, or is not plain JSON, so what it says cannot be read" % rel)
+        except Unreadable as err:
+            return refuse("%s is not plain JSON, so what it says cannot be read: %s" % (rel, err))
+        except ValueError as err:
+            return refuse("%s is not JSON, so what it says cannot be read (%s, line %d)" % (rel, type(err).__name__, getattr(err, "lineno", 0)))
         for number, line in enumerate(normal(raw).split("\n"), 1):
             for kind, needle in lowered:
                 if needle in line:
