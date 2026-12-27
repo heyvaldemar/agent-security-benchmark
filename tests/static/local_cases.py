@@ -198,7 +198,7 @@ with tempfile.TemporaryDirectory() as base:
     hook = os.path.join(base, "hooks", "pre-commit")
     with open(hook, "w") as h:
         h.write('#!/bin/sh\ntouch "%s"\n' % os.path.join(base, "hook-ran"))
-    os.chmod(hook, 0o755)
+    os.chmod(hook, 0o700)
     hostile = {**env, "NAMES_CHECK": ok_check, "TZ": "Pacific/Kiritimati", "GIT_AUTHOR_NAME": "Leaky Person",
                "GIT_COMMITTER_NAME": "Leaky Person", "GIT_AUTHOR_EMAIL": "leak@example.invalid",
                "GIT_COMMITTER_EMAIL": "leak@example.invalid", "GIT_AUTHOR_DATE": "2001-01-01T00:00:00-0500",
@@ -236,7 +236,9 @@ with tempfile.TemporaryDirectory() as base:
         if text is not None:
             with open(listing, "w") as f:
                 f.write(text)
-            os.chmod(listing, mode)
+            os.chmod(listing, 0o600)
+            if mode & 0o044:  # readable by others, by the system's own tool
+                subprocess.run(["chmod", "go+r", listing], check=True)
         e = {"PATH": os.environ["PATH"], "HOME": home, "USER": "zq7user", "TZ": "UTC", "NAMES_LIST": listing, **change}
         e = {k: v for k, v in e.items() if v is not None}
         done = subprocess.run([names_check, data], env=e, capture_output=True, text=True)

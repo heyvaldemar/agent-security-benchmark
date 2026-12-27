@@ -794,12 +794,14 @@ write("ip-addr", json.dumps(IP_ADDR))
 bare = os.path.join(base, "remote.git")
 subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
 write("ssh-says", "hostname github.com\n")
-write("home/.gitconfig", "[url \"%s\"]\n\tinsteadOf = git@asb-github:heyvaldemar/agent-security-benchmark.git\n" % bare)
+# in the environment and not in a git config file: push.sh ignores the user's own
+REWRITE = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
+           "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
 names_check = write("names-ok.sh", "#!/bin/sh\nexit 0\n", 0o700)
 night_run("no names check", 1, "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set", 1)
 write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\n")
-night_run("a queue that is done", 0, "pushed 1 of 1", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid")
-night_run("nothing left to push", 0, "nothing waits to be pushed", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid")
+night_run("a queue that is done", 0, "pushed 1 of 1", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid", **REWRITE)
+night_run("nothing left to push", 0, "nothing waits to be pushed", 1, NAMES_CHECK=names_check, LOCAL_RUNNER_EMAIL="runner@example.invalid", **REWRITE)
 got = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refname) %(authorname)"], capture_output=True, text=True).stdout.split("\n")[:-1]
 stamp = kept[0][4:-5] if kept else "?"
 if got != ["refs/heads/local-runs/%s-%s-%s-linux%s linux-runner" % (stamp[:4], stamp[4:6], stamp[6:8], stamp)]:
