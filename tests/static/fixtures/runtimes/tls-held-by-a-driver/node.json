@@ -1,0 +1,64 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kata": {
+  "reason": "",
+  "status": "run"
+ },
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false,
+ "tls": {
+  "after_control": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "mlx5_core",
+    "nf_tables",
+    "tls"
+   ],
+   "used_by": [
+    "mlx5_core"
+   ]
+  },
+  "after_pods": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "mlx5_core",
+    "nf_tables",
+    "tls"
+   ],
+   "used_by": [
+    "mlx5_core"
+   ]
+  },
+  "before": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "mlx5_core",
+    "nf_tables",
+    "tls"
+   ],
+   "used_by": [
+    "mlx5_core"
+   ]
+  },
+  "before_second": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "mlx5_core",
+    "nf_tables",
+    "tls"
+   ],
+   "used_by": [
+    "mlx5_core"
+   ]
+  },
+  "modprobe": "",
+  "second_pass": true,
+  "second_pass_reason": ""
+ }
+}

@@ -97,7 +97,10 @@ tls_state() {
   docker exec "$node" sh -c '
     if grep -q "^tls " /proc/modules 2>/dev/null; then echo loaded=true; else echo loaded=false; fi
     if grep -qs "net/tls/tls.ko" "/lib/modules/$(uname -r)/modules.builtin"; then echo builtin=true; else echo builtin=false; fi
-    echo "modules=$(cut -d" " -f1 /proc/modules 2>/dev/null | sort | tr "\n" " ")"'
+    echo "modules=$(cut -d" " -f1 /proc/modules 2>/dev/null | sort | tr "\n" " ")"
+    while read -r name size refs used rest; do
+      if [ "$name" = tls ]; then echo "tls_used_by=$used"; fi
+    done </proc/modules'
 }
 
 # wait_for SUFFIX POD...: each pod's own words, kept as POD+SUFFIX.json.
@@ -191,7 +194,11 @@ def state(label):
         return None
     if "loaded" not in got or "builtin" not in got:
         return None
-    return {"loaded": got["loaded"] == "true", "builtin": got["builtin"] == "true", "modules": sorted(got.get("modules", "").split())}
+    one = {"loaded": got["loaded"] == "true", "builtin": got["builtin"] == "true", "modules": sorted(got.get("modules", "").split())}
+    # Who holds the tls module: the fourth field of its line in /proc/modules, "-" for nobody
+    if "tls_used_by" in got:
+        one["used_by"] = [m for m in got["tls_used_by"].split(",") if m and m != "-"]
+    return one
 
 
 path = os.path.join(out, "node.json")
