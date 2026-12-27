@@ -172,6 +172,8 @@ def main():
     junk = rt.could_have_loaded({"used_by": ["cxgb4", {"x": 1}], "depends": {"cxgb4": ["a", ["b"]], "m": "unavailable"}, "modules_load": "tls", "kernel_lines": ["x" * 500]})
     if junk != {"used_by": ["cxgb4"], "depends": {"cxgb4": ["a"], "m": "unavailable"}, "modules_load": [], "modprobe_config": [], "kernel_lines": ["x" * 200]} or rt.could_have_loaded("tls") != {}:
         bad.append("the reader keeps more of what the stand read about who could have loaded the tls module than short strings: %r" % junk)
+    if "|| echo absent" in sh or "value=unread" not in sh:
+        bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()

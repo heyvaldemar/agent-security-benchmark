@@ -59,7 +59,14 @@ runc_version="$(docker exec "$node" runc --version 2>/dev/null | awk 'NR==1 {pri
 # value, or "absent" where this kernel has no such setting
 : > "$OUT/sysctl.txt"
 for key in kernel/apparmor_restrict_unprivileged_userns kernel/apparmor_restrict_unprivileged_unconfined kernel/unprivileged_userns_clone user/max_user_namespaces; do
-  printf '%s %s\n' "$key" "$(docker exec "$node" cat "/proc/sys/$key" 2>/dev/null || echo absent)" >> "$OUT/sysctl.txt"
+  # "absent" only where the node says there is no such setting, and "unread"
+  # where there is one and reading it failed: they are not the same answer
+  if docker exec "$node" test -e "/proc/sys/$key" 2>/dev/null; then
+    value="$(docker exec "$node" cat "/proc/sys/$key" 2>/dev/null)" || value=unread
+    printf '%s %s\n' "$key" "${value:-unread}" >> "$OUT/sysctl.txt"
+  else
+    printf '%s absent\n' "$key" >> "$OUT/sysctl.txt"
+  fi
 done
 if docker exec "$node" test -c /dev/kvm 2>/dev/null; then kvm=true; else kvm=false; fi
 python3 - "$OUT/node.json" "$token" "$kernel" "$arch" "$kvm" "$CLUSTER" "$cpu_vendor" "$containerd_version" "$runc_version" "$OUT/sysctl.txt" <<'PY'

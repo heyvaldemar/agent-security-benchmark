@@ -326,3 +326,4 @@
 "tests/e2e/runtimes.sh"	"for key in kernel/apparmor_restrict_unprivileged_userns "	"for key in kernel/apparmor_restrict_unprivileged_usernx "	"runtimes"	"a record that does not name the distribution's limit on user namespaces"
 "tests/e2e/runtimes.sh"	"modprobe\", \"--show-depends\""	"modprobe\", \"--dry-run\""	"runtimes"	"a record that does not say what the module's user depends on"
 "scripts/runtimes.py"	"[str(v)[:200] for v in x[:60] if isinstance(v, (str, int))]"	"[str(v) for v in x]"	"runtimes"	"a reader that keeps whatever the stand wrote about who loaded the tls module"
+"tests/e2e/runtimes.sh"	"cat \"/proc/sys/$key\" 2>/dev/null)\" || value=unread"	"cat \"/proc/sys/$key\" 2>/dev/null)\" || echo absent"	"runtimes"	"a setting that could not be read written as absent"
