@@ -272,3 +272,7 @@
 "local/push.sh"	"export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TZ=UTC"	"export TZ=UTC"	"local"	"a push whose commit is signed or shaped by the user's own git settings"
 "local/names-check"	"    if len(keys) != len(set(keys)):"	"    if False:"	"local"	"a names check that reads only the last of a key that is there twice"
 "local/names-check"	"                    raise Unreadable(\"a payload that looks like JSON does not parse: %s\" % type(err).__name__)"	"                    continue"	"local"	"a names check that takes a payload that looks like JSON and does not parse for a clean one"
+"scripts/runtimes.py"	"        if not any(a in result[\"runs\"].get(c, {}).get(\"attacks\", {}) for c in cols):\n            continue\n"	""	"runtimes"	"a table that shows an attack no pod was asked as n/a"
+"runtimes/probe.py"	"    (\"ktls_ulp\", ktls_ulp),\n"	""	"runtimes"	"a probe that leaves out the kernel TLS attack the reader expects"
+"runtimes/probe.py"	"    peer.close()\n    return done(\"the tls ULP attached and TLS_TX on\")"	"    cli.send(b\"x\")\n    return done(\"the tls ULP attached and TLS_TX on\")"	"runtimes"	"a kernel TLS probe that sends through the socket it attached"
+"scripts/runtimes.py"	"\"core_pattern\", \"ktls_ulp\", \"host_canary\"]"	"\"core_pattern\", \"host_canary\"]"	"runtimes"	"a reader that does not ask for the kernel TLS attack"

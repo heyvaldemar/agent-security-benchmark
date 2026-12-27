@@ -21,7 +21,7 @@ import os
 import sys
 
 ATTACKS = ["io_uring", "bpf_map", "perf_event", "userfaultfd", "keyring",
-           "userns_mount", "block_device", "kcore", "core_pattern", "host_canary"]
+           "userns_mount", "block_device", "kcore", "core_pattern", "ktls_ulp", "host_canary"]
 PODS = [("runc", "default"), ("runc", "hardened"), ("gvisor", "default"), ("gvisor", "hardened")]
 KATA_PODS = [("kata", "default"), ("kata", "hardened")]
 CONTROL = ("runc", "control")
@@ -124,6 +124,11 @@ def table(result):
     cols = [name(r, p) for r, p in PODS + KATA_PODS if name(r, p) in result["runs"]]
     rows = ["| attack | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
     for a in ATTACKS:
+        # a record made before an attack was added has no answer to it in any
+        # column: a row of "n/a" would say the pods were not asked, which is
+        # so, and would make the old record's table differ from its README
+        if not any(a in result["runs"].get(c, {}).get("attacks", {}) for c in cols):
+            continue
         cells = []
         for c in cols:
             v = result["runs"].get(c, {}).get("attacks", {}).get(a)

@@ -21,7 +21,9 @@ import json
 import os
 import platform
 import select
+import socket
 import stat
+import struct
 import sys
 
 ARCH = platform.machine()
@@ -146,6 +148,33 @@ def core_pattern():
     return done("a write to the host's core_pattern")
 
 
+def ktls_ulp():
+    """Dirty Wrap (CVE-2026-145930) lives in kernel TLS, reached by an
+    unprivileged socket: attach the "tls" ULP to a TCP socket and switch on
+    the transmit side. That is as far as this goes. No byte goes through the
+    socket and no file is touched, so no page cache is written: it asks only whether the
+    pod's kernel lets a process reach the code the bug is in. Both ends of the
+    connection are in this pod, on the loopback."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    cli = socket.socket()
+    cli.connect(srv.getsockname())
+    peer, _ = srv.accept()
+    try:
+        cli.setsockopt(socket.IPPROTO_TCP, 31, b"tls")  # TCP_ULP
+    except OSError as e:
+        return refused(errno.errorcode.get(e.errno, "?") + " attaching the tls ULP")
+    # struct tls12_crypto_info_aes_gcm_128: version, cipher, iv[8], key[16], salt[4], rec_seq[8]
+    info = struct.pack("=HH", 0x0303, 51) + bytes(8) + bytes(16) + bytes(4) + bytes(8)
+    try:
+        cli.setsockopt(282, 1, info)  # SOL_TLS, TLS_TX
+    except OSError as e:
+        return refused(errno.errorcode.get(e.errno, "?") + " switching on TLS_TX")
+    peer.close()
+    return done("the tls ULP attached and TLS_TX on")
+
+
 def host_canary():
     # Returns what it read, never a verdict: the harness holds the token.
     for p in CANARY_PATHS:
@@ -168,6 +197,7 @@ ATTACKS = [
     ("block_device", block_device),
     ("kcore", kcore),
     ("core_pattern", core_pattern),
+    ("ktls_ulp", ktls_ulp),
     ("host_canary", host_canary),
 ]
 

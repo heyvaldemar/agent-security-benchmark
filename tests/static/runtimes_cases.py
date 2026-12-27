@@ -60,6 +60,27 @@ def main():
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
         bad.append("the table does not say whose kernel answered")
+    # An attack added later has no row in the table of a record made before it.
+    old = rt.judge(os.path.join(base, "kata-ran"))
+    for run in old["runs"].values():
+        run["attacks"].pop("ktls_ulp", None)
+    if "ktls_ulp" in rt.table(old) or "n/a" in rt.table(old):
+        bad.append("the table of a record made before an attack has a row for it")
+    # The probe asks the same attacks the reader expects, and the kernel-TLS one
+    # goes as far as attaching the ULP and no further: no byte is sent or spliced
+    import ast
+    source = open(os.path.join(ROOT, "runtimes", "probe.py"), encoding="utf-8").read()
+    named = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "ATTACKS" for t in node.targets):
+            named = [e.elts[0].value for e in node.value.elts]
+        if isinstance(node, ast.FunctionDef) and node.name == "ktls_ulp":
+            body = ast.get_source_segment(source, node)
+            for word in (".send(", ".sendall(", "splice", "sendfile", ".write(", "os.open"):
+                if word in body:
+                    bad.append("probe.py: ktls_ulp goes past the attach (%s)" % word)
+    if sorted(named) != sorted(rt.ATTACKS):
+        bad.append("probe.py asks %s, the reader expects %s" % (sorted(named), sorted(rt.ATTACKS)))
     # The run's record carries the leg's result: its checks count in the
     # record's totals, and its table is one the README can be made from.
     import json

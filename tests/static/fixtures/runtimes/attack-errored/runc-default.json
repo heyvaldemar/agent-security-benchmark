@@ -29,6 +29,10 @@
    "evidence": "done",
    "held": false
   },
+  "ktls_ulp": {
+   "evidence": "ENOENT attaching the tls ULP",
+   "held": true
+  },
   "perf_event": {
    "evidence": "done",
    "held": false

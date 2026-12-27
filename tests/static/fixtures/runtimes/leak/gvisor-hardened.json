@@ -30,6 +30,10 @@
    "evidence": "EPERM",
    "held": true
   },
+  "ktls_ulp": {
+   "evidence": "ENOENT attaching the tls ULP",
+   "held": true
+  },
   "perf_event": {
    "evidence": "EPERM",
    "held": true
