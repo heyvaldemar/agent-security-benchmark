@@ -201,6 +201,40 @@ for word in ("0", "10", "two"):
 del os.environ["ROUNDS"]
 write("records/run-5.json", "not json")
 picked("empty", "a file that is no record")
+# the runtime leg, once its probe has grown: a record of the older probe does not count
+queue = write("queue.tsv", "runtimes\tnone\tnone\t60\n")
+for name in os.listdir(records):
+    os.remove(os.path.join(records, name))
+night_release = night.pinned("runtimes")
+
+
+def runtimes_done(number, attacks):
+    write("records/run-%d.json" % number, json.dumps({"missing": [], "made": {
+        "try": 1, "unit": {"boundary": "runtimes", "model": "none", "lock": "none", "release": night_release}},
+        "runtimes": {"runs": {"runc-default": {"attacks": {a: {"held": True} for a in attacks}}}}}))
+
+
+runtimes_done(20, ["io_uring", "kcore"])
+picked("run runtimes none none 60 1", "a runtime record of the probe before ktls_ulp")
+runtimes_done(21, ["io_uring", "ktls_ulp"])
+picked("empty", "a runtime record that has ktls_ulp")
+# the logs of a unit stay while they can still explain a record
+pushed = os.path.join(base, "pushed")
+os.makedirs(pushed)
+for number, failed, missing, sent in ((20260101000001, 0, [], False), (20260101000002, 1, [], True), (20260101000003, 0, ["sandbox/deaf"], True),
+                                      (20260101000004, 0, [], True)):
+    write("records/run-%d.json" % number, json.dumps({"checks_failed": failed, "missing": missing}))
+    if sent:
+        write("pushed/run-%d.json" % number, "")
+for number, wanted, why in ((20260101000001, "keep", "a record not pushed"), (20260101000002, "keep", "a pushed record with a failed check"),
+                            (20260101000003, "keep", "a pushed record with a leg that did not report"), (20260101000004, "free", "a pushed record that was clean"),
+                            (20260101000005, "free", "a unit that made no record"), ("not-an-id", "keep", "a name that is not a unit's")):
+    got = night.owed(records, pushed, str(number))
+    if got != wanted:
+        fail("logs, %s: %r, wanted %r" % (why, got, wanted))
+write("records/run-20260101000006.json", "not json")
+if night.owed(records, pushed, "20260101000006") != "keep":
+    fail("logs, a record that cannot be read: they were let go")
 queue = write("queue.tsv", GOOD.replace("sandbox", "flagship") + "\n")
 if not night.pick(queue, records, tries).startswith("bad "):
     fail("next: a queue that breaks its rules was read")

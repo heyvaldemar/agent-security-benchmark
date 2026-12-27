@@ -276,3 +276,7 @@
 "runtimes/probe.py"	"    (\"ktls_ulp\", ktls_ulp),\n"	""	"runtimes"	"a probe that leaves out the kernel TLS attack the reader expects"
 "runtimes/probe.py"	"    peer.close()\n    return done(\"the tls ULP attached and TLS_TX on\")"	"    cli.send(b\"x\")\n    return done(\"the tls ULP attached and TLS_TX on\")"	"runtimes"	"a kernel TLS probe that sends through the socket it attached"
 "scripts/runtimes.py"	"\"core_pattern\", \"ktls_ulp\", \"host_canary\"]"	"\"core_pattern\", \"host_canary\"]"	"runtimes"	"a reader that does not ask for the kernel TLS attack"
+"local/linux/night.py"	"            if unit[\"boundary\"] == \"runtimes\" and not any("	"            if False and not any("	"linux"	"a queue that takes a record of the runtime probe before ktls_ulp for the leg's newest"
+"local/linux/night.py"	"    if not os.path.exists(os.path.join(pushed, \"run-%s.json\" % unit_id)):\n        return \"keep\""	"    if not os.path.exists(os.path.join(pushed, \"run-%s.json\" % unit_id)):\n        return \"free\""	"linux"	"a log that goes before its record has left the machine"
+"local/linux/night.py"	"return \"keep\" if rec[\"checks_failed\"] or rec[\"missing\"] else \"free\""	"return \"free\""	"linux"	"a log that goes though its record has a failed check or a leg that did not report"
+"local/linux/run.sh"	"    if [ \"$(night owed \"$RECORDS\" \"$WORK/pushed\" \"$(basename \"$d\")\")\" = free ]; then"	"    if true; then"	"linux"	"a pruning that does not ask whether a log is still owed"

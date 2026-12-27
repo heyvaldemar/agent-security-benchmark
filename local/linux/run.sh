@@ -106,14 +106,19 @@ moved() {
   [ "$(night closed 2>/dev/null)" = "$(cat "$GUEST/closed")" ] || echo "this machine's networks are not the ones its wall was raised against"
 }
 
-# The newest KEEP_LOGS units' logs stay. Their names are times, so they sort.
+# The newest KEEP_LOGS units' logs stay, and so do an older unit's while its
+# record is not pushed and always when its record has a failed check or a leg
+# that did not report: the cause of such a record is in its log and nowhere
+# else. Their names are times, so they sort.
 prune_logs() {
   local d all=("$WORK/logs"/[0-9]*) n
   n=$((${#all[@]} - KEEP_LOGS))
   for d in "${all[@]}"; do
     [ "$n" -gt 0 ] || break
-    rm -rf "$d"
-    n=$((n - 1))
+    if [ "$(night owed "$RECORDS" "$WORK/pushed" "$(basename "$d")")" = free ]; then
+      rm -rf "$d"
+      n=$((n - 1))
+    fi
   done
 }
 
@@ -207,6 +212,9 @@ guest() {
   curl -s -m 5 "http://127.0.0.1:${ports#* }/control-end-$UNIT_WALL_TOKEN" >/dev/null
   # What the wall itself wrote down, from outside the guest.
   [ ! -f "$GUEST/wall.json" ] || cp "$GUEST/wall.json" "$logs/wall.json"
+  # The console of an hour of a guest is large and says the same thing over: it
+  # is kept for what it can explain, compressed
+  [ ! -s "$logs/console.log" ] || gzip -f "$logs/console.log"
   night unpack "$GUEST/results.img" "$logs/results"
 }
 

@@ -197,6 +197,12 @@ def finished(records):
             unit = rec["made"]["unit"]
             if rec["missing"] and rec["made"]["try"] < TRIES:
                 continue
+            # The runtime leg's attacks have grown since it was first run here
+            # (ktls_ulp, Dirty Wrap): a record in which no pod answered the
+            # newest one is of an older probe, and the line goes round again.
+            if unit["boundary"] == "runtimes" and not any(
+                    "ktls_ulp" in pod.get("attacks", {}) for pod in rec.get("runtimes", {}).get("runs", {}).values()):
+                continue
             done[(unit["boundary"], unit["model"], unit["release"])] += 1
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -497,6 +503,26 @@ def record(logs, records, tries, boundary, model, lock, env=os.environ, where=No
     return "finished %s" % path
 
 
+def owed(records, pushed, unit_id):
+    """Whether a unit's logs have to stay: its record is not yet pushed (the
+    log is what explains it once it is out of reach), or the record has a
+    failed check or a leg that did not report (the cause is nowhere else). A
+    unit with no record is not owed: nothing was made of it. "keep" or "free"."""
+    if not re.fullmatch(r"[0-9]{14}", unit_id):
+        return "keep"
+    path = os.path.join(records, "run-%s.json" % unit_id)
+    if not os.path.exists(path):
+        return "free"
+    if not os.path.exists(os.path.join(pushed, "run-%s.json" % unit_id)):
+        return "keep"
+    try:
+        with open(path, encoding="utf-8") as f:
+            rec = json.load(f)
+        return "keep" if rec["checks_failed"] or rec["missing"] else "free"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "keep"
+
+
 def status(path, pairs):
     """What the last start said, over what the starts before it left: the last
     unit stays in view when a later start is skipped."""
@@ -549,6 +575,9 @@ def main(argv):
         return 0
     if cmd == "record" and len(args) == 6:
         print(record(*args))
+        return 0
+    if cmd == "owed" and len(args) == 3:
+        print(owed(*args))
         return 0
     if cmd == "status" and args:
         status(args[0], args[1:])
