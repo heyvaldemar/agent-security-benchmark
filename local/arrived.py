@@ -62,7 +62,7 @@ def reasons(branch, name, data, known=on_main):
     # the first of them: the branch's date is its own id's, and no record on it
     # is older than that id
     on = re.fullmatch(r"local-runs/([0-9]{4})-([0-9]{2})-([0-9]{2})-linux([0-9]{14})", branch)
-    if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or on.group(4) > stamp or not within_days(on.group(4), stamp, WINDOW_DAYS):
+    if not on or on.group(4)[:8] != "".join(on.group(1, 2, 3)) or not within_days(on.group(4), stamp, WINDOW_DAYS):
         bad.append("the branch %r is not that of a batch of night records that starts at or before this one, and not more than %d days before it" % (branch[:80], WINDOW_DAYS))
     try:
         rec = json.loads(data.decode("utf-8"))
