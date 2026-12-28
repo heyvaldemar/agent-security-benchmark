@@ -722,6 +722,10 @@ for _ in range(20):
     reads.append(bool(manifest))
 if not any(reads) or all(reads):
     fail("the reader's order is the same every run: %s" % reads)
+# the files of a branch are fetched a bounded number of times, whatever comes of them
+rc, manifest, said = read_records(MAX_FETCHED="0")
+if manifest or "waiting=0" in said:
+    fail("the reader fetched the files of a branch past its limit: %s %s" % (manifest, said[-200:]))
 # branches whose records are all refused do not use the limit of branches that are read
 rc, manifest, said = read_records(MAX_BRANCHES="1", MAX_EXAMINED="60")
 if manifest != ["1\t%s\trun-20261224070000.json" % BA]:

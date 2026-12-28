@@ -25,6 +25,7 @@ MAX_BYTES="${MAX_BYTES:-41943040}"
 RECORD_BYTES="${RECORD_BYTES:-8388608}"
 MAX_OWN_BRANCHES="${MAX_OWN_BRANCHES:-2000}"
 MAX_EXAMINED="${MAX_EXAMINED:-60}"
+MAX_FETCHED="${MAX_FETCHED:-12}"
 DEADLINE_SECONDS="${DEADLINE_SECONDS:-480}"
 started="$SECONDS"
 RECORD='^run-[0-9]{14}\.json$'
@@ -62,7 +63,7 @@ while read -r ref; do
   git ls-tree --name-only "$ref" >> "$work/signed"
 done < "$work/own.refs"
 
-n=0; bytes=0; branches=0; refused=0; waiting=0; examined=0
+n=0; bytes=0; branches=0; refused=0; waiting=0; examined=0; fetched=0
 git ls-remote --heads receiver 'refs/heads/local-runs/*' > "$work/receiver.refs"
 # A name that is not a batch's is refused at once and is no part of the bound:
 # branches made to fill it do not take the place of the ones that are read. A
@@ -133,10 +134,16 @@ while read -r ref; do
   if [ "$branches" -ge "$MAX_BRANCHES" ]; then
     waiting=$((waiting + $(wc -l < "$work/todo"))); continue
   fi
+  # The files of a branch are the dearest thing here: the number of times they are
+  # fetched is bounded whatever comes of them, and a branch gets a short time
+  fetched=$((fetched + 1))
+  if [ "$fetched" -gt "$MAX_FETCHED" ]; then
+    waiting=$((waiting + $(wc -l < "$work/todo"))); continue
+  fi
   before="$n"
   # The files, but none larger than a record may be
   left=$((DEADLINE_SECONDS - (SECONDS - started))); [ "$left" -ge 1 ] || left=1
-  if ! timeout "$((left < 300 ? left : 300))" git fetch -q --depth 1 --refetch --filter="blob:limit=$RECORD_BYTES" receiver "$ref"; then
+  if ! timeout "$((left < 120 ? left : 120))" git fetch -q --depth 1 --refetch --filter="blob:limit=$RECORD_BYTES" receiver "$ref"; then
     echo "refused: $branch could not be read"; refused=$((refused + 1)); continue
   fi
   while read -r name; do
