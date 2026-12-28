@@ -40,6 +40,29 @@ token="canary-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 for n in $nodes; do
   printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && chmod 755 /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 644 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
 done
+# What asks the kernel to load a module, and who loads it, from here on: the two events
+# of the kernel's own tracing, which name the process that was running. The pods and the
+# processes of the node that serves them (containerd, its shims, the kubelet) run side by
+# side, and without the name a module that appeared is put down to whichever was nearest
+trace_on() {
+  sudo -n sh -c '
+    set -e
+    [ -d /sys/kernel/tracing/events ] || mount -t tracefs nodev /sys/kernel/tracing
+    cd /sys/kernel/tracing || exit 1
+    echo 0 > tracing_on
+    : > trace
+    echo 1 > events/module/module_request/enable
+    echo 1 > events/module/module_load/enable
+    echo 1 > tracing_on' >/dev/null 2>&1 && echo yes || echo no
+}
+# trace_read LABEL: the lines about the module the answer turns on, and the ones the node's
+# network setup is known to load beside it
+trace_read() {
+  sudo -n cat /sys/kernel/tracing/trace 2>/dev/null | grep -E 'module_(request|load):' | grep -E '(tls|act_mirred|cls_u32|sch_ingress)' \
+    | tail -n 80 | sed -E 's/[0-9a-fA-F]{12,}/<id>/g' > "$OUT/modtrace-$1.txt" || true
+}
+trace_enabled="$(trace_on)"
+printf '%s' "$trace_enabled" > "$OUT/modtrace-enabled.txt"
 kernel="$(docker exec "$node" uname -r)"
 # The processor's maker, and not its model: a fact of the node that a reader
 # comparing runs may want beside the others. It is no cause of anything.
@@ -83,6 +106,8 @@ PY
 # install does not hold, the table says "not run" and says why.
 if [ "$kvm" = true ]; then
   say "Kata, from the pins in runtimes/kata.lock"
+  # A variant that asks of Kata's other hypervisor has it installed beside QEMU's
+  if [ "${VARIANT:-none}" = kata-clh ]; then export KATA_SHIMS="qemu clh"; fi
   ./scripts/kata.sh up "$node" "$OUT" || true
 else
   printf '{"status": "not run", "reason": "no /dev/kvm on this runner"}' > "$OUT/kata.json"
@@ -126,8 +151,8 @@ tls_state() {
 # wait_for SUFFIX POD...: each pod's own words, kept as POD+SUFFIX.json.
 wait_for() {
   # One time for the whole group, from here: a pod that does not come up uses what is
-  # left, and does not start a time of its own for the next one (four pods that do not
-  # start would otherwise take forty minutes, and the guest has fifty)
+  # left, and does not start a time of its own for the next one (four Kata pods that do
+  # not start would otherwise take forty minutes)
   local suffix="$1" p phase deadline=$((SECONDS + 600))
   shift
   for p in "$@"; do
@@ -138,6 +163,13 @@ wait_for() {
       sleep 2
     done
     [ -n "$phase" ] || phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    # Why a pod that did not finish did not: the last Warning event of the cluster
+    # about it (a sandbox that could not be made says so there), short and without ids
+    case "$phase" in
+      Succeeded|Failed) ;;
+      *) kubectl -n runtimes get events --field-selector "involvedObject.name=$p,type=Warning" --sort-by=.lastTimestamp \
+           -o 'jsonpath={.items[-1:].message}' 2>/dev/null | tr '\n' ' ' | sed -E 's/[0-9a-f]{12,}/<id>/g' | tail -c 300 > "$OUT/$p$suffix.event.txt" || true ;;
+    esac
     # What the probe printed is its answer. A pod that did not finish leaves no
     # file, and the reader fails it by name.
     kubectl -n runtimes logs "$p" > "$OUT/$p$suffix.json" 2> "$OUT/$p$suffix.err" || true
@@ -147,6 +179,62 @@ wait_for() {
     say "$p$suffix: $phase"
   done
 }
+
+# What a variant installs on the node is installed before the node's state is written,
+# so that whatever the install loads is not put down to the pods
+# The variant: a question asked of the same probe beside the usual pods, by pods
+# of its own that run in the same pass (runtimes/variants/). Where what it needs
+# is not there, it says "not run" and why, which is an answer. VARIANT is none
+# for a run that asks nothing more.
+variant="${VARIANT:-none}"
+variant_pods=()
+variant_status="none"
+variant_reason=""
+case "$variant" in
+  none) ;;
+  hostusers)
+    variant_status=run
+    variant_pods=(runc-default-userns runc-hardened-userns)
+    # The pods of this variant failed to make a sandbox in a run with "error mounting sysfs ...
+    # operation not permitted". The kernel refuses a new sysfs inside a user namespace when
+    # something is mounted over the sysfs that can be seen (mount_too_revealing), and kind puts
+    # its own files over two in /sys/class/dmi/id. This asks the node, before any pod: what is
+    # mounted under /sys, whether a sysfs can be mounted in a new user namespace as the node
+    # is, and whether it can when those two files are unmounted, in a mount namespace of its
+    # own, so that the node itself is not changed. The answer is a file of the run's artifacts.
+    docker exec "$node" sh -c '
+      echo "== findmnt -R /sys"; findmnt -R /sys 2>&1 | head -40
+      try() { mkdir -p /run/probe-sysfs; if unshare -Urnm mount -t sysfs sysfs /run/probe-sysfs 2>/run/probe-err; then echo "$1: mounted"; else echo "$1: refused: $(head -c 200 /run/probe-err)"; fi; }
+      echo "== a new sysfs in a new user namespace"; try as-it-is
+      echo "== the same, with the two files unmounted in a mount namespace of its own"
+      unshare -m sh -c '"'"'
+        for f in /sys/class/dmi/id/product_name /sys/class/dmi/id/product_uuid; do
+          if findmnt -n "$f" >/dev/null 2>&1; then umount "$f" && echo "unmounted $f"; else echo "not mounted: $f"; fi
+        done
+        if unshare -Urnm mount -t sysfs sysfs /run/probe-sysfs 2>/run/probe-err; then echo "after-the-files-are-unmounted: mounted"; else echo "after-the-files-are-unmounted: refused: $(head -c 200 /run/probe-err)"; fi
+      '"'"'
+    ' > "$OUT/sysfs-probe.txt" 2>&1 || true
+    ;;
+  gvisor-kvm)
+    say "gVisor with the KVM platform, nested"
+    ./scripts/gvisor-kvm.sh "$node" "$OUT" || true
+    variant_status="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['status'])" "$OUT/variant-setup.json" 2>/dev/null || echo "not run")"
+    variant_reason="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['reason'])" "$OUT/variant-setup.json" 2>/dev/null || echo "the setup did not write its answer")"
+    [ "$variant_status" != run ] || variant_pods=(gvisor-default-kvm gvisor-hardened-kvm)
+    ;;
+  kata-clh)
+    if [ "$kata_run" != True ]; then
+      variant_status="not run"; variant_reason="Kata did not run on this node"
+    elif ! kubectl get runtimeclass kata-clh >/dev/null 2>&1; then
+      variant_status="not run"; variant_reason="no RuntimeClass kata-clh after the install"
+    else
+      variant_status=run
+      variant_pods=(kata-default-clh kata-hardened-clh)
+    fi
+    ;;
+  *) fail "the variant $variant is not one the stand knows" ;;
+esac
+[ "$variant_status" = none ] || { [ "$variant_status" = run ] || [ "$variant_status" = "not run" ] || variant_status="not run"; }
 
 tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
 
@@ -281,12 +369,31 @@ PY
 
 # First, the pods that have no walls off, the node as it was.
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
+# The node's processes, taken again and again from before the pods are made to the end of
+# the wait: what shows that a variant took hold (a gVisor sandbox on the KVM platform, a
+# Cloud Hypervisor) is gone when the pod has finished, and a look afterwards finds nothing.
+# Only the lines that can witness are kept (the whole of ps, every second for ten minutes,
+# is tens of megabytes), and the sampler is stopped whatever way the script ends
+( while :; do docker exec "$node" ps -eo args 2>/dev/null | grep -E 'runsc-sandbox|cloud-hypervisor' || true; sleep 1; done ) > "$OUT/ps-samples.txt" 2>/dev/null &
+sampler=$!
+trap 'kill "$sampler" 2>/dev/null || true' EXIT
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
 if [ "$kata_run" = True ]; then
   kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"
   pods+=(kata-default kata-hardened)
 fi
+if [ "$variant_status" = run ]; then
+  kubectl apply -f "runtimes/variants/$variant.yaml" >/dev/null || fail "cannot apply the pods of the variant $variant"
+  pods+=("${variant_pods[@]}")
+fi
 wait_for "" "${pods[@]}"
+# What the node shows of the variant having taken hold, read while its pods' sandboxes are
+# still there: the platform runsc was started with, the hypervisor that was. The reader holds
+# the variant to it: a variant that did not take hold is not run, and says so
+kill "$sampler" 2>/dev/null || true
+wait "$sampler" 2>/dev/null || true
+python3 scripts/witness.py "$OUT/ps-samples.txt" > "$OUT/witness.json" 2>/dev/null || echo '{}' > "$OUT/witness.json"
+trace_read after-pods
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
 # Then the pod with no walls, alone: it can load the module, and must not do it
@@ -332,6 +439,19 @@ if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx '
 else
   second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
 fi
+python3 - "$OUT/node.json" "$variant" "$variant_status" "$variant_reason" "${variant_pods[*]:-}" "$OUT/witness.json" <<'PY'
+import json, sys
+path, name, status, reason, pods, witness = sys.argv[1:7]
+try:
+    seen = json.load(open(witness))
+except (OSError, ValueError):
+    seen = {}
+node = json.load(open(path))
+node["variant"] = {"name": name, "status": status, "reason": reason, "pods": pods.split(),
+                   "witness": {k: seen.get(k) for k in ("runsc_kvm_sandboxes", "clh_sandboxes")}}
+json.dump(node, open(path, "w"))
+PY
+trace_read end
 python3 - "$OUT" "$second_pass" "$second_reason" <<'PY'
 import json, os, sys
 out, second, reason = sys.argv[1:4]
@@ -356,7 +476,16 @@ def state(label):
 
 path = os.path.join(out, "node.json")
 node = json.load(open(path))
-node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
+def lines(label):
+    try:
+        return [l.rstrip("\n")[:300] for l in open(os.path.join(out, "modtrace-%s.txt" % label), encoding="utf-8", errors="replace")][:80]
+    except OSError:
+        return None
+
+
+events = {"enabled": open(os.path.join(out, "modtrace-enabled.txt")).read().strip() == "yes" if os.path.exists(os.path.join(out, "modtrace-enabled.txt")) else False,
+          "until_after_pods": lines("after-pods"), "end": lines("end")}
+node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"), "module_events": events,
                "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
                "second_pass": second == "true", "second_pass_reason": reason}
 try:

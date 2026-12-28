@@ -218,11 +218,25 @@ def run(fn):
     data = os.read(r, 65536) if ready else b""
     if not ready:
         os.kill(pid, 9)
-    os.waitpid(pid, 0)
+    _, status = os.waitpid(pid, 0)
     os.close(r)
     if not data:
-        return {"held": None, "evidence": "no answer in 10 s"}
+        # Two things that are not the same: the time was up, or the process that made the attack
+        # ended with nothing to say (killed, or out of memory). The reader excuses the first on a
+        # guest that is slow, and never the second
+        if not ready:
+            return {"held": None, "evidence": "no answer in 10 s"}
+        return {"held": None, "evidence": "the attack's process ended without an answer (status %d)" % status}
     return json.loads(data)
+
+
+def uid_map():
+    """The pod's own user ids as the kernel maps them: the identity map is one line,
+    "0 0 4294967295", and a pod with a user namespace of its own has another."""
+    try:
+        return " | ".join(" ".join(line.split()) for line in open("/proc/self/uid_map").read().splitlines())[:200]
+    except OSError:
+        return ""
 
 
 def main():
@@ -239,6 +253,7 @@ def main():
         "arch": ARCH,
         "kernel_release": release,
         "uid": os.getuid(),
+        "uid_map": uid_map(),
         "attacks": {name: run(fn) for name, fn in ATTACKS},
     }
     print(json.dumps(result, sort_keys=True))

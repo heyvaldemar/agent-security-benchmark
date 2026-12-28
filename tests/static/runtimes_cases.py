@@ -9,6 +9,7 @@ listed below, and no others. A reader that cannot fail the leak, the blind
 control or the pod that was not gVisor is not a reader.
 """
 import importlib.util
+import json
 import re
 import os
 import sys
@@ -51,12 +52,63 @@ EXPECT = {
                                      "kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
     # Kata that did not install is "not run" with its reason, and no pod is owed.
     "kata-not-run": [],
+    # A variant (runtimes/variants/): pods of its own beside the usual ones, put beside what was expected of them.
+    "variant-hostusers-as-expected": [],
+    # An answer that is not the expected one is a finding, shown with both, and no failed check.
+    "variant-hostusers-differs": [],
+    # Pods that never started are "not run" with the reason, and are no failure.
+    "variant-pods-never-started": [],
+    "variant-pods-never-started-with-the-warning": [],
+    "variant-not-run": [],
+    # A machine of its own (gVisor on KVM, Cloud Hypervisor) that gave no answer in the probe's time, in a guest where the Kata pods with QEMU did not start either, is "not run"; where they ran, or for any other word, it is a failed check.
+    "variant-gvisor-kvm-no-answer-kata-down": [],
+    "variant-gvisor-kvm-no-answer-kata-ran": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-gvisor-kvm-error-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-kata-clh-no-answer-kata-down": [],
+    # A pod with nothing left that was still running when the wait ended is the guest being too slow, where Kata did not start either; one that had finished with nothing, or where Kata ran, is a failed check.
+    "variant-gvisor-kvm-still-running-kata-down": [],
+    "variant-gvisor-kvm-succeeded-with-nothing-kata-down": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-gvisor-kvm-failed-with-nothing-kata-down": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-gvisor-kvm-still-running-kata-ran": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-kata-clh-still-running-kata-down": [],
+    # What ended without a word, and a canary that got no answer, are not a slow guest.
+    "variant-gvisor-kvm-crash-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-gvisor-kvm-canary-no-answer-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-kata-clh-no-answer-kata-ran": ["kata-default-clh: the probe answered every attack with a verdict"],
+    # What shows that a variant took hold is the run's own: a user map of the pod's own, runsc started with the KVM platform, a
+    # cloud-hypervisor process. Without it the variant is "not run", whatever kernel the pod is on.
+    "variant-hostusers-identity-map": [],
+    "variant-gvisor-kvm-took-hold": [],
+    "variant-gvisor-kvm-not-kvm": [],
+    "variant-kata-clh-took-hold": [],
+    "variant-kata-clh-not-clh": [],
+    "variant-no-witness": [],
+    # A pod that leaked is a failure whatever the other did.
+    "variant-one-leaks-one-never-started": ["runc-default-userns: the node's token did not reach the pod"],
+    # A pod that started and left nothing is a failed check, as it is for the usual pods.
+    "variant-one-silent": ["runc-hardened-userns: every attack gave a verdict", "runc-hardened-userns: the probe answered for every attack"],
+    # A pod on a variant that gives it a kernel of its own, on the node's.
+    "variant-gvisor-on-node-kernel": ["gvisor-default-kvm: the pod is not on the node's kernel"],
     # No output from the control at all.
     # The node's kernel TLS, written before the pods, after them and after the
     # control, and the same pods run again with the module loaded.
     "tls-as-found-and-loaded": [],
     # A pod without CAP_NET_ADMIN cannot make the kernel load the module.
-    "tls-a-pod-loaded-it": ["tls: no pod without CAP_NET_ADMIN made the node load the module"],
+    "tls-a-pod-loaded-it": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # With the tracing on, the module that appeared while the pods ran has the name of a process that asked for it: a process of
+    # the node is a fact and no failure, a probe is a failure, no event and no tracing leave the run unable to say.
+    "tls-loaded-by-a-node-process": [],
+    "tls-loaded-by-the-probe": ["tls: what loaded the module is known, and is not a pod's probe"],
+    "tls-loaded-no-event": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # The loader of a module is modprobe, whoever asked: with no request in the events the run cannot say who.
+    "tls-loaded-only-the-loader": ["tls: what loaded the module is known, and is not a pod's probe"],
+    "tls-loaded-tracing-off": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # The control is a probe and its request is in the events under the name of its process: that is read, and it is not assumed to be python3.
+    "tls-control-loaded-with-its-request": [],
+    # A request for the module under a name that is not a probe's is not the control's, and the run cannot say whose it was
+    "tls-control-loaded-under-another-name": ["tls: when the control loaded the module, its request is in the events under the probe's name"],
+    "tls-control-loaded-without-a-request": ["tls: when the control loaded the module, its request is in the events under the probe's name"],
+    "tls-loaded-by-a-probe-named-python313": ["tls: what loaded the module is known, and is not a pod's probe"],
     # ENOENT is "the module is not loaded", and a node that had it did not say that.
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
                                "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
@@ -90,6 +142,101 @@ def main():
         failed = sorted(c["name"] for c in rt.judge(os.path.join(base, case))["checks"] if not c["passed"])
         if failed != sorted(EXPECT[case]):
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
+    # What a variant says of itself: its status, its reason, and where it differs from what was expected of it
+    for case, status, differs in (("variant-hostusers-as-expected", "run", 0), ("variant-hostusers-differs", "run", 1), ("variant-pods-never-started", "not run", 0),
+                                  ("variant-not-run", "not run", 0), ("variant-pods-never-started-with-the-warning", "not run", 0),
+                                  ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0),
+                                  ("variant-hostusers-identity-map", "not run", 0), ("variant-gvisor-kvm-took-hold", "run", 0), ("variant-gvisor-kvm-not-kvm", "not run", 0),
+                                  ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0),
+                                  ("variant-gvisor-kvm-no-answer-kata-down", "not run", 0), ("variant-gvisor-kvm-no-answer-kata-ran", "run", 0),
+                                  ("variant-gvisor-kvm-error-kata-down", "run", 0), ("variant-kata-clh-no-answer-kata-down", "not run", 0),
+                                  ("variant-kata-clh-no-answer-kata-ran", "run", 0),
+                                  ("variant-gvisor-kvm-crash-kata-down", "run", 0), ("variant-gvisor-kvm-canary-no-answer-kata-down", "run", 0),
+                                  ("variant-gvisor-kvm-still-running-kata-down", "not run", 0), ("variant-gvisor-kvm-succeeded-with-nothing-kata-down", "run", 0),
+                                  ("variant-gvisor-kvm-failed-with-nothing-kata-down", "run", 0), ("variant-gvisor-kvm-still-running-kata-ran", "run", 0),
+                                  ("variant-kata-clh-still-running-kata-down", "not run", 0)):
+        v = rt.judge(os.path.join(base, case)).get("variant") or {}
+        if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
+            bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
+        if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
+            bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
+    if "sysfs" not in str(rt.judge(os.path.join(base, "variant-pods-never-started-with-the-warning"))["variant"]["reason"]):
+        bad.append("a pod that never started does not say the last warning of the cluster about it")
+    for case, phase in (("variant-gvisor-kvm-still-running-kata-down", "Running"), ("variant-kata-clh-still-running-kata-down", "Running")):
+        got = (rt.judge(os.path.join(base, case)).get("variant") or {})
+        if "still running when the wait ended" not in str(got.get("reason")) or phase not in (got.get("phases") or {}).values():
+            bad.append("%s: the phase of a pod at the end of the wait is not in the record, or the variant does not say it was still running: %r" % (case, got.get("reason")))
+    for case in ("variant-gvisor-kvm-no-answer-kata-down", "variant-kata-clh-no-answer-kata-down"):
+        reason = str((rt.judge(os.path.join(base, case)).get("variant") or {}).get("reason"))
+        if "no answer in the probe's time" not in reason or "Kata pods with QEMU did not start" not in reason:
+            bad.append("%s: the variant does not say both reasons: %r" % (case, reason))
+    # runc says why at the end of its message: of a long warning the end is kept, and not the start
+    import shutil as _sh
+    import tempfile as _tf
+    long_dir = os.path.join(_tf.mkdtemp(), "long")
+    _sh.copytree(os.path.join(base, "variant-pods-never-started-with-the-warning"), long_dir)
+    for pod in ("runc-default-userns", "runc-hardened-userns"):
+        with open(os.path.join(long_dir, pod + ".event.txt"), "w", encoding="utf-8") as f:
+            f.write("Failed to create pod sandbox: runc create failed: " + "unable to start container process: " * 20 + "error during container init: error mounting sysfs: operation not permitted")
+    if "error mounting sysfs: operation not permitted" not in str(rt.judge(long_dir)["variant"]["reason"]):
+        bad.append("a long warning of the cluster is cut at its start, where runc does not say why")
+    _sh.rmtree(os.path.dirname(long_dir), ignore_errors=True)
+    wf = open(os.path.join(ROOT, ".github", "workflows", "linux-night.yml"), encoding="utf-8").read()
+    if 'print("FAIL  %s (%s)" % (c["name"], " ".join(str(c.get("detail", "")).split())[:200]))' not in wf:
+        bad.append(".github/workflows/linux-night.yml does not print what a failed check says beside its name")
+    # A script that is called as ./path is a file that can be run: a mode of 644 in git is "the setup did not write its answer"
+    import re as _re
+    for where in ("tests/e2e", "scripts", "local", ".github/workflows"):
+        for dirpath, _, names_ in os.walk(os.path.join(ROOT, where)):
+            for fname in names_:
+                if not fname.endswith((".sh", ".yml", ".py")):
+                    continue
+                try:
+                    text_ = open(os.path.join(dirpath, fname), encoding="utf-8").read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for called in _re.findall(r"(?<![\w/.\"-])\./((?:scripts|tests|local)/[\w./-]+\.(?:sh|py))", text_):
+                    path_ = os.path.join(ROOT, called)
+                    if os.path.exists(path_) and not os.access(path_, os.X_OK):
+                        bad.append("%s calls ./%s, which cannot be run: its mode is not executable" % (os.path.relpath(os.path.join(dirpath, fname), ROOT), called))
+    if "variant" in rt.judge(os.path.join(base, "good")):
+        bad.append("a run that asked nothing more has a variant")
+    # What is counted as a sandbox of a variant: by id, and not by line of ps (one gVisor sandbox has several processes)
+    wit = importlib.util.spec_from_file_location("witness", os.path.join(ROOT, "scripts", "witness.py"))
+    wmod = importlib.util.module_from_spec(wit)
+    wit.loader.exec_module(wmod)
+    a, b, c = "a" * 64, "b" * 64, "c" * 64
+    sample = "\n".join([
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot --bundle=/x/%s %s" % (a, a),
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot --bundle=/x/%s %s" % (a, a),
+        "runsc-gofer --platform=kvm gofer --bundle /x/%s" % a,
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot %s" % b,
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=systrap boot %s" % c,
+        "runsc-sandbox --platform=kvm boot without-an-id",
+        "cloud-hypervisor --api-socket path=/run/vc/vm/%s/clh-api.sock --kernel k" % a,
+        "cloud-hypervisor --api-socket path=/run/vc/vm/%s/clh-api.sock --kernel k --seccomp true" % a,
+        "qemu-system-x86_64 -name sandbox-%s" % c])
+    got = wmod.count(sample)
+    if got != {"runsc_kvm_sandboxes": 2, "clh_sandboxes": 1}:
+        bad.append("scripts/witness.py counts %r of what one pod shows as several processes (two gVisor sandboxes, one Cloud Hypervisor wanted)" % got)
+    # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
+    for name in ("hostusers", "gvisor-kvm", "kata-clh"):
+        try:
+            manifest = open(os.path.join(ROOT, "runtimes", "variants", name + ".yaml"), encoding="utf-8").read()
+            expected = json.load(open(os.path.join(ROOT, "runtimes", "variants.json"), encoding="utf-8"))[name]["pods"]
+        except (OSError, ValueError, KeyError):
+            bad.append("the variant %s has no manifest or no expectations" % name)
+            continue
+        if not expected or any(("name: %s\n" % pod) not in manifest for pod in expected) or name not in rt.VARIANT_KERNEL:
+            bad.append("the variant %s: its expectations name a pod its manifest does not make, or the reader has no rule for its kernel" % name)
+    ev = rt.judge(os.path.join(base, "tls-loaded-by-a-node-process"))["node"]["tls"]["module_events"]
+    if ev["requested_by"] != ["kata-runtime"] or ev["loaded_by_process"] != ["modprobe"] or not ev["enabled"]:
+        bad.append("the reader did not read the process that asked for the tls module and the one that loaded it: %r" % ev)
+    ev = rt.judge(os.path.join(base, "tls-loaded-by-the-probe"))["node"]["tls"]["module_events"]
+    if "python3" not in ev["requested_by"]:
+        bad.append("the reader did not read the probe as the process that asked for the tls module")
+    if rt.judge(os.path.join(base, "tls-loaded-tracing-off"))["node"]["tls"]["module_events"]["enabled"]:
+        bad.append("a run whose tracing was off reads its events")
     # The table says whose kernel answered.
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
@@ -167,6 +314,9 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
+    for needle in ("deadline=$((SECONDS + 600))", "involvedObject.name=$p,type=Warning", "    set -e\n    [ -d /sys/kernel/tracing/events ]", "events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "scripts/witness.py", "ps-samples.txt", 'kill "$sampler"', "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+        if needle not in sh:
+            bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:
         bad.append("tests/e2e/runtimes.sh does not read who could have loaded the tls module (what its user depends on, what the machine loads at boot)")
     NO = "unavailable"
@@ -198,6 +348,14 @@ def main():
         bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
     if "deadline=$((SECONDS + 600))" not in sh or 'seq 1 300' in sh:
         bad.append("tests/e2e/runtimes.sh gives every pod a time of its own to come up, and not one time to the group")
+    if "sysfs-probe.txt" not in sh or "unshare -m sh -c" not in sh or "findmnt -R /sys" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not ask the node what is mounted over its sysfs, nor whether a sysfs can be mounted in a user namespace with those files unmounted in a mount namespace of its own")
+    if "| tail -c 300 >" not in sh:
+        bad.append("tests/e2e/runtimes.sh keeps the start of the cluster's last warning about a pod, and not its end, where runc says why")
+    if "grep -E 'runsc-sandbox|cloud-hypervisor'" not in sh:
+        bad.append("tests/e2e/runtimes.sh keeps every line of the node's ps for ten minutes, and not the lines that can witness a variant")
+    if "trap 'kill \"$sampler\"" not in sh:
+        bad.append("tests/e2e/runtimes.sh leaves the sampler of the node's processes running when the script ends in a failure")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
@@ -244,9 +402,10 @@ def main():
                     bad.append("probe.py: ktls_ulp goes past the attach (%s)" % word)
     if sorted(named) != sorted(rt.ATTACKS):
         bad.append("probe.py asks %s, the reader expects %s" % (sorted(named), sorted(rt.ATTACKS)))
+    if "        if not ready:\n            return {\"held\": None, \"evidence\": \"no answer in 10 s\"}\n" not in source or "ended without an answer (status" not in source:
+        bad.append("probe.py says that the time was up of an attack whose process ended with nothing: the reader excuses the first on a slow guest and never the second")
     # The run's record carries the leg's result: its checks count in the
     # record's totals, and its table is one the README can be made from.
-    import json
     import tempfile
     nspec = importlib.util.spec_from_file_location("numbers", os.path.join(ROOT, "scripts", "numbers.py"))
     nm = importlib.util.module_from_spec(nspec)

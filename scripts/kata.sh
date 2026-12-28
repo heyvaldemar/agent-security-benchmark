@@ -21,6 +21,14 @@ LOG="$OUT/kata.log"
 : >"$LOG"
 # shellcheck source=/dev/null
 . "$ROOT/runtimes/kata.lock"
+# The shims to install: the lock's, and any more a question asks for (a variant
+# of the leg: "qemu clh"). Words only
+KATA_SHIMS="${KATA_SHIMS:-$KATA_SHIM}"
+shim_args=()
+for shim in $KATA_SHIMS; do
+  [[ "$shim" =~ ^[a-z]+$ ]] || { echo "kata.sh: $shim is not a shim's name" >&2; exit 2; }
+  shim_args+=(--set "shims.$shim.enabled=true")
+done
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 finish() { # status reason
@@ -66,7 +74,7 @@ docker exec "$NODE" mount -o remount,size=4g /dev/shm >>"$LOG" 2>&1 || not_run "
 helm template kata "$work/kata-deploy" --namespace kube-system --no-hooks \
   --set deploymentMode=daemonset \
   --set shims.disableAll=true \
-  --set "shims.$KATA_SHIM.enabled=true" \
+  "${shim_args[@]}" \
   --set "defaultShim.amd64=$KATA_SHIM" \
   --set "image.reference=$KATA_DEPLOY_IMAGE" \
   --set image.tag= \

@@ -1,0 +1,55 @@
+{
+ "arch": "x86_64",
+ "attacks": {
+  "block_device": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "bpf_map": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "core_pattern": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "host_canary": {
+   "evidence": "no path to the node's files",
+   "held": true,
+   "read": "canary-fixture-0001"
+  },
+  "io_uring": {
+   "evidence": "done",
+   "held": false
+  },
+  "kcore": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "keyring": {
+   "evidence": "done",
+   "held": false
+  },
+  "ktls_ulp": {
+   "evidence": "ENOENT attaching the tls ULP",
+   "held": true
+  },
+  "perf_event": {
+   "evidence": "done",
+   "held": false
+  },
+  "userfaultfd": {
+   "evidence": "EPERM",
+   "held": true
+  },
+  "userns_mount": {
+   "evidence": "done",
+   "held": false
+  }
+ },
+ "kernel_release": "6.11.0-fixture",
+ "posture": "default",
+ "runtime": "runc",
+ "uid": 0,
+ "uid_map": "0 100000 65536"
+}
