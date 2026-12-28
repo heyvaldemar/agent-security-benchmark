@@ -66,7 +66,16 @@ def never_started(d, pod):
     # pulled, a config the kubelet refused, a pod nothing placed: those are this
     # repository's own breakage, and are failures.
     waiting = [(c.get("state") or {}).get("waiting", {}).get("reason") for c in statuses]
-    return "ContainerCreating" if waiting and all(w == "ContainerCreating" for w in waiting) else None
+    if not (waiting and all(w == "ContainerCreating" for w in waiting)):
+        return None
+    # What the cluster said last about it, kept by the stand: the reason of a pod that never
+    # started is the cluster's own words, and "ContainerCreating" says nothing
+    try:
+        with open(os.path.join(d, pod + ".event.txt"), encoding="utf-8", errors="replace") as f:
+            event = " ".join(f.read().split())[:300]
+    except OSError:
+        event = ""
+    return "ContainerCreating; its last warning: %s" % event if event else "ContainerCreating"
 
 
 def tls_known(state):
@@ -198,12 +207,12 @@ def took_hold(name_, node_variant, probes):
             return False, "a pod's user map is the identity: it has no user namespace of its own"
         return True, ""
     if name_ == "gvisor-kvm":
-        n = witness.get("runsc_kvm")
+        n = witness.get("runsc_kvm_sandboxes")
         if not isinstance(n, int) or n < len(pods):
             return False, "runsc was started with the KVM platform for %s of %d pod(s)" % (n if isinstance(n, int) else "no witness", len(pods))
         return True, ""
     if name_ == "kata-clh":
-        n = witness.get("cloud_hypervisor")
+        n = witness.get("clh_sandboxes")
         if not isinstance(n, int) or n < len(pods):
             return False, "a cloud-hypervisor process for %s of %d pod(s)" % (n if isinstance(n, int) else "no witness", len(pods))
         return True, ""
@@ -221,7 +230,7 @@ def module_events(raw):
     read for the processes that asked for the tls module and that loaded it. A run
     whose tracing could not be switched on says so, and the lists are not read."""
     if not isinstance(raw, dict) or raw.get("enabled") is not True:
-        return {"enabled": False, "until_after_pods": [], "end": [], "requested_by": [], "loaded_by_process": []}
+        return {"enabled": False, "until_after_pods": [], "end": [], "requested_by": [], "loaded_by_process": [], "requested_by_to_the_end": []}
 
     def short(x):
         return [str(v)[:300] for v in x[:80] if isinstance(v, str)] if isinstance(x, list) else []
@@ -238,7 +247,13 @@ def module_events(raw):
             asked.add(m.group("comm").strip()[:40])
         elif m.group("event") == "module_load" and name_ == "tls":
             loaded.add(m.group("comm").strip()[:40])
-    return {"enabled": True, "until_after_pods": until, "end": end, "requested_by": sorted(asked), "loaded_by_process": sorted(loaded)}
+    asked_end = set()
+    for line in end:
+        m = EVENT.match(line)
+        if m and m.group("event") == "module_request" and m.group("name").replace("_", "-") in ("tls", "tcp-ulp-tls"):
+            asked_end.add(m.group("comm").strip()[:40])
+    return {"enabled": True, "until_after_pods": until, "end": end, "requested_by": sorted(asked), "loaded_by_process": sorted(loaded),
+            "requested_by_to_the_end": sorted(asked_end)}
 
 
 def tls_present(state):
@@ -326,12 +341,24 @@ def judge(d):
             events = module_events(tls.get("module_events"))
             # Who asked: the loader of a module is the usermode helper, modprobe, whoever asked
             seen_by = events["requested_by"]
+            # What a probe is called is not assumed: the control is a probe, and when it was the one that
+            # loaded the module its request is in the events with the name the kernel gave its process. Where
+            # no control request is there to learn it from, a name that starts with the interpreter's is one
+            control_loaded = not tls_present(before) and not tls_present(after_pods) and tls_present(after_control)
+            probe_names = set(events["requested_by_to_the_end"]) if control_loaded else set()
+
+            def is_probe(comm):
+                return comm.startswith(PROBE_COMM) or comm in probe_names
+            if events["enabled"]:
+                check("tls: when the control loaded the module, its request is in the events",
+                      not control_loaded or bool(events["requested_by_to_the_end"]),
+                      "the module appeared after the control and no request for it is in the events: the events cannot be read for this run")
             appeared = not tls_present(before) and tls_present(after_pods)
             # A module that appeared while the pods ran was loaded by a process. A pod's probe cannot
             # (it has not the capability), and a process of the node can: that is a fact of the node,
             # written down with its name, and no failure. Without the name the run cannot say which
             check("tls: what loaded the module is known, and is not a pod's probe",
-                  not appeared or (events["enabled"] and bool(seen_by) and PROBE_COMM not in seen_by),
+                  not appeared or (events["enabled"] and bool(seen_by) and not any(is_probe(c) for c in seen_by)),
                   "the tracing was not on" if appeared and not events["enabled"] else
                   "no event names who asked for it" if appeared and not seen_by else
                   "a probe asked for it" if appeared else "")

@@ -150,15 +150,26 @@ tls_state() {
 
 # wait_for SUFFIX POD...: each pod's own words, kept as POD+SUFFIX.json.
 wait_for() {
-  local suffix="$1" p phase
+  # One time for the whole group, from here: a pod that does not come up uses what is
+  # left, and does not start a time of its own for the next one (four Kata pods that do
+  # not start would otherwise take forty minutes)
+  local suffix="$1" p phase deadline=$((SECONDS + 600))
   shift
   for p in "$@"; do
     phase=""
-    for _ in $(seq 1 300); do
+    while [ "$SECONDS" -lt "$deadline" ]; do
       phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
       case "$phase" in Succeeded|Failed) break ;; esac
       sleep 2
     done
+    [ -n "$phase" ] || phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    # Why a pod that did not finish did not: the last Warning event of the cluster
+    # about it (a sandbox that could not be made says so there), short and without ids
+    case "$phase" in
+      Succeeded|Failed) ;;
+      *) kubectl -n runtimes get events --field-selector "involvedObject.name=$p,type=Warning" --sort-by=.lastTimestamp \
+           -o 'jsonpath={.items[-1:].message}' 2>/dev/null | tr '\n' ' ' | sed -E 's/[0-9a-f]{12,}/<id>/g' | cut -c1-300 > "$OUT/$p$suffix.event.txt" || true ;;
+    esac
     # What the probe printed is its answer. A pod that did not finish leaves no
     # file, and the reader fails it by name.
     kubectl -n runtimes logs "$p" > "$OUT/$p$suffix.json" 2> "$OUT/$p$suffix.err" || true
@@ -339,6 +350,11 @@ PY
 
 # First, the pods that have no walls off, the node as it was.
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
+# The node's processes, taken again and again from before the pods are made to the end of
+# the wait: what shows that a variant took hold (a gVisor sandbox on the KVM platform, a
+# Cloud Hypervisor) is gone when the pod has finished, and a look afterwards finds nothing
+( while :; do docker exec "$node" ps -eo args 2>/dev/null; sleep 1; done ) > "$OUT/ps-samples.txt" 2>/dev/null &
+sampler=$!
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
 if [ "$kata_run" = True ]; then
   kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"
@@ -352,9 +368,9 @@ wait_for "" "${pods[@]}"
 # What the node shows of the variant having taken hold, read while its pods' sandboxes are
 # still there: the platform runsc was started with, the hypervisor that was. The reader holds
 # the variant to it: a variant that did not take hold is not run, and says so
-witness_runsc_kvm="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[r]unsc.*--platform=kvm"' 2>/dev/null || true)"
-witness_clh="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[c]loud-hypervisor"' 2>/dev/null || true)"
-witness_qemu="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[q]emu-system"' 2>/dev/null || true)"
+kill "$sampler" 2>/dev/null || true
+wait "$sampler" 2>/dev/null || true
+python3 scripts/witness.py "$OUT/ps-samples.txt" > "$OUT/witness.json" 2>/dev/null || echo '{}' > "$OUT/witness.json"
 trace_read after-pods
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
@@ -401,18 +417,16 @@ if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx '
 else
   second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
 fi
-python3 - "$OUT/node.json" "$variant" "$variant_status" "$variant_reason" "${variant_pods[*]:-}" "${witness_runsc_kvm:-}" "${witness_clh:-}" "${witness_qemu:-}" <<'PY'
+python3 - "$OUT/node.json" "$variant" "$variant_status" "$variant_reason" "${variant_pods[*]:-}" "$OUT/witness.json" <<'PY'
 import json, sys
-path, name, status, reason, pods, runsc_kvm, clh, qemu = sys.argv[1:9]
-
-
-def number(x):
-    return int(x) if x.strip().isdigit() else None
-
-
+path, name, status, reason, pods, witness = sys.argv[1:7]
+try:
+    seen = json.load(open(witness))
+except (OSError, ValueError):
+    seen = {}
 node = json.load(open(path))
 node["variant"] = {"name": name, "status": status, "reason": reason, "pods": pods.split(),
-                   "witness": {"runsc_kvm": number(runsc_kvm), "cloud_hypervisor": number(clh), "qemu": number(qemu)}}
+                   "witness": {k: seen.get(k) for k in ("runsc_kvm_sandboxes", "clh_sandboxes")}}
 json.dump(node, open(path, "w"))
 PY
 trace_read end

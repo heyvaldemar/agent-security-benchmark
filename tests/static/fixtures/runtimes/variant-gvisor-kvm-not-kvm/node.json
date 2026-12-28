@@ -17,9 +17,8 @@
    "gvisor-hardened-kvm"
   ],
   "witness": {
-   "runsc_kvm": 0,
-   "cloud_hypervisor": 0,
-   "qemu": 2
+   "runsc_kvm_sandboxes": 0,
+   "clh_sandboxes": 0
   }
  }
 }

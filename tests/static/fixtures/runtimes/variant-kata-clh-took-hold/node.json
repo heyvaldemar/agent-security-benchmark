@@ -17,9 +17,8 @@
    "kata-hardened-clh"
   ],
   "witness": {
-   "runsc_kvm": 0,
-   "cloud_hypervisor": 2,
-   "qemu": 2
+   "runsc_kvm_sandboxes": 0,
+   "clh_sandboxes": 2
   }
  }
 }

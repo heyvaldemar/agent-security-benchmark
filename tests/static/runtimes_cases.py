@@ -58,6 +58,7 @@ EXPECT = {
     "variant-hostusers-differs": [],
     # Pods that never started are "not run" with the reason, and are no failure.
     "variant-pods-never-started": [],
+    "variant-pods-never-started-with-the-warning": [],
     "variant-not-run": [],
     # What shows that a variant took hold is the run's own: a user map of the pod's own, runsc started with the KVM platform, a
     # cloud-hypervisor process. Without it the variant is "not run", whatever kernel the pod is on.
@@ -87,6 +88,10 @@ EXPECT = {
     # The loader of a module is modprobe, whoever asked: with no request in the events the run cannot say who.
     "tls-loaded-only-the-loader": ["tls: what loaded the module is known, and is not a pod's probe"],
     "tls-loaded-tracing-off": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # The control is a probe and its request is in the events under the name of its process: that is read, and it is not assumed to be python3.
+    "tls-control-loaded-with-its-request": [],
+    "tls-control-loaded-without-a-request": ["tls: when the control loaded the module, its request is in the events"],
+    "tls-loaded-by-a-probe-named-python313": ["tls: what loaded the module is known, and is not a pod's probe"],
     # ENOENT is "the module is not loaded", and a node that had it did not say that.
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
                                "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
@@ -122,7 +127,7 @@ def main():
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
     # What a variant says of itself: its status, its reason, and where it differs from what was expected of it
     for case, status, differs in (("variant-hostusers-as-expected", "run", 0), ("variant-hostusers-differs", "run", 1), ("variant-pods-never-started", "not run", 0),
-                                  ("variant-not-run", "not run", 0),
+                                  ("variant-not-run", "not run", 0), ("variant-pods-never-started-with-the-warning", "not run", 0),
                                   ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0),
                                   ("variant-hostusers-identity-map", "not run", 0), ("variant-gvisor-kvm-took-hold", "run", 0), ("variant-gvisor-kvm-not-kvm", "not run", 0),
                                   ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0)):
@@ -131,8 +136,43 @@ def main():
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
         if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
+    if "sysfs" not in str(rt.judge(os.path.join(base, "variant-pods-never-started-with-the-warning"))["variant"]["reason"]):
+        bad.append("a pod that never started does not say the last warning of the cluster about it")
+    # A script that is called as ./path is a file that can be run: a mode of 644 in git is "the setup did not write its answer"
+    import re as _re
+    for where in ("tests/e2e", "scripts", "local", ".github/workflows"):
+        for dirpath, _, names_ in os.walk(os.path.join(ROOT, where)):
+            for fname in names_:
+                if not fname.endswith((".sh", ".yml", ".py")):
+                    continue
+                try:
+                    text_ = open(os.path.join(dirpath, fname), encoding="utf-8").read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for called in _re.findall(r"(?<![\w/.\"-])\./((?:scripts|tests|local)/[\w./-]+\.(?:sh|py))", text_):
+                    path_ = os.path.join(ROOT, called)
+                    if os.path.exists(path_) and not os.access(path_, os.X_OK):
+                        bad.append("%s calls ./%s, which cannot be run: its mode is not executable" % (os.path.relpath(os.path.join(dirpath, fname), ROOT), called))
     if "variant" in rt.judge(os.path.join(base, "good")):
         bad.append("a run that asked nothing more has a variant")
+    # What is counted as a sandbox of a variant: by id, and not by line of ps (one gVisor sandbox has several processes)
+    wit = importlib.util.spec_from_file_location("witness", os.path.join(ROOT, "scripts", "witness.py"))
+    wmod = importlib.util.module_from_spec(wit)
+    wit.loader.exec_module(wmod)
+    a, b, c = "a" * 64, "b" * 64, "c" * 64
+    sample = "\n".join([
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot --bundle=/x/%s %s" % (a, a),
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot --bundle=/x/%s %s" % (a, a),
+        "runsc-gofer --platform=kvm gofer --bundle /x/%s" % a,
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=kvm boot %s" % b,
+        "runsc-sandbox --root=/run/containerd/runsc/k8s.io --platform=systrap boot %s" % c,
+        "runsc-sandbox --platform=kvm boot without-an-id",
+        "cloud-hypervisor --api-socket path=/run/vc/vm/%s/clh-api.sock --kernel k" % a,
+        "cloud-hypervisor --api-socket path=/run/vc/vm/%s/clh-api.sock --kernel k --seccomp true" % a,
+        "qemu-system-x86_64 -name sandbox-%s" % c])
+    got = wmod.count(sample)
+    if got != {"runsc_kvm_sandboxes": 2, "clh_sandboxes": 1}:
+        bad.append("scripts/witness.py counts %r of what one pod shows as several processes (two gVisor sandboxes, one Cloud Hypervisor wanted)" % got)
     # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
     for name in ("hostusers", "gvisor-kvm", "kata-clh"):
         try:
@@ -228,7 +268,7 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
-    for needle in ("    set -e\n    [ -d /sys/kernel/tracing/events ]", "events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+    for needle in ("deadline=$((SECONDS + 600))", "involvedObject.name=$p,type=Warning", "    set -e\n    [ -d /sys/kernel/tracing/events ]", "events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "scripts/witness.py", "ps-samples.txt", 'kill "$sampler"', "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
         if needle not in sh:
             bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:
