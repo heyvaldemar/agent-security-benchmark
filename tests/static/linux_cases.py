@@ -1132,7 +1132,7 @@ else:
     for name, body in (("ssh", "#!/bin/sh\necho hostname github.com\n"), ("names", "#!/bin/sh\n! grep -rq BAD \"$1\"\n")):
         with open(os.path.join(pbase, "bin", name), "w") as f:
             f.write(body)
-        os.chmod(os.path.join(pbase, "bin", name), 0o755)
+        os.chmod(os.path.join(pbase, "bin", name), 0o700)
     precords, pwork = os.path.join(pbase, "records"), os.path.join(pbase, "work")
     os.makedirs(precords)
     stamps = [20261201000000 + i for i in range(30)] + [20261202000000, 20261220000000]
