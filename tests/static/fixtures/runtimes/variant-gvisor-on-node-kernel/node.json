@@ -15,6 +15,11 @@
   "pods": [
    "gvisor-default-kvm",
    "gvisor-hardened-kvm"
-  ]
+  ],
+  "witness": {
+   "runsc_kvm": 2,
+   "cloud_hypervisor": 0,
+   "qemu": 0
+  }
  }
 }

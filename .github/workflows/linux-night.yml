@@ -161,6 +161,16 @@ jobs:
                   print("FAIL  " + c["name"])
           if rec.get("runtimes"):
               print("kata: %s" % rec["runtimes"]["kata"])
+          # A variant that did not run is an answer, and is not a red job: it is said where it is read
+          v = (rec.get("runtimes") or {}).get("variant")
+          if v:
+              line = "variant %s: %s%s" % (v["name"], v["status"], (" (%s)" % v["reason"]) if v.get("reason") else "")
+              print(line)
+              print("differences from what was expected: %s" % [(d["pod"], d["attack"], d["expected_held"], d["observed_held"]) for d in v.get("against_expected", [])])
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(line + "\n")
+              if v["status"] != "run":
+                  print("::warning::the variant %s was not run: %s" % (v["name"], v.get("reason", "")))
           print("%d checks passed, %d failed, expected %s, missing %s" % (rec["checks_passed"], rec["checks_failed"], rec["expected"], rec["missing"]))
           assert made["unit"]["boundary"] == os.environ["BOUNDARY"] and made["unit"]["model"] == os.environ["MODEL"]
           assert rec["checks_failed"] == 0 and rec["checks_passed"] > 0 and rec["missing"] == []

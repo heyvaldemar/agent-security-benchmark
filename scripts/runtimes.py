@@ -145,6 +145,8 @@ def judge_variant(d, node, token, runs, check):
     out["status"] = "run"
     out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items() if w)
     pods = [n for n in pods if probes[n] is not None]
+    held, why = took_hold(name_, v, {n: probes[n] for n in pods})
+    out["witness"] = {"took_hold": held, "why": why, "seen": v.get("witness") if isinstance(v.get("witness"), dict) else {}}
     expect = {}
     try:
         with open(VARIANTS_FILE, encoding="utf-8") as f:
@@ -167,10 +169,44 @@ def judge_variant(d, node, token, runs, check):
         for a in ATTACKS:
             want = (rule.get("except") or {}).get(a, (beside.get(a) or {}).get("held"))
             got = (p.get("attacks", {}).get(a) or {}).get("held")
-            if isinstance(want, bool) and isinstance(got, bool) and want != got:
+            if out["witness"]["took_hold"] and isinstance(want, bool) and isinstance(got, bool) and want != got:
                 out["against_expected"].append({"pod": n, "attack": a, "expected_held": want, "observed_held": got,
                                                 "beside": rule.get("same_as"), "stated_exception": a in (rule.get("except") or {})})
+    if not out["witness"]["took_hold"]:
+        out["status"] = "not run"
+        out["reason"] = "the variant did not take hold: " + out["witness"]["why"]
     return out
+
+
+IDENTITY_UID_MAP = "0 0 4294967295"
+
+
+def took_hold(name_, node_variant, probes):
+    """Whether the variant did what its name says, by what the run itself shows of it,
+    and not by the kernel the pod is on (a pod has its own kernel under gVisor and
+    Kata without any variant). (True, "") or (False, why). Without a witness the
+    variant is not run: comparing a pod with the one beside it that is the same pod
+    would say that nothing matters."""
+    pods = [p for p in probes.values() if p]
+    witness = node_variant.get("witness") if isinstance(node_variant.get("witness"), dict) else {}
+    if name_ == "hostusers":
+        maps = [str(p.get("uid_map", "")) for p in pods]
+        if not pods or any(not m for m in maps):
+            return False, "no pod said its user map"
+        if any(m == IDENTITY_UID_MAP for m in maps):
+            return False, "a pod's user map is the identity: it has no user namespace of its own"
+        return True, ""
+    if name_ == "gvisor-kvm":
+        n = witness.get("runsc_kvm")
+        if not isinstance(n, int) or n < len(pods):
+            return False, "runsc was started with the KVM platform for %s of %d pod(s)" % (n if isinstance(n, int) else "no witness", len(pods))
+        return True, ""
+    if name_ == "kata-clh":
+        n = witness.get("cloud_hypervisor")
+        if not isinstance(n, int) or n < len(pods):
+            return False, "a cloud-hypervisor process for %s of %d pod(s)" % (n if isinstance(n, int) else "no witness", len(pods))
+        return True, ""
+    return False, "no witness is known for this variant"
 
 
 def tls_present(state):

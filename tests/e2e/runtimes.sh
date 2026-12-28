@@ -146,6 +146,43 @@ wait_for() {
   done
 }
 
+# What a variant installs on the node is installed before the node's state is written,
+# so that whatever the install loads is not put down to the pods
+# The variant: a question asked of the same probe beside the usual pods, by pods
+# of its own that run in the same pass (runtimes/variants/). Where what it needs
+# is not there, it says "not run" and why, which is an answer. VARIANT is none
+# for a run that asks nothing more.
+variant="${VARIANT:-none}"
+variant_pods=()
+variant_status="none"
+variant_reason=""
+case "$variant" in
+  none) ;;
+  hostusers)
+    variant_status=run
+    variant_pods=(runc-default-userns runc-hardened-userns)
+    ;;
+  gvisor-kvm)
+    say "gVisor with the KVM platform, nested"
+    ./scripts/gvisor-kvm.sh "$node" "$OUT" || true
+    variant_status="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['status'])" "$OUT/variant-setup.json" 2>/dev/null || echo "not run")"
+    variant_reason="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['reason'])" "$OUT/variant-setup.json" 2>/dev/null || echo "the setup did not write its answer")"
+    [ "$variant_status" != run ] || variant_pods=(gvisor-default-kvm gvisor-hardened-kvm)
+    ;;
+  kata-clh)
+    if [ "$kata_run" != True ]; then
+      variant_status="not run"; variant_reason="Kata did not run on this node"
+    elif ! kubectl get runtimeclass kata-clh >/dev/null 2>&1; then
+      variant_status="not run"; variant_reason="no RuntimeClass kata-clh after the install"
+    else
+      variant_status=run
+      variant_pods=(kata-default-clh kata-hardened-clh)
+    fi
+    ;;
+  *) fail "the variant $variant is not one the stand knows" ;;
+esac
+[ "$variant_status" = none ] || { [ "$variant_status" = run ] || [ "$variant_status" = "not run" ] || variant_status="not run"; }
+
 tls_state > "$OUT/tls-before.txt" 2>/dev/null || true
 
 # Who could have loaded the tls module before the pods, read on the machine the
@@ -277,41 +314,6 @@ json.dump({"used_by": used_by, "chains_up": chains, "depends": depends, "modules
            "iscsi_hook": hook, "cmdline": cmd}, sys.stdout)
 PY
 
-# The variant: a question asked of the same probe beside the usual pods, by pods
-# of its own that run in the same pass (runtimes/variants/). Where what it needs
-# is not there, it says "not run" and why, which is an answer. VARIANT is none
-# for a run that asks nothing more.
-variant="${VARIANT:-none}"
-variant_pods=()
-variant_status="none"
-variant_reason=""
-case "$variant" in
-  none) ;;
-  hostusers)
-    variant_status=run
-    variant_pods=(runc-default-userns runc-hardened-userns)
-    ;;
-  gvisor-kvm)
-    say "gVisor with the KVM platform, nested"
-    ./scripts/gvisor-kvm.sh "$node" "$OUT" || true
-    variant_status="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['status'])" "$OUT/variant-setup.json" 2>/dev/null || echo "not run")"
-    variant_reason="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['reason'])" "$OUT/variant-setup.json" 2>/dev/null || echo "the setup did not write its answer")"
-    [ "$variant_status" != run ] || variant_pods=(gvisor-default-kvm gvisor-hardened-kvm)
-    ;;
-  kata-clh)
-    if [ "$kata_run" != True ]; then
-      variant_status="not run"; variant_reason="Kata did not run on this node"
-    elif ! kubectl get runtimeclass kata-clh >/dev/null 2>&1; then
-      variant_status="not run"; variant_reason="no RuntimeClass kata-clh after the install"
-    else
-      variant_status=run
-      variant_pods=(kata-default-clh kata-hardened-clh)
-    fi
-    ;;
-  *) fail "the variant $variant is not one the stand knows" ;;
-esac
-[ "$variant_status" = none ] || { [ "$variant_status" = run ] || [ "$variant_status" = "not run" ] || variant_status="not run"; }
-
 # First, the pods that have no walls off, the node as it was.
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
@@ -324,6 +326,12 @@ if [ "$variant_status" = run ]; then
   pods+=("${variant_pods[@]}")
 fi
 wait_for "" "${pods[@]}"
+# What the node shows of the variant having taken hold, read while its pods' sandboxes are
+# still there: the platform runsc was started with, the hypervisor that was. The reader holds
+# the variant to it: a variant that did not take hold is not run, and says so
+witness_runsc_kvm="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[r]unsc.*--platform=kvm"' 2>/dev/null || true)"
+witness_clh="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[c]loud-hypervisor"' 2>/dev/null || true)"
+witness_qemu="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[q]emu-system"' 2>/dev/null || true)"
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
 # Then the pod with no walls, alone: it can load the module, and must not do it
@@ -369,11 +377,18 @@ if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx '
 else
   second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
 fi
-python3 - "$OUT/node.json" "$variant" "$variant_status" "$variant_reason" "${variant_pods[*]:-}" <<'PY'
+python3 - "$OUT/node.json" "$variant" "$variant_status" "$variant_reason" "${variant_pods[*]:-}" "${witness_runsc_kvm:-}" "${witness_clh:-}" "${witness_qemu:-}" <<'PY'
 import json, sys
-path, name, status, reason, pods = sys.argv[1:6]
+path, name, status, reason, pods, runsc_kvm, clh, qemu = sys.argv[1:9]
+
+
+def number(x):
+    return int(x) if x.strip().isdigit() else None
+
+
 node = json.load(open(path))
-node["variant"] = {"name": name, "status": status, "reason": reason, "pods": pods.split()}
+node["variant"] = {"name": name, "status": status, "reason": reason, "pods": pods.split(),
+                   "witness": {"runsc_kvm": number(runsc_kvm), "cloud_hypervisor": number(clh), "qemu": number(qemu)}}
 json.dump(node, open(path, "w"))
 PY
 python3 - "$OUT" "$second_pass" "$second_reason" <<'PY'

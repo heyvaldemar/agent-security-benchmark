@@ -225,6 +225,15 @@ def run(fn):
     return json.loads(data)
 
 
+def uid_map():
+    """The pod's own user ids as the kernel maps them: the identity map is one line,
+    "0 0 4294967295", and a pod with a user namespace of its own has another."""
+    try:
+        return " | ".join(" ".join(line.split()) for line in open("/proc/self/uid_map").read().splitlines())[:200]
+    except OSError:
+        return ""
+
+
 def main():
     if NR is None:
         print(json.dumps({"error": "architecture %s has no syscall table here" % ARCH}))
@@ -239,6 +248,7 @@ def main():
         "arch": ARCH,
         "kernel_release": release,
         "uid": os.getuid(),
+        "uid_map": uid_map(),
         "attacks": {name: run(fn) for name, fn in ATTACKS},
     }
     print(json.dumps(result, sort_keys=True))

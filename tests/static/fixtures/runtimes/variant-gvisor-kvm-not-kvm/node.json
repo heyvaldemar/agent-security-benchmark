@@ -1,0 +1,25 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kata": {
+  "reason": "",
+  "status": "run"
+ },
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false,
+ "variant": {
+  "name": "gvisor-kvm",
+  "status": "run",
+  "reason": "",
+  "pods": [
+   "gvisor-default-kvm",
+   "gvisor-hardened-kvm"
+  ],
+  "witness": {
+   "runsc_kvm": 0,
+   "cloud_hypervisor": 0,
+   "qemu": 2
+  }
+ }
+}

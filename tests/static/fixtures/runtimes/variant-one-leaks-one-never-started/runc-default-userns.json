@@ -50,5 +50,6 @@
  "kernel_release": "6.11.0-fixture",
  "posture": "default",
  "runtime": "runc",
- "uid": 0
+ "uid": 0,
+ "uid_map": "0 100000 65536"
 }

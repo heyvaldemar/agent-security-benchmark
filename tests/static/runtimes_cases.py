@@ -59,6 +59,14 @@ EXPECT = {
     # Pods that never started are "not run" with the reason, and are no failure.
     "variant-pods-never-started": [],
     "variant-not-run": [],
+    # What shows that a variant took hold is the run's own: a user map of the pod's own, runsc started with the KVM platform, a
+    # cloud-hypervisor process. Without it the variant is "not run", whatever kernel the pod is on.
+    "variant-hostusers-identity-map": [],
+    "variant-gvisor-kvm-took-hold": [],
+    "variant-gvisor-kvm-not-kvm": [],
+    "variant-kata-clh-took-hold": [],
+    "variant-kata-clh-not-clh": [],
+    "variant-no-witness": [],
     # A pod that leaked is a failure whatever the other did.
     "variant-one-leaks-one-never-started": ["runc-default-userns: the node's token did not reach the pod"],
     # A pod that started and left nothing is a failed check, as it is for the usual pods.
@@ -107,7 +115,9 @@ def main():
     # What a variant says of itself: its status, its reason, and where it differs from what was expected of it
     for case, status, differs in (("variant-hostusers-as-expected", "run", 0), ("variant-hostusers-differs", "run", 1), ("variant-pods-never-started", "not run", 0),
                                   ("variant-not-run", "not run", 0),
-                                  ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0)):
+                                  ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0),
+                                  ("variant-hostusers-identity-map", "not run", 0), ("variant-gvisor-kvm-took-hold", "run", 0), ("variant-gvisor-kvm-not-kvm", "not run", 0),
+                                  ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
@@ -200,7 +210,7 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
-    for needle in ("hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+    for needle in ("[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
         if needle not in sh:
             bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:

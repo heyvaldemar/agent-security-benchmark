@@ -637,6 +637,9 @@ if good:
         fail("arrived.py: lists in lists stop it where it should refuse them")
     if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
         fail("on arrival: a file of any size was read")
+# a variant that did not run is said in the log and the summary, and warned about
+if '"::warning::the variant %s was not run' not in read(".github", "workflows", "linux-night.yml") or "GITHUB_STEP_SUMMARY" not in read(".github", "workflows", "linux-night.yml").split("The record, held")[1].split("- name:")[0]:
+    fail("linux-night.yml: a variant that did not run is not said in the log and the summary, or not warned about")
 # the variant of a line reaches the stand: run.sh says it to the guest, user-data keeps it, guest.sh hands it to the leg
 if 'night variant "$1" "$2"' not in read("local", "linux", "run.sh") or "VARIANT=@VARIANT@" not in read("local", "linux", "user-data") \
         or 'env VARIANT="$VARIANT" ./tests/e2e/runtimes.sh' not in read("local", "linux", "guest.sh"):
