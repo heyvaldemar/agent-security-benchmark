@@ -119,8 +119,32 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+BOX_SIGNED_BY="https://github.com/heyvaldemar/agent-security-benchmark/.github/workflows/box.yml@refs/heads/main"
+
+# Each record of the Box stage kept here is the file its workflow signed, on main. Asked once for each pair
+# of files, as the e2e records are: the answer is kept under .cache/records by the two files' hashes.
+box_records_signed() {
+  local rec key
+  for rec in docs/runs/box/box-run-*.json; do
+    case "$rec" in *.sigstore.json) continue ;; esac
+    [ -f "$rec" ] || continue
+    [ -f "$rec.sigstore.json" ] || { echo "$rec has no signature beside it"; return 1; }
+    key="box-$(python3 -c 'import hashlib, sys
+print("-".join(hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sys.argv[1:]))' "$rec" "$rec.sigstore.json")"
+    [ -f ".cache/records/$key" ] && continue
+    command -v cosign >/dev/null || { echo "cosign is not on PATH to verify $rec (make check puts it there)"; return 1; }
+    if ! cosign verify-blob "$rec" --bundle "$rec.sigstore.json" \
+        --certificate-identity "$BOX_SIGNED_BY" \
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1; then
+      echo "cosign does not verify $rec, with the bundle beside it, as signed by the Box workflow on main"
+      return 1
+    fi
+    mkdir -p .cache/records && : >".cache/records/$key"
+  done
+}
+
 check_box() {
-  python3 -I scripts/boxpin.py lock && python3 -I scripts/boxpin.py cases && python3 -I scripts/boxpin.py script && python3 -I tests/static/box_cases.py
+  python3 -I scripts/boxpin.py lock && python3 -I scripts/boxpin.py cases && python3 -I scripts/boxpin.py script && python3 -I tests/static/box_cases.py && box_records_signed
 }
 
 check_seams() { python3 tests/static/seams_cases.py; }

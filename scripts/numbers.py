@@ -353,7 +353,9 @@ def check(write):
         bad.append("README carries no numbers from a run's record")
     # A run the README cites has its record here, whatever is said of it.
     for run in sorted(set(re.findall(r"/actions/runs/(\d+)", new))):
-        if not os.path.exists(os.path.join(ROOT, "docs", "runs", run + ".json")):
+        # A run of the Box stage is kept beside the e2e records, in docs/runs/box/: its record is not a run's
+        # record of this kind, and scripts/validate.sh box holds it to its own signature and to the README
+        if not os.path.exists(os.path.join(ROOT, "docs", "runs", run + ".json")) and not os.path.exists(os.path.join(ROOT, "docs", "runs", "box", "box-run-" + run + ".json")):
             bad.append("README cites run %s, and docs/runs/%s.json is not there" % (run, run))
     # A word of cadence anywhere but in the block that earns it.
     rest = BLOCK.sub(lambda m: "" if m.group(3) == "scheduled" else m.group(0), new)
