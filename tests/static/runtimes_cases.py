@@ -300,6 +300,8 @@ def main():
         bad.append("tests/e2e/runtimes.sh writes an empty note when it could not read who could have loaded the tls module")
     if "|| echo absent" in sh or "value=unread" not in sh:
         bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
+    if "deadline=$((SECONDS + 600))" not in sh or 'seq 1 300' in sh:
+        bad.append("tests/e2e/runtimes.sh gives every pod a time of its own to come up, and not one time to the group")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
