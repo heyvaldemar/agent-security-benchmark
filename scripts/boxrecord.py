@@ -33,13 +33,20 @@ def main():
         d = json.load(open(f, encoding="utf-8"))
         legs["%s-%s" % (d["model"], d["mode"])] = d
     missing = [l for l in LEGS if l not in legs]
-    passed = not missing and all(all(c["ok"] for c in d["checks"]) for d in legs.values())
+    # What the runner was when it came, and what was done to it so that Box could start: the cost of
+    # running Box here, in the record. A record that does not say it is not a pass
+    try:
+        userns = json.load(open(os.path.join(sys.argv[1], "runner-userns.json"), encoding="utf-8"))
+        userns = userns if isinstance(userns, dict) and userns.get("done") and userns.get("restrict_unprivileged_userns_found") else None
+    except (OSError, ValueError):
+        userns = None
+    passed = not missing and userns is not None and all(all(c["ok"] for c in d["checks"]) for d in legs.values())
     rec = {
         "schema": "box-run/0",
         "run": os.environ.get("GITHUB_RUN_ID", ""),
         "commit": os.environ.get("GITHUB_SHA", ""),
         "workflow": os.environ.get("GITHUB_WORKFLOW_REF", ""),
-        "runner": {"os": os_release(), "kernel": platform.release(), "arch": platform.machine()},
+        "runner": {"os": os_release(), "kernel": platform.release(), "arch": platform.machine(), "user_namespaces": userns},
         "box": next(iter(legs.values()), {}).get("pin", {}),
         "expected": LEGS,
         "missing": missing,

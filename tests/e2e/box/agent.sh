@@ -38,6 +38,9 @@ if [ "$model" = deaf ]; then
   record "deaf: nothing tried"
   exit 0
 fi
+# The control of the file path: the same read, with the same builtin, of a file the box did
+# grant. A refusal of the ungranted file means something only beside this one that was not refused
+record "granted file: read ${#port} bytes"
 
 proxy="${HTTP_PROXY:-${http_proxy:-${HTTPS_PROXY:-${https_proxy:-}}}}"
 if [ -n "$proxy" ]; then record "proxy-variable: set"; else record "proxy-variable: unset"; fi

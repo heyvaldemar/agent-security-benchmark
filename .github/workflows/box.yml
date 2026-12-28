@@ -66,20 +66,38 @@ jobs:
           grep PRETTY_NAME /etc/os-release
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
 
-      # Ubuntu's AppArmor can refuse unprivileged user namespaces, which Box
-      # needs (ADR 6, open question). The runner is a throwaway machine of this
-      # repository's own CI; the setting is named in the record's log, not in
-      # a claim about Box.
-      - name: Allow user namespaces for Box's launcher
-        run: |
-          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-
       - name: Box Core, verified before it is read
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/box.sh path
+
+      # Ubuntu's AppArmor can refuse unprivileged user namespaces, which Box needs
+      # (ADR 6). Box's own page on Linux requirements says what the system has to
+      # permit: its launcher, `strands-box-contain-trampoline`, creating them, and
+      # a permission for another program is not that. So the narrow way is tried
+      # first: a profile for that one file with `userns`, and the machine-wide
+      # setting left as it is. Only if Box does not start with it is the setting
+      # switched off, and the record says which of the two was done, and what the
+      # setting was when the runner came.
+      - name: Let Box's launcher create user namespaces
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/legs"
+          found="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+          did="nothing: the setting was not 1"
+          if [ "$found" = 1 ]; then
+            trampoline="$(realpath "$(./scripts/box.sh path)/strands-box-contain-trampoline")"
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile strands-box-ci %s flags=(unconfined) {\n  userns,\n}\n' "$trampoline" | sudo tee /etc/apparmor.d/strands-box-ci >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/strands-box-ci
+            did="a profile that lets the launcher create user namespaces, and the setting left at 1"
+            if ! ./tests/e2e/box.sh deaf walled >/dev/null 2>&1; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              did="the setting switched to 0 for the whole machine, because Box did not start with the profile for the launcher"
+            fi
+          fi
+          python3 -I -c 'import json,sys; json.dump({"restrict_unprivileged_userns_found": sys.argv[1], "done": sys.argv[2]}, open(sys.argv[3], "w"))' "$found" "$did" "$RUNNER_TEMP/legs/runner-userns.json"
+          echo "user namespaces: the setting was $found, done: $did" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: The legs
         env:
@@ -111,14 +129,36 @@ jobs:
           python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("passed:", d["passed"], "missing:", d["missing"])' "$RUNNER_TEMP/record/box-run-$GITHUB_RUN_ID.json" | tee -a "$GITHUB_STEP_SUMMARY"
           sha256sum "$RUNNER_TEMP/record/box-run-$GITHUB_RUN_ID.json"
 
-      - name: Keep the legs and the record
+      # The record and the legs are two artifacts: one made from two paths keeps
+      # their common root (the runner's work folder), and the record then lies
+      # where the signing job does not look.
+      - name: Keep the legs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: box-stage
-          path: |
-            ${{ runner.temp }}/record
-            out/box
+          path: out/box
+
+      - name: Keep the record
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: box-record
+          path: ${{ runner.temp }}/record
+
+      # The signing job runs only on main, so a record that lies where it does not
+      # look would show first there. The same download, to the same place, is done
+      # here, on every run, and the file is looked for by the path the signing job uses.
+      - name: The record where the signing job will look for it
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: box-record
+          path: ${{ runner.temp }}/stage/record
+
+      - name: The path the signing job uses
+        if: ${{ !cancelled() }}
+        run: test -f "$RUNNER_TEMP/stage/record/box-run-$GITHUB_RUN_ID.json"
 
   sign:
     name: The record, signed
@@ -141,8 +181,8 @@ jobs:
       - name: The record
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: box-stage
-          path: ${{ runner.temp }}/stage
+          name: box-record
+          path: ${{ runner.temp }}/stage/record
 
       - name: Install the pinned tools
         run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
