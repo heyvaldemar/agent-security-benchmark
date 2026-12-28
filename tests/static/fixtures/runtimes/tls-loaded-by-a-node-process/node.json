@@ -47,12 +47,12 @@
    "enabled": true,
    "until_after_pods": [
     "          python3-5101    [001] ....  1234.500000: module_request: act_mirred wait=0 call_site=0xffffffff81abcd00",
-    "     kata-runtime-4312    [002] ....  1234.567890: module_request: tls wait=0 call_site=0xffffffffc0aa1234",
+    "     kata-runtime-4312    [002] ....  1234.567890: module_request: tcp-ulp-tls wait=0 call_site=0xffffffffc0aa1234",
     "         modprobe-4313    [003] ....  1234.568100: module_load: tls"
    ],
    "end": [
     "          python3-5101    [001] ....  1234.500000: module_request: act_mirred wait=0 call_site=0xffffffff81abcd00",
-    "     kata-runtime-4312    [002] ....  1234.567890: module_request: tls wait=0 call_site=0xffffffffc0aa1234",
+    "     kata-runtime-4312    [002] ....  1234.567890: module_request: tcp-ulp-tls wait=0 call_site=0xffffffffc0aa1234",
     "         modprobe-4313    [003] ....  1234.568100: module_load: tls"
    ]
   }

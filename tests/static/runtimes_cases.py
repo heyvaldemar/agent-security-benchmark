@@ -84,6 +84,8 @@ EXPECT = {
     "tls-loaded-by-a-node-process": [],
     "tls-loaded-by-the-probe": ["tls: what loaded the module is known, and is not a pod's probe"],
     "tls-loaded-no-event": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # The loader of a module is modprobe, whoever asked: with no request in the events the run cannot say who.
+    "tls-loaded-only-the-loader": ["tls: what loaded the module is known, and is not a pod's probe"],
     "tls-loaded-tracing-off": ["tls: what loaded the module is known, and is not a pod's probe"],
     # ENOENT is "the module is not loaded", and a node that had it did not say that.
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
@@ -226,7 +228,7 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
-    for needle in ("events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+    for needle in ("    set -e\n    [ -d /sys/kernel/tracing/events ]", "events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
         if needle not in sh:
             bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:

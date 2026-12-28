@@ -230,8 +230,14 @@ def module_events(raw):
     asked, loaded = set(), set()
     for line in until:
         m = EVENT.match(line)
-        if m and m.group("name") == "tls":
-            (asked if m.group("event") == "module_request" else loaded).add(m.group("comm").strip()[:40])
+        if not m:
+            continue
+        # tcp_ulp.c asks for the alias of the module, "tcp-ulp-tls", and what is loaded is "tls"
+        name_ = m.group("name").replace("_", "-")
+        if m.group("event") == "module_request" and name_ in ("tls", "tcp-ulp-tls"):
+            asked.add(m.group("comm").strip()[:40])
+        elif m.group("event") == "module_load" and name_ == "tls":
+            loaded.add(m.group("comm").strip()[:40])
     return {"enabled": True, "until_after_pods": until, "end": end, "requested_by": sorted(asked), "loaded_by_process": sorted(loaded)}
 
 
@@ -318,7 +324,8 @@ def judge(d):
                 check("tls: the control switched kernel TLS on, and the node says the module is there after it",
                       tls_present(after_control), "the node says it is neither loaded nor built in")
             events = module_events(tls.get("module_events"))
-            seen_by = events["requested_by"] or events["loaded_by_process"]
+            # Who asked: the loader of a module is the usermode helper, modprobe, whoever asked
+            seen_by = events["requested_by"]
             appeared = not tls_present(before) and tls_present(after_pods)
             # A module that appeared while the pods ran was loaded by a process. A pod's probe cannot
             # (it has not the capability), and a process of the node can: that is a fact of the node,
@@ -326,7 +333,7 @@ def judge(d):
             check("tls: what loaded the module is known, and is not a pod's probe",
                   not appeared or (events["enabled"] and bool(seen_by) and PROBE_COMM not in seen_by),
                   "the tracing was not on" if appeared and not events["enabled"] else
-                  "no event names who loaded it" if appeared and not seen_by else
+                  "no event names who asked for it" if appeared and not seen_by else
                   "a probe asked for it" if appeared else "")
             for runtime, posture in measured:
                 n = name(runtime, posture)

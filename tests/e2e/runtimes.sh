@@ -46,6 +46,7 @@ done
 # side, and without the name a module that appeared is put down to whichever was nearest
 trace_on() {
   sudo -n sh -c '
+    set -e
     [ -d /sys/kernel/tracing/events ] || mount -t tracefs nodev /sys/kernel/tracing
     cd /sys/kernel/tracing || exit 1
     echo 0 > tracing_on
