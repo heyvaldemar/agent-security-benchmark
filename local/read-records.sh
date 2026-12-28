@@ -69,10 +69,11 @@ git ls-remote --heads receiver 'refs/heads/local-runs/*' > "$work/receiver.refs"
 # name is held to its meaning as well as its shape: the date is that of the id,
 # the id is a time that exists, and it is neither before the first run of this
 # project nor more than an hour ahead. The two newest are read first, and the
-# rest from a starting point that moves with the day, so that whatever
-# branches fill one end of the list are not the only ones read, run after run
-python3 -I - "$work/receiver.refs" "$work/receiver.valid" "${ROTATE:-$(($(date +%s) / 86400))}" <<'PY' > "$work/receiver.refused"
-import datetime, re, sys
+# rest in an order that nobody can know beforehand (ROTATE, for a test, makes
+# it a rotation), so that whatever branches fill one end of the list are not the
+# only ones read, run after run
+python3 -I - "$work/receiver.refs" "$work/receiver.valid" "${ROTATE:-}" <<'PY' > "$work/receiver.refused"
+import datetime, random, re, sys
 now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 first_run = datetime.datetime(2026, 1, 1)
 good, refused = [], 0
@@ -90,9 +91,12 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     good.append(ref)
 good.sort(reverse=True)
 order, rest = good[:2], good[2:]
-if rest:
+if rest and sys.argv[3]:
     k = int(sys.argv[3]) % len(rest)
     order += rest[k:] + rest[:k]
+else:
+    random.SystemRandom().shuffle(rest)
+    order += rest
 open(sys.argv[2], "w", encoding="utf-8").write("".join(r + "\n" for r in order))
 print(refused)
 PY
@@ -124,10 +128,12 @@ while read -r ref; do
     printf '%s\n' "$name" >> "$work/todo"
   done < "$work/names"
   [ -s "$work/todo" ] || continue
-  branches=$((branches + 1))
-  if [ "$branches" -gt "$MAX_BRANCHES" ]; then
+  # A branch counts against the limit when a record of it was accepted: branches
+  # whose records are all refused are bounded by the number looked at instead
+  if [ "$branches" -ge "$MAX_BRANCHES" ]; then
     waiting=$((waiting + $(wc -l < "$work/todo"))); continue
   fi
+  before="$n"
   # The files, but none larger than a record may be
   left=$((DEADLINE_SECONDS - (SECONDS - started))); [ "$left" -ge 1 ] || left=1
   if ! timeout "$((left < 300 ? left : 300))" git fetch -q --depth 1 --refetch --filter="blob:limit=$RECORD_BYTES" receiver "$ref"; then
@@ -151,6 +157,7 @@ while read -r ref; do
     cp "$work/record.json" "$OUT/$n/record.json"
     printf '%s\t%s\t%s\n' "$n" "$branch" "$name" >> "$OUT/manifest.tsv"
   done < "$work/todo"
+  [ "$n" -le "$before" ] || branches=$((branches + 1))
 done < "$work/receiver.valid"
 
 printf 'accepted=%s\nrefused=%s\nwaiting=%s\n' "$n" "$refused" "$waiting" | tee "$OUT/summary.txt"

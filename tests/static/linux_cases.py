@@ -715,6 +715,17 @@ for rotate in range(5):
     reads.append(bool(manifest))
 if not any(reads) or all(reads):
     fail("the reader reads the same branches every run, or reads the one with something to sign every time: %s" % reads)
+# and with no starting point given, the order is not one that can be known: over many runs the branch in the middle is read in some and not in others
+reads = []
+for _ in range(20):
+    rc, manifest, said = read_records(RECEIVER=recv2, OWN=own2, MAX_EXAMINED="4", ROTATE="")
+    reads.append(bool(manifest))
+if not any(reads) or all(reads):
+    fail("the reader's order is the same every run: %s" % reads)
+# branches whose records are all refused do not use the limit of branches that are read
+rc, manifest, said = read_records(MAX_BRANCHES="1", MAX_EXAMINED="60")
+if manifest != ["1\t%s\trun-20261224070000.json" % BA]:
+    fail("branches whose records are refused used up the limit of branches: %s" % manifest)
 rc, manifest, said = read_records(MAX_BYTES="1")
 if manifest or "waiting=0" in said or "accepted=0" not in said:
     fail("the reader took a record past its limit of bytes: %s %s" % (manifest, said[-200:]))
