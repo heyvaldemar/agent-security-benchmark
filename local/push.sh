@@ -5,15 +5,14 @@
 #   push.sh BRANCH FILE...         commit FILE... on a fresh history and push it
 #                                  to BRANCH, once, without force
 #
-# A deploy key on this repository is not held by its rulesets (ADR 7: the probe
-# of 27 December), so no machine has one until the receiving scheme exists. This
-# script is what the scheme will use. A key behind the `asb-github` host entry
-# would write every branch the rulesets leave open, and two of those, `status` and
-# `dependabot/**`, are written by Actions and Dependabot and cannot be closed
-# to the key. So the job closes them itself: BRANCH must be
-# local-runs/<UTC date>-<word>, and nothing else is ever pushed: not main, not
-# status, not dependabot, not a tag. The key's path is not in this file: ssh
-# reads it from its own configuration.
+# The records go to a repository that holds nothing else
+# (heyvaldemar/agent-security-benchmark-records), through the ssh host entry
+# `asb-records`, whose key opens that repository and none other: a key on the
+# benchmark's own repository is not held by its rulesets (ADR 7). A key can
+# still write every branch of the records repository, so the job closes them
+# itself: BRANCH must be local-runs/<UTC date>-<word>, with up to 25 files, and
+# nothing else is ever pushed: not main, not a tag. The key's path is not in
+# this file: ssh reads it from its own configuration.
 #
 # What may be pushed is a record the leg made: a regular file, not a link, in
 # the records directory (RECORDS_DIR, default
@@ -30,7 +29,8 @@
 
 set -eu
 
-REMOTE="git@asb-github:heyvaldemar/agent-security-benchmark.git"
+REMOTE="git@asb-records:heyvaldemar/agent-security-benchmark-records.git"
+MOST=25
 PATTERN='^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]{1,40}$'
 NAME='^run-[0-9]{1,20}\.json(\.sigstore\.json)?$'
 records="${RECORDS_DIR:-$HOME/.local/state/agent-security-benchmark/records}"
@@ -47,11 +47,34 @@ if [ "${1:-}" = "--check" ]; then
   exit 1
 fi
 
+verify=no
+if [ "${1:-}" = "--verify" ]; then verify=yes; shift; fi
 branch="${1:-}"
-[ $# -ge 2 ] || { echo "usage: push.sh BRANCH FILE..." >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: push.sh [--verify] BRANCH FILE..." >&2; exit 2; }
 shift
+[ $# -le "$MOST" ] || { echo "refused: $# files, and at most $MOST go on one branch" >&2; exit 1; }
 branch_ok "$branch" || { echo "refused: $branch is not local-runs/<date>-<word>" >&2; exit 1; }
 [ -x "${NAMES_CHECK:-}" ] && [ -f "$NAMES_CHECK" ] || { echo "refused: NAMES_CHECK is not an executable file" >&2; exit 1; }
+
+if [ "$verify" = yes ]; then
+  # Whether the branch there already holds these files, as they are: a push that
+  # failed after the other repository took it
+  for f in "$@"; do
+    base=$(basename "$f")
+    printf '%s\n' "$base" | grep -Eq "$NAME" || { echo "refused: $base is not a run record's name" >&2; exit 1; }
+    [ "$f" = "$records/$base" ] && [ -f "$f" ] && [ ! -L "$f" ] || { echo "refused: $f is not a record in the records directory" >&2; exit 1; }
+  done
+  check=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")
+  trap 'rm -rf "$check"' EXIT
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  git -C "$check" init -q
+  git -C "$check" fetch -q --depth 1 "$REMOTE" "refs/heads/$branch" || exit 1
+  for f in "$@"; do
+    base=$(basename "$f")
+    [ "$(git -C "$check" rev-parse "FETCH_HEAD:$base" 2>/dev/null)" = "$(git hash-object "$f")" ] || exit 1
+  done
+  exit 0
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/push.XXXXXX")
 trap 'rm -rf "$work"' EXIT

@@ -23,7 +23,7 @@ The Mac is somebody's daily machine. Anything that runs there runs at night, on 
 
 ## Not decided here
 
-- **Write access for `m4pro-runner`.** A push from the Mac needs it. It was meant to be restricted by a ruleset to the branches `local-runs/*`; the probe of 27 December (ADR 7) showed a deploy key is not held by that ruleset, so the Mac gets no key on this repository either, and pushes only to the receiving scheme ADR 7 describes, when it exists. It is the owner's decision, and no part of this change depends on it. Until it is made, nothing is downloaded, installed or run.
+- **Write access for `m4pro-runner`.** A push from the Mac needs it. It was meant to be restricted by a ruleset to the branches `local-runs/*`; the probe of 27 December (ADR 7) showed a deploy key is not held by that ruleset, so the Mac gets no key on this repository either, and would push only to the records repository ADR 7 describes ([heyvaldemar/agent-security-benchmark-records](https://github.com/heyvaldemar/agent-security-benchmark-records)). It is the owner's decision, and no part of this change depends on it. Until it is made, nothing is downloaded, installed or run.
 - **The launchd agent.** `local/local.agent-security-benchmark.plist` is a template. Installing it, and starting a model download or the first run, is the owner's word, asked once for the whole package.
 
 ## Consequences

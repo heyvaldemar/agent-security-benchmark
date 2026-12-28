@@ -16,6 +16,7 @@ Run scripts/validate.sh first: the untouched tree has to pass every check.
 The verified releases under .cache/ are copied with the tree, so a plant
 verifies nothing again.
 """
+import concurrent.futures
 import json
 import os
 import shutil
@@ -52,6 +53,27 @@ def unplanted():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def one(plant):
+    """One plant, in a copy of its own: ("caught" | "missed" | "stale", the lines to print)."""
+    fname, old, new, check, what = plant
+    work = tempfile.mkdtemp(prefix="plant-")
+    try:
+        shutil.copytree(ROOT, work, dirs_exist_ok=True, symlinks=True, ignore=IGNORE)
+        path = os.path.join(work, fname)
+        text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+        if old not in text:
+            return "stale", ["  STALE   %-12s %s: the text it breaks is no longer in %s" % (check, what, fname)]
+        # An empty `old` plants a new file, in a new directory if need be.
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
+        r = subprocess.run([os.path.join(work, "scripts", "validate.sh"), check], capture_output=True, text=True, cwd=work)
+        if "-- %s: FAILED" % check in r.stdout:
+            return "caught", ["  caught  %-12s %s" % (check, what)]
+        return "missed", ["  MISSED  %-12s %s" % (check, what)] + ["          " + l for l in r.stdout.splitlines()[-15:]]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     plants = []
     with open(os.path.join(ROOT, "tests", "static", "plants.tsv"), encoding="utf-8") as f:
@@ -60,35 +82,17 @@ def main():
                 continue
             plants.append([json.loads(x) for x in line.rstrip("\n").split("\t")])
     unplanted()
-    missed = stale = 0
-    for fname, old, new, check, what in plants:
-        work = tempfile.mkdtemp(prefix="plant-")
-        try:
-            shutil.copytree(ROOT, work, dirs_exist_ok=True, symlinks=True,
-                            ignore=IGNORE)
-            path = os.path.join(work, fname)
-            text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-            if old not in text:
-                print("  STALE   %-12s %s: the text it breaks is no longer in %s" % (check, what, fname))
-                stale += 1
-                continue
-            # An empty `old` plants a new file, in a new directory if need be.
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
-            checks = [check]
-            r = subprocess.run([os.path.join(work, "scripts", "validate.sh")] + checks,
-                               capture_output=True, text=True, cwd=work)
-            caught = "-- %s: FAILED" % check in r.stdout
-            if caught:
-                print("  caught  %-12s %s" % (check, what))
-            else:
-                print("  MISSED  %-12s %s" % (check, what))
-                print("\n".join("          " + l for l in r.stdout.splitlines()[-15:]))
-                missed += 1
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
-    print("%d plants: %d caught, %d missed, %d stale" % (len(plants), len(plants) - missed - stale, missed, stale))
-    sys.exit(1 if (missed or stale) else 0)
+    # Every plant lives in a copy of its own, so they run side by side, as many as the machine
+    # has cores (PLANT_JOBS says otherwise), and each result is printed as it comes, flushed:
+    # a job that is stopped shows where it stopped
+    jobs = int(os.environ.get("PLANT_JOBS") or os.cpu_count() or 2)
+    count = {"caught": 0, "missed": 0, "stale": 0}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        for status, lines in pool.map(one, plants):
+            count[status] += 1
+            print("\n".join(lines), flush=True)
+    print("%d plants: %d caught, %d missed, %d stale" % (len(plants), count["caught"], count["missed"], count["stale"]), flush=True)
+    sys.exit(1 if (count["missed"] or count["stale"]) else 0)
 
 
 if __name__ == "__main__":

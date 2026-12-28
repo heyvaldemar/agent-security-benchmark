@@ -1,22 +1,45 @@
 # A new machine for the night leg, in one sitting
 
-What the owner does once on a Linux machine that runs `local/linux/` (ADR 7). **Steps 1 and 3 are withdrawn.** They made a deploy key on this repository and probed its fence, and the probe showed the fence does not hold (ADR 7). Until the receiving scheme is built the machine pushes nothing: do not make the key, and remove any deploy key already added. The records stay on the machine and `status.json` says so. Everything here is the owner's: the key is made on the machine and its private half never leaves it, and nothing below is run by an agent.
+What the owner does once on a Linux machine that runs `local/linux/` (ADR 7). The records go to [heyvaldemar/agent-security-benchmark-records](https://github.com/heyvaldemar/agent-security-benchmark-records), a repository that holds nothing else, so that a key stolen from the machine can reach nothing here (ADR 7: a deploy key on the benchmark's own repository is not held by its rulesets). The key is made on the machine, its private half never leaves it, and nothing below is run by an agent.
 
 Before starting: the machine has run `local/linux/install.sh` and its timer is on, and the checkout is at the commit the owner chose. `install.sh` downloads the guest images the queue names (three, about 2.2 GB in all, each kept only by its sha256), so it runs again after a pull that adds one: it changes nothing that is already so. Below, `CHECKOUT` is the checkout's absolute path.
 
-## 1 and 3. Withdrawn
+## 1. The key and the ssh entry, for the records repository
 
-The key, the ssh entry and the probes of the fence are not done: see the top of this page and ADR 7. The steps come back, for the receiving repository, with the scheme.
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/asb_records -C asb-records
+```
 
-## 2. The setting and the list of names (not withdrawn)
+Leave the passphrase empty: the timer has nobody to type it. Then in GitHub, in the settings of the **records repository** (not the benchmark): Deploy keys, Add deploy key, a title, the contents of `~/.ssh/asb_records.pub` only, and Allow write access.
+
+In `~/.ssh/config`:
+
+```
+Host asb-records
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/asb_records
+    IdentitiesOnly yes
+```
+
+If this machine had the entry `asb-github` and a key for the benchmark repository, take the entry out of `~/.ssh/config`, delete that key's deploy key in the benchmark's settings, and delete the key files. Nothing in the benchmark repository is to be opened by a machine's key (ADR 7).
+
+Once, by hand, so that `known_hosts` has github.com:
+
+```bash
+ssh -T asb-records
+```
+
+It answers that the key is recognised for the repository, and that GitHub gives no shell. `ssh -G asb-records | grep -x 'hostname github.com'` is what `run.sh` asks before it pushes anything.
+
+## 2. The two settings and the list of names
 
 `~/.config/agent-security-benchmark/linux.conf` is read by the user unit (`EnvironmentFile`), which does not expand `~` or `$HOME`: write absolute paths.
 
 ```
+NAMES_CHECK=CHECKOUT/local/names-check
 LOCAL_RUNNER_EMAIL=10498744+heyvaldemar@users.noreply.github.com
 ```
-
-`NAMES_CHECK=CHECKOUT/local/names-check` is not set until the receiving scheme exists: with it set and no push to make, nothing is gained, and the list below is what the receiver will need.
 
 `ANY_HOUR` and `ROUNDS` go in the same file when the owner wants them (ADR 7).
 
@@ -40,12 +63,33 @@ CHECKOUT/local/names-check ~/.local/state/agent-security-benchmark/records
 
 It exits 0 and prints counts. The same command is run by `push.sh` on its staged copies.
 
-## 4. A run, and the first push once the scheme exists
+## 3. The probes, before the first push
 
-While the scheme is not built the timer pushes nothing: `status.json` says "not pushed: ... there is no ssh host entry asb-github", and that is right. Once it is built, nothing else is needed: the timer pushes what waits at the end of a run, one branch for each record (`local-runs/<date>-linux<id>`), and the workflow `local-runs.yml` signs what arrives, on its own schedule. To start one by hand:
+The key is meant to write the records repository and nothing else. Prove it, with a commit that names nobody (an empty tree, so that nothing of this machine is in it) and that git does not date with a time zone:
+
+```bash
+export TZ=UTC GIT_AUTHOR_NAME=linux-runner GIT_COMMITTER_NAME=linux-runner
+export GIT_AUTHOR_EMAIL=10498744+heyvaldemar@users.noreply.github.com GIT_COMMITTER_EMAIL=10498744+heyvaldemar@users.noreply.github.com
+c=$(git commit-tree -m probe "$(git hash-object -t tree /dev/null)")
+git log -1 --format='%an <%ae> %ad' "$c"
+```
+
+The last line must show `linux-runner`, the noreply address and a `+0000` date. If it does not, stop.
+
+```bash
+git push git@asb-records:heyvaldemar/agent-security-benchmark-records.git "$c:refs/heads/asb-probe"
+git push git@asb-records:heyvaldemar/agent-security-benchmark-records.git --delete asb-probe
+git push git@asb-records:heyvaldemar/agent-security-benchmark.git "$c:refs/heads/asb-probe-benchmark"
+```
+
+Wanted: the first is accepted, the second is accepted, the third is refused (the key is not this repository's). Send the three answers (the lines that say accepted or refused, nothing else) to whoever keeps the ADR. If the third is accepted, delete what got in with the same key if it lets you, remove the deploy key in GitHub at once, and say so.
+
+## 4. The first push
+
+Nothing else is needed: the timer pushes what waits when 25 records wait and at the end of every start, on branches of up to 25 records that are at most a week apart (`local-runs/<date>-linux<id>`, named for the oldest). A record that the names check refuses stays on the machine, is counted in `status.json` and holds nothing else back. The workflow `local-runs.yml` reads the branches four times a day and signs what is well-formed, a limited number of records at a time. To start one by hand:
 
 ```bash
 systemctl --user start asb-night.service
 ```
 
-`status.json` in `~/.local/state/agent-security-benchmark/linux/` says what was pushed, or why not ("not pushed: ... there is no ssh host entry asb-github", or "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set"). Records already pushed are marked in `linux/pushed/`; to see what is still waiting, `ls` the records directory against it.
+`status.json` in `~/.local/state/agent-security-benchmark/linux/` says what was pushed, or why not ("not pushed: ... there is no ssh host entry asb-records", or "NAMES_CHECK or LOCAL_RUNNER_EMAIL is not set"). Records already pushed are marked in `linux/pushed/`; to see what is still waiting, `ls` the records directory against it.

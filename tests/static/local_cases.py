@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as base:
     env = {"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
-           "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
+           "GIT_CONFIG_VALUE_0": "git@asb-records:heyvaldemar/agent-security-benchmark-records.git"}
 
     def refs():
         out = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refname) %(objectname)"],
@@ -186,6 +186,16 @@ with tempfile.TemporaryDirectory() as base:
     ):
         if push("local-runs/2026-12-13-b", *args, check=check) == 0 or refs() != before:
             failures.append("push: %s did not stop the push" % name)
+    # up to 25 records go on one branch, and no more
+    many = []
+    for i in range(26):
+        many.append(os.path.join(records, "run-%014d.json" % (20261227000000 + i)))
+        open(many[-1], "w").write("{}")
+    if push("local-runs/2026-12-27-linux20261227000000", *many) == 0 or refs() != before:
+        failures.append("push: 26 records were put on one branch")
+    if push("local-runs/2026-12-27-linux20261227000000", *many[:25]) != 0:
+        failures.append("push: 25 records were not put on one branch")
+    before = refs()
     for name in ("main", "status", "dependabot/x", "local-runs/x"):
         if push(name, record) == 0 or refs() != before:
             failures.append("push: the branch %s was written" % name)

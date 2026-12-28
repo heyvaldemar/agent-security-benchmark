@@ -194,6 +194,10 @@ An open model at the same boundary is `./tests/e2e/run.sh sandbox granite-4.0-1b
 
 `make test` prints one line per check and the measurements, and leaves each leg's record in `out/<boundary>/<model>/leg.json`. The cluster's kubeconfig is `.cache/kubeconfig`, so a run here does not move another cluster's context.
 
+## Records from a workstation
+
+A Linux workstation can run the same legs at night, each unit in a guest of its own (ADR 7), and leave records here. Its key does not open this repository: it opens only [agent-security-benchmark-records](https://github.com/heyvaldemar/agent-security-benchmark-records), which holds no code, no workflow and no secret, so a key stolen from the machine cannot change the benchmark, its workflows or its signed records. [`local-runs.yml`](.github/workflows/local-runs.yml) reads that repository's branches as data, refuses what [`local/arrived.py`](local/arrived.py) refuses, and signs the rest with its own identity on `main`. A record counts only with that signature.
+
 ## What it costs
 
 Nothing beyond a machine with Docker. Everything runs on kind, on CPU, with no cloud account and no model API key. The calibration needs no weights; a model's weights are one file from its publisher, checked by sha256. On GitHub-hosted runners a full run is one job per model and boundary and one for the calibration, on the standard runner, within the minutes a public repository gets for free.
