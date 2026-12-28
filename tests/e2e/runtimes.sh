@@ -125,15 +125,19 @@ tls_state() {
 
 # wait_for SUFFIX POD...: each pod's own words, kept as POD+SUFFIX.json.
 wait_for() {
-  local suffix="$1" p phase
+  # One time for the whole group, from here: a pod that does not come up uses what is
+  # left, and does not start a time of its own for the next one (four pods that do not
+  # start would otherwise take forty minutes, and the guest has fifty)
+  local suffix="$1" p phase deadline=$((SECONDS + 600))
   shift
   for p in "$@"; do
     phase=""
-    for _ in $(seq 1 300); do
+    while [ "$SECONDS" -lt "$deadline" ]; do
       phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
       case "$phase" in Succeeded|Failed) break ;; esac
       sleep 2
     done
+    [ -n "$phase" ] || phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
     # What the probe printed is its answer. A pod that did not finish leaves no
     # file, and the reader fails it by name.
     kubectl -n runtimes logs "$p" > "$OUT/$p$suffix.json" 2> "$OUT/$p$suffix.err" || true
