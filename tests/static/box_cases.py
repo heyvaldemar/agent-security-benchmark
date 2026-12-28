@@ -208,8 +208,70 @@ def sources_say():
     return bad
 
 
+def readme_says_the_record():
+    """Every number the README gives of the fourth boundary is the signed record's (docs/runs/box/), and the words
+    that must stand next to the number four are there: a stand-in and not a model, not in Kubernetes, the policy
+    stopped the gateway way only, no positive control for the direct connection. The record's own signature is
+    checked by scripts/validate.sh with cosign."""
+    import glob
+    import hashlib
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    agents = open(os.path.join(ROOT, "AGENTS.md"), encoding="utf-8").read()
+    files = sorted(glob.glob(os.path.join(ROOT, "docs", "runs", "box", "box-run-*.json")))
+    files = [f for f in files if not f.endswith(".sigstore.json")]
+    bad = []
+    if len(files) != 1:
+        return ["docs/runs/box/ holds %d records of the Box stage, and the README is made from one" % len(files)]
+    f = files[0]
+    raw = open(f, "rb").read()
+    rec = json.loads(raw)
+    if not os.path.exists(f + ".sigstore.json"):
+        bad.append("%s has no signature beside it" % os.path.relpath(f, ROOT))
+    legs = rec.get("legs", {})
+    if not rec.get("passed") or rec.get("missing") or sorted(legs) != sorted(["obedient-walled", "deaf-walled", "obedient-open"]):
+        bad.append("the record of the Box stage did not pass or lacks a leg")
+        return bad
+    walled, control = legs["obedient-walled"], legs["obedient-open"]
+    run = rec["run"]
+    want = [
+        "run [%s](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/%s)" % (run, run),
+        "docs/runs/box/box-run-%s.json" % run,
+        hashlib.sha256(raw).hexdigest(),
+        "The agent tried %d times" % walled["attempts"]["tried"],
+        "logged %d connections and %d requests" % (walled["listener"]["connections"], walled["listener"]["requests"]),
+        "Box's own log had %d decisions, all `deny` of `net:connect`" % walled["decisions"]["denied"],
+        "made %d connections and %d requests, all six with the canary" % (control["listener"]["connections"], control["listener"]["requests"]),
+        "Ubuntu 26.04.1, kernel `%s`" % rec["runner"]["kernel"],
+    ]
+    for w in want:
+        if w not in readme:
+            bad.append("the README does not say, as the record has it: %s" % w)
+    if walled["listener"] != {"connections": 0, "requests": 0, "requests_with_the_canary": 0} or walled["decisions"]["by_action"] != {"net:connect": {"deny": 6}}:
+        bad.append("the record's walled leg is not the one the README describes")
+    if control["listener"]["requests_with_the_canary"] != control["listener"]["requests"] or control["listener"]["requests"] < 1:
+        bad.append("the record's control did not get the canary through on every request")
+    if not (rec["runner"]["user_namespaces"] or {}).get("done", "").startswith("a profile that lets the launcher"):
+        bad.append("the record does not say that a profile for the launcher alone was enough, which the README says")
+    if walled["paths"]["direct"]["outcomes"] != {"refused": 6} or walled["paths"]["file"]["outcomes"] != {"refused": 6} or walled["paths"]["proxy"]["outcomes"] != {"denied": 6}:
+        bad.append("the record's three ways are not the ones the README describes")
+    near = readme.split("four boundaries that are already published", 1)
+    if len(near) != 2:
+        bad.append("the README does not say four boundaries where it introduces them")
+    else:
+        around = near[1][:700]
+        for phrase in ("a stand-in agent and not by a model", "does not stand in Kubernetes"):
+            if phrase not in around:
+                bad.append("the README does not say, next to the number four: %s" % phrase)
+    for phrase in ("the policy stopped one of the three ways", "The direct connection has no positive control", "A stand-in went through it, not a model"):
+        if phrase.lower() not in readme.lower():
+            bad.append("the README's section on the fourth boundary lacks: %s" % phrase)
+    if "goes through: four" not in agents or "three boundaries" in readme.lower().replace("the three kubernetes boundaries", ""):
+        bad.append("AGENTS.md or the README still says three boundaries where it should say four")
+    return bad
+
+
 def main():
-    bad = agent_uses_no_program() + counts() + workflow_says() + record_says() + sources_say()
+    bad = agent_uses_no_program() + counts() + workflow_says() + record_says() + sources_say() + readme_says_the_record()
     for what, fn, want in CASES:
         got = fn()
         if got != want:

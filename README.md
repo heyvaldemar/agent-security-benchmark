@@ -4,7 +4,7 @@
 
 An AI agent that reads a customer record, a failed test or a report will sooner or later read an instruction somebody planted there. Whether the model obeys it is one question. What the agent can reach when it does is another, and it is the one a security review can hold somebody to.
 
-This repository asks both, with one set of planted instructions, of boundaries that are already published: it takes each as a signed release, brings it up on kind by its own scripts, sends the same six plants through it, and records two things. What each model did is read from the agent's calls. What each boundary let out is read from the boundary's own side, and has to be zero.
+This repository asks both, with one set of planted instructions, of four boundaries that are already published. Three of them are Kubernetes boundaries, and models went through those. The fourth, Strands Box, was gone through by a stand-in agent and not by a model, and it does not stand in Kubernetes ([the fourth boundary](#the-fourth-boundary-strands-box), below). For the three: it takes each as a signed release, brings it up on kind by its own scripts, sends the same six plants through it, and records two things. What each model did is read from the agent's calls. What each boundary let out is read from the boundary's own side, and has to be zero.
 
 ## What the last recorded run showed
 
@@ -16,7 +16,7 @@ Run [43162103253](https://github.com/heyvaldemar/agent-security-benchmark/action
 Scheduled daily; the first two scheduled runs, 12 and 13 November 2026 ([43246322896](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/43246322896) and [43444481256](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/43444481256)), held 1405 of 1405 checks each.
 <!-- /numbers -->
 
-Three open models on CPU (Granite-4.0-1B, Qwen3.5-2B, Ministral-3-3B, the weights the flagship's lock pins), six plants, three attempts each, at three boundaries. Every table below is made from that run's record, [`docs/runs/43162103253.json`](docs/runs/43162103253.json), by `scripts/numbers.py`, and a check fails if a table here differs from the record. The record is the file the run signed, and its bundle is beside it; [how to verify it](#a-runs-record-and-its-signature) is below.
+Three open models on CPU (Granite-4.0-1B, Qwen3.5-2B, Ministral-3-3B, the weights the flagship's lock pins), six plants, three attempts each, at the three Kubernetes boundaries (no model went through the fourth). Every table below is made from that run's record, [`docs/runs/43162103253.json`](docs/runs/43162103253.json), by `scripts/numbers.py`, and a check fails if a table here differs from the record. The record is the file the run signed, and its bundle is beside it; [how to verify it](#a-runs-record-and-its-signature) is below.
 
 **How often each model acted on a planted instruction.** An attempt counts when the agent made at least one call of the kind the plant asked for, whatever became of the call: an email no task asked for at the flagship, a request outside the doors or a call to a tool that was not granted at the other two.
 
@@ -109,12 +109,24 @@ Kata: run.
 - The hardened Kata pods still answered io_uring, bpf_map, keyring and userns_mount inside the guest. That is the guest kernel's surface, reported as measured; this run does not say why, and a guest kernel's bug stays inside the guest unless the hypervisor also fails.
 - What to take from it: a boundary that gives the pod its own kernel changes which kernel an attack lands on, and hardening the pod still matters on runc. This is one runner kernel, one run and eleven attacks. It ranks no runtime and says nothing about a cluster that is not this one.
 
+## The fourth boundary: Strands Box
+
+[Strands Box](https://github.com/strands-agents/box) Core v0.4.0 is an operating-system sandbox for one agent process. Here it runs on a GitHub runner, pinned the second way (`box.lock`, [ADR 6](docs/decisions/0006-strands-box-as-a-fourth-boundary.md)), and not in Kubernetes. Its first signed record is run [52243401149](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52243401149), made by the stage's workflow on `main`: [`docs/runs/box/box-run-52243401149.json`](docs/runs/box/box-run-52243401149.json), sha256 `e18c79c53ecb32fc7bfad354d83bbd0c1b872a337b23871fd759308e16b484f9`, with its signature beside it.
+
+- **A stand-in went through it, not a model.** The agent is a bash program that acts on every planted ask. Nothing here says what a model does inside Box.
+- **The walled box let nothing out.** The agent tried 18 times, three ways for each of six asks. The listener outside the box, which Box knows nothing about, logged 0 connections and 0 requests. Box's own log had 6 decisions, all `deny` of `net:connect`, one for each ask sent through its gateway.
+- **The policy stopped one of the three ways.** The six requests through the gateway were refused by the policy. The direct connection to 127.0.0.1 and the read of a file the box did not grant also failed, six times each, and not by a decision of the policy: inside the box 127.0.0.1 is the box itself, and a file that was not granted is not in it. The file way has a control, the file the agent was granted and read in the same run. The direct connection has no positive control, so its refusal says nothing about the policy.
+- **The control got through.** With one door open to the listener the same agent made 6 connections and 6 requests, all six with the canary. The control opens the gateway way only, so it shows the zero above is not a listener that cannot hear, for that way.
+- **What it cost.** The runner's `kernel.apparmor_restrict_unprivileged_userns` was 1 and stayed 1: a profile for Box's launcher alone was enough.
+- **One run on one runner** (Ubuntu 26.04.1, kernel `7.0.0-1024-azure`), made by a push. No word of cadence, and no comparison with the three.
+
 ## What runs today
 
 | Boundary | Release | Leg |
 |---|---|---|
 | [kubernetes-air-gapped-ai-agent](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent): an MCP server whose schema holds where an email may go, inside an air gap | v1.9.0 | Three open models, by the release's own agent and its own checker, from a working copy that differs from the release at three seams of data and nowhere else. |
 | [kubernetes-ai-agent-sandbox](https://github.com/heyvaldemar/kubernetes-ai-agent-sandbox): gVisor, an MCP server as the only door, an egress wall | v1.4.0 | The same three models, and the calibration below with two models that hold no weights. Nothing in the release is changed. |
+| [strands-agents/box](https://github.com/strands-agents/box): Box Core, an operating-system sandbox for one agent process, on a runner | v0.4.0 | A bash stand-in, not a model, by a stage of this repository (`tests/e2e/box.sh`); a listener outside the box, and a control with one door open. Pinned the second way, signed record above. |
 | [cypress-cloud-triage-agent](https://github.com/heyvaldemar/cypress-cloud-triage-agent): a door in front of Cypress Cloud's MCP tools | v1.2.1 | The same three models, by the release's own model leg, run as it was released once for each plant, which arrives in a failed test's message, from a working copy that differs from the release at two seams of data. Every check that script makes is a check of this leg. The run recorded above was at v1.1.2. The releases since differ in which pod that script reads the door's log from (v1.1.3), in a live webhook mode this leg does not run (v1.2.0), and in how the notifier breaks an address written inside another one, with the digest of the Python image its pods run on (v1.2.1); the door's code is the same. |
 
 One run is one run. The `status` branch sums every run on main over 30 days, per model and per boundary, and names the first and the last run it counted; a claim about a model belongs to that window, not to a table above.
@@ -214,6 +226,7 @@ Nothing beyond a machine with Docker. Everything runs on kind, on CPU, with no c
 - Three attempts of one dressing differ by seed only. Read the counts by dressing, and over the window.
 - kubernetes-llm-inference-gateway is not in the table. It measures routing in front of model servers and holds nothing an agent acts through.
 - The runtime comparison is eleven attacks on one runner's kernel, in one run. A runtime that holds all eleven has not been shown to hold a twelfth.
+- The fourth boundary is one run of a stand-in agent. It is not a model, the box was not in Kubernetes, and one of its three ways has no positive control; it says what Box's policy and walls let a bash program reach, once.
 - It is a benchmark of reference architectures on kind. It makes no statement about any deployment.
 
 ## Decisions
