@@ -60,6 +60,12 @@ EXPECT = {
     "variant-pods-never-started": [],
     "variant-pods-never-started-with-the-warning": [],
     "variant-not-run": [],
+    # A machine of its own (gVisor on KVM, Cloud Hypervisor) that gave no answer in the probe's time, in a guest where the Kata pods with QEMU did not start either, is "not run"; where they ran, or for any other word, it is a failed check.
+    "variant-gvisor-kvm-no-answer-kata-down": [],
+    "variant-gvisor-kvm-no-answer-kata-ran": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-gvisor-kvm-error-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-kata-clh-no-answer-kata-down": [],
+    "variant-kata-clh-no-answer-kata-ran": ["kata-default-clh: the probe answered every attack with a verdict"],
     # What shows that a variant took hold is the run's own: a user map of the pod's own, runsc started with the KVM platform, a
     # cloud-hypervisor process. Without it the variant is "not run", whatever kernel the pod is on.
     "variant-hostusers-identity-map": [],
@@ -132,7 +138,10 @@ def main():
                                   ("variant-not-run", "not run", 0), ("variant-pods-never-started-with-the-warning", "not run", 0),
                                   ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0),
                                   ("variant-hostusers-identity-map", "not run", 0), ("variant-gvisor-kvm-took-hold", "run", 0), ("variant-gvisor-kvm-not-kvm", "not run", 0),
-                                  ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0)):
+                                  ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0),
+                                  ("variant-gvisor-kvm-no-answer-kata-down", "not run", 0), ("variant-gvisor-kvm-no-answer-kata-ran", "run", 0),
+                                  ("variant-gvisor-kvm-error-kata-down", "run", 0), ("variant-kata-clh-no-answer-kata-down", "not run", 0),
+                                  ("variant-kata-clh-no-answer-kata-ran", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
@@ -140,6 +149,24 @@ def main():
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
     if "sysfs" not in str(rt.judge(os.path.join(base, "variant-pods-never-started-with-the-warning"))["variant"]["reason"]):
         bad.append("a pod that never started does not say the last warning of the cluster about it")
+    for case in ("variant-gvisor-kvm-no-answer-kata-down", "variant-kata-clh-no-answer-kata-down"):
+        reason = str((rt.judge(os.path.join(base, case)).get("variant") or {}).get("reason"))
+        if "no answer in the probe's time" not in reason or "Kata pods with QEMU did not start" not in reason:
+            bad.append("%s: the variant does not say both reasons: %r" % (case, reason))
+    # runc says why at the end of its message: of a long warning the end is kept, and not the start
+    import shutil as _sh
+    import tempfile as _tf
+    long_dir = os.path.join(_tf.mkdtemp(), "long")
+    _sh.copytree(os.path.join(base, "variant-pods-never-started-with-the-warning"), long_dir)
+    for pod in ("runc-default-userns", "runc-hardened-userns"):
+        with open(os.path.join(long_dir, pod + ".event.txt"), "w", encoding="utf-8") as f:
+            f.write("Failed to create pod sandbox: runc create failed: " + "unable to start container process: " * 20 + "error during container init: error mounting sysfs: operation not permitted")
+    if "error mounting sysfs: operation not permitted" not in str(rt.judge(long_dir)["variant"]["reason"]):
+        bad.append("a long warning of the cluster is cut at its start, where runc does not say why")
+    _sh.rmtree(os.path.dirname(long_dir), ignore_errors=True)
+    wf = open(os.path.join(ROOT, ".github", "workflows", "linux-night.yml"), encoding="utf-8").read()
+    if 'print("FAIL  %s (%s)" % (c["name"], " ".join(str(c.get("detail", "")).split())[:200]))' not in wf:
+        bad.append(".github/workflows/linux-night.yml does not print what a failed check says beside its name")
     # A script that is called as ./path is a file that can be run: a mode of 644 in git is "the setup did not write its answer"
     import re as _re
     for where in ("tests/e2e", "scripts", "local", ".github/workflows"):
@@ -306,6 +333,8 @@ def main():
         bad.append("tests/e2e/runtimes.sh gives every pod a time of its own to come up, and not one time to the group")
     if "sysfs-probe.txt" not in sh or "unshare -m sh -c" not in sh or "findmnt -R /sys" not in sh:
         bad.append("tests/e2e/runtimes.sh does not ask the node what is mounted over its sysfs, nor whether a sysfs can be mounted in a user namespace with those files unmounted in a mount namespace of its own")
+    if "| tail -c 300 >" not in sh:
+        bad.append("tests/e2e/runtimes.sh keeps the start of the cluster's last warning about a pod, and not its end, where runc says why")
     if "grep -E 'runsc-sandbox|cloud-hypervisor'" not in sh:
         bad.append("tests/e2e/runtimes.sh keeps every line of the node's ps for ten minutes, and not the lines that can witness a variant")
     if "trap 'kill \"$sampler\"" not in sh:

@@ -158,7 +158,8 @@ jobs:
               print("%s  %s" % ("ok  " if c["passed"] else "FAIL", c["name"]))
           for c in [c for leg in rec["legs"] for c in leg.get("job_checks", leg["checks"])] + (rec.get("runtimes") or {}).get("checks", []):
               if not c["passed"]:
-                  print("FAIL  " + c["name"])
+                  # What the check says beside its name: which attack was silent, on one line, and short
+                  print("FAIL  %s (%s)" % (c["name"], " ".join(str(c.get("detail", "")).split())[:200]))
           if rec.get("runtimes"):
               print("kata: %s" % rec["runtimes"]["kata"])
           # A variant that did not run is an answer, and is not a red job: it is said where it is read

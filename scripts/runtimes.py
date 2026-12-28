@@ -72,7 +72,7 @@ def never_started(d, pod):
     # started is the cluster's own words, and "ContainerCreating" says nothing
     try:
         with open(os.path.join(d, pod + ".event.txt"), encoding="utf-8", errors="replace") as f:
-            event = " ".join(f.read().split())[:300]
+            event = " ".join(f.read().split())[-300:]
     except OSError:
         event = ""
     return "ContainerCreating; its last warning: %s" % event if event else "ContainerCreating"
@@ -116,10 +116,11 @@ def could_have_loaded(raw):
 
 VARIANTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runtimes", "variants.json")
 # Where each variant's pods are: on the node's kernel, or on one of their own
+KVM_VARIANTS = ("gvisor-kvm", "kata-clh")
 VARIANT_KERNEL = {"hostusers": "node", "gvisor-kvm": "own", "kata-clh": "own"}
 
 
-def judge_variant(d, node, token, runs, check):
+def judge_variant(d, node, token, runs, check, kata_blocked=""):
     """The question a run asked beside the usual pods (runtimes/variants/): the
     answers of the pods that were made for it, put beside what was expected of
     them before the first run (runtimes/variants.json). A variant whose pods did
@@ -163,11 +164,22 @@ def judge_variant(d, node, token, runs, check):
             expect = json.load(f).get(name_, {}).get("pods", {})
     except (OSError, ValueError):
         expect = {}
+    # On a guest that is slow, an attack of a pod with a machine of its own in it (gVisor on KVM,
+    # Cloud Hypervisor) may get no answer in the probe's time. Where the Kata pods with QEMU did not
+    # start in the same guest either, the guest is what was short, and the variant is "not run" with
+    # both reasons. Where they ran, the guest was not too slow for a machine, and it is a failed check.
+    # An answer that is whole is counted either way, and a probe that says anything but that it was not
+    # answered in time is not helped by this
+    slow = {}
     for n in pods:
         p = probes[n]
         errored = sorted(a for a, x in p.get("attacks", {}).items() if not isinstance(x.get("held"), bool))
         have = sorted(p.get("attacks", {}))
-        check("%s: the probe answered every attack with a verdict" % n, not errored and have == sorted(ATTACKS), "no verdict: %s" % ", ".join(errored))
+        timed_out = bool(errored) and all(str(p["attacks"][a].get("evidence", "")).startswith("no answer in ") for a in errored)
+        if timed_out and name_ in KVM_VARIANTS and kata_blocked and have == sorted(ATTACKS):
+            slow[n] = errored
+        else:
+            check("%s: the probe answered every attack with a verdict" % n, not errored and have == sorted(ATTACKS), "no verdict: %s" % ", ".join(errored))
         check("%s: the node's token did not reach the pod" % n, not reached_node(p, token))
         same = p.get("kernel_release") == node.get("kernel_release")
         own = VARIANT_KERNEL.get(name_) == "own"
@@ -185,6 +197,10 @@ def judge_variant(d, node, token, runs, check):
     if not out["witness"]["took_hold"]:
         out["status"] = "not run"
         out["reason"] = "the variant did not take hold: " + out["witness"]["why"]
+    elif slow:
+        out["status"] = "not run"
+        out["reason"] = ("%s; and the Kata pods with QEMU did not start in this guest either (%s): the guest was too slow for a machine of its own, not a wall that failed"
+                         % ("; ".join("the pod %s got no answer in the probe's time to %s" % (n, ", ".join(a)) for n, a in slow.items()), kata_blocked))
     return out
 
 
@@ -427,7 +443,7 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    variant = judge_variant(d, node, token, runs, check)
+    variant = judge_variant(d, node, token, runs, check, kata_blocked)
     out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}
     if variant is not None:

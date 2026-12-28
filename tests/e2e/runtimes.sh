@@ -168,7 +168,7 @@ wait_for() {
     case "$phase" in
       Succeeded|Failed) ;;
       *) kubectl -n runtimes get events --field-selector "involvedObject.name=$p,type=Warning" --sort-by=.lastTimestamp \
-           -o 'jsonpath={.items[-1:].message}' 2>/dev/null | tr '\n' ' ' | sed -E 's/[0-9a-f]{12,}/<id>/g' | cut -c1-300 > "$OUT/$p$suffix.event.txt" || true ;;
+           -o 'jsonpath={.items[-1:].message}' 2>/dev/null | tr '\n' ' ' | sed -E 's/[0-9a-f]{12,}/<id>/g' | tail -c 300 > "$OUT/$p$suffix.event.txt" || true ;;
     esac
     # What the probe printed is its answer. A pod that did not finish leaves no
     # file, and the reader fails it by name.
