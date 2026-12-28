@@ -375,3 +375,5 @@
 "local/read-records.sh"	"  if [ \"$fetched\" -gt \"$MAX_FETCHED\" ]; then"	"  if false; then"	"linux"	"the files of a branch fetched any number of times"
 ".github/workflows/linux-night.yml"	"grep -q \"it was made on 'a GitHub-hosted runner\" <<<\"$said\""	"grep -q 'it was made on a GitHub-hosted runner' <<<\"$said\""	"linux"	"a job in CI that looks for a refusal in words arrived.py does not use"
 "tests/e2e/runtimes.sh"	"  local suffix=\"$1\" p phase deadline=$((SECONDS + 600))"	"  local suffix=\"$1\" p phase"	"runtimes"	"a wait that starts its own time for every pod"
+"local/read-records.sh"	"if [ -n \"$heads\" ]; then\n"	"if true; then\n"	"linux"	"a repository with no signed branch yet read as one that could not be read"
+"local/read-records.sh"	"heads=\"$(timeout 120 git ls-remote --heads own 'refs/heads/local-runs/*')\" \\\n  || { echo \"the signed branches of this repository could not be read: stopped\"; exit 1; }"	"heads=\"$(timeout 120 git ls-remote --heads own 'refs/heads/local-runs/*' || true)\""	"linux"	"a repository whose signed branches cannot be listed read as one with none"

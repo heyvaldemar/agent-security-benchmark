@@ -701,6 +701,16 @@ if rc != 0 or manifest or "accepted=0" not in said or "the time of a run is up" 
 rc, manifest, said = read_records(OWN=os.path.join(rbase, "nowhere.git"))
 if rc == 0 or manifest:
     fail("the reader went on without knowing what is signed already: exit %s, %s" % (rc, manifest))
+# a repository of signed branches with no branch yet is "nothing is signed", and not a repository that could not be read
+recv3, own3 = rbare("receiver3.git"), rbare("own3.git")
+rpush(recv3, BA, {"run-20261224040000.json": "{}"})
+rc, manifest, said = read_records(RECEIVER=recv3, OWN=own3)
+if rc != 0 or manifest != ["1\t%s\trun-20261224040000.json" % BA] or "accepted=1\nrefused=0\nwaiting=0" not in said:
+    fail("the reader did not take a record when this repository has no signed branch yet: exit %s, %s, %s" % (rc, manifest, said[-300:]))
+recv4 = rbare("receiver4.git")
+rc, manifest, said = read_records(RECEIVER=recv4, OWN=own3)
+if rc != 0 or manifest or "accepted=0\nrefused=0\nwaiting=0" not in said:
+    fail("the reader did not end quietly with nothing on either side: exit %s, %s, %s" % (rc, manifest, said[-300:]))
 # a name of a batch with a digit that is not ASCII, and one that is not text, are refused and do not stop the others
 rpush(recv, "local-runs/2026-12-24-linux\uff12\uff10\uff12\uff16\uff11\uff12\uff12\uff14\uff10\uff14\uff10\uff10\uff10\uff10", {"run-20261224040001.json": "{}"})
 tip = rgit("rev-parse", "refs/heads/" + BA, cwd=recv).stdout.strip()
