@@ -16,6 +16,7 @@
                                     most seven days after the first of its batch
     night.py image BOUNDARY MODEL   the guest image of a unit: a runtimes line
                                     names its own, any other runs on ubuntu-24.04
+    night.py variant BOUNDARY MODEL the variant of a runtimes line, or none
     night.py images [QUEUE]         the images a queue needs, once each
     night.py try TRIES BOUNDARY MODEL
                                     one more start of this unit is on its way
@@ -85,6 +86,11 @@ STANDINS = "standins"
 # a line of guest.lock with its own Docker packages (ADR 7)
 DEFAULT_IMAGE = "ubuntu-24.04"
 RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04")
+# A variant asks one more question of the same attacks, beside the usual pods in
+# the same run: "ubuntu-24.04-with-hostusers" is the image and the variant. The
+# image has to be named, so that a line is never "the usual one" twice
+VARIANTS = ("hostusers", "gvisor-kvm", "kata-clh")
+VARIANT_IMAGES = ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04")
 # A line that has this many finished records at the release pinned now is not
 # run again, whatever ROUNDS says: a fourth record of the same question is a
 # double run. A new release of the boundary or a new probe starts the count
@@ -144,9 +150,9 @@ def rules(path):
             bad.append("%s: %s through %s is on the queue twice" % (where, model, boundary))
         seen.add((boundary, model))
         if boundary == "runtimes" or model == STANDINS:
-            if lock != "none" or not (model in RUNTIME_IMAGES if boundary == "runtimes" else (boundary, model) == ("sandbox", STANDINS)):
-                bad.append("%s: a unit without a model is \"runtimes IMAGE none\" (IMAGE one of %s) or \"sandbox %s none\""
-                           % (where, ", ".join(RUNTIME_IMAGES), STANDINS))
+            if lock != "none" or not (runtimes_model(model) if boundary == "runtimes" else (boundary, model) == ("sandbox", STANDINS)):
+                bad.append("%s: a unit without a model is \"runtimes IMAGE none\" (IMAGE one of %s, or IMAGE-with-VARIANT, VARIANT one of %s) or \"sandbox %s none\""
+                           % (where, ", ".join(RUNTIME_IMAGES), ", ".join(VARIANTS), STANDINS))
         elif lock not in LOCKS[boundary]:
             bad.append("%s: %s takes no model from %r (%s)" % (where, boundary, lock, ", ".join(LOCKS[boundary])))
         if not re.fullmatch(r"[1-9][0-9]{1,2}", minutes) or not 30 <= int(minutes) <= WINDOW:
@@ -202,10 +208,29 @@ def pinned(boundary):
     sys.exit("sources.lock pins no %s" % RELEASE[boundary])
 
 
+def split_model(model):
+    """(image or "none", variant or "") of a runtimes line's model."""
+    base, _, variant = model.partition("-with-")
+    return base, variant
+
+
+def runtimes_model(model):
+    base, variant = split_model(model)
+    if not variant:
+        return model in RUNTIME_IMAGES
+    return base in VARIANT_IMAGES and variant in VARIANTS
+
+
 def image_of(boundary, model):
     """The guest image a unit runs on: a runtimes line names it; every other
     unit runs on the one the leg began with."""
-    return model if boundary == "runtimes" and model != "none" else DEFAULT_IMAGE
+    base = split_model(model)[0] if boundary == "runtimes" else "none"
+    return base if base != "none" else DEFAULT_IMAGE
+
+
+def variant_of(boundary, model):
+    """The question a runtimes line asks beside the usual pods, or "none"."""
+    return (split_model(model)[1] or "none") if boundary == "runtimes" else "none"
 
 
 def images(path):
@@ -626,6 +651,9 @@ def main(argv):
         return 0
     if cmd == "image" and len(args) == 2:
         print(image_of(*args))
+        return 0
+    if cmd == "variant" and len(args) == 2:
+        print(variant_of(*args))
         return 0
     if cmd == "images" and len(args) <= 1:
         print(" ".join(images(args[0] if args else QUEUE)))

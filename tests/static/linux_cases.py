@@ -132,6 +132,11 @@ for name, rows, word in (
     ("a runtimes line on an image of its own", "runtimes\tubuntu-22.04\tnone\t60", None),
     ("a runtimes line on an image the leg does not know", "runtimes\tubuntu-20.04\tnone\t60", "a unit without a model"),
     ("a model on a sandbox line named for an image", "sandbox\tubuntu-22.04\tnone\t60", "takes no model from"),
+    ("a variant on an image", "runtimes\tubuntu-24.04-with-hostusers\tnone\t75", None),
+    ("a variant that is not one", "runtimes\tubuntu-24.04-with-everything\tnone\t75", "a unit without a model"),
+    ("a variant with no image named", "runtimes\tnone-with-hostusers\tnone\t75", "a unit without a model"),
+    ("an image that is no image of a variant", "runtimes\tubuntu-20.04-with-kata-clh\tnone\t75", "a unit without a model"),
+    ("an image named alone, which is the usual line twice", "runtimes\tubuntu-24.04\tnone\t60", "a unit without a model"),
     ("a word a shell would read", "sandbox\tqwen3;id\tflagship\t60", "not a plain word"),
     ("no limit", GOOD.replace("180", "0"), "limit"),
     ("a limit longer than the window", GOOD.replace("180", "361"), "limit"),
@@ -221,6 +226,33 @@ for word in ("0", "10", "two"):
 del os.environ["ROUNDS"]
 write("records/run-5.json", "not json")
 picked("empty", "a file that is no record")
+# three finished records are all a variant line gets, and a line that has them does not go again, whatever ROUNDS is
+variant_queue = write("queue.tsv", "runtimes\tubuntu-24.04-with-hostusers\tnone\t75\nruntimes\tubuntu-24.04-with-gvisor-kvm\tnone\t75\n")
+vrel = night.pinned("runtimes")
+
+
+def variant_done(number, model):
+    write("records/run-%d.json" % number, json.dumps({"missing": [], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": model, "lock": "none", "release": vrel}},
+          "runtimes": {"node": {"tls": {"loaded_by": "already loaded"}}, "runs": {"runc-default": {"attacks": {"ktls_ulp": {"held": True}}}}}}))
+
+
+for name in os.listdir(records):
+    os.remove(os.path.join(records, name))
+for number in (70, 71, 72):
+    variant_done(number, "ubuntu-24.04-with-hostusers")
+variant_done(73, "ubuntu-24.04-with-gvisor-kvm")
+for rounds in ("3", "9"):
+    os.environ["ROUNDS"] = rounds
+    got = night.pick(variant_queue, records, tries)
+    if got != "run runtimes ubuntu-24.04-with-gvisor-kvm none 75 1":
+        fail("next, ROUNDS=%s: a line with three records went again, or the one with one was passed over: %r" % (rounds, got))
+for number in (74, 75):
+    variant_done(number, "ubuntu-24.04-with-gvisor-kvm")
+if night.pick(variant_queue, records, tries) != "empty":
+    fail("next: a variant line with three records goes again at ROUNDS=9")
+del os.environ["ROUNDS"]
+for name in os.listdir(records):
+    os.remove(os.path.join(records, name))
 # the runtime leg, once its probe has grown: a record of the older probe does not count
 queue = write("queue.tsv", "runtimes\tnone\tnone\t60\n")
 for name in os.listdir(records):
@@ -605,6 +637,10 @@ if good:
         fail("arrived.py: lists in lists stop it where it should refuse them")
     if not arrived.reasons(BRANCH, NAME, b" " * (arrived.LIMIT + 1), known=lambda c: True):
         fail("on arrival: a file of any size was read")
+# the variant of a line reaches the stand: run.sh says it to the guest, user-data keeps it, guest.sh hands it to the leg
+if 'night variant "$1" "$2"' not in read("local", "linux", "run.sh") or "VARIANT=@VARIANT@" not in read("local", "linux", "user-data") \
+        or 'env VARIANT="$VARIANT" ./tests/e2e/runtimes.sh' not in read("local", "linux", "guest.sh"):
+    fail("a variant of a runtimes line does not reach the stand: run.sh, user-data and guest.sh must carry it")
 run_text = read("local", "linux", "run.sh")
 if '[ "${#batch[@]}" -lt 25 ]' not in run_text or "linux$id" not in run_text or "night within" not in run_text or "push.sh\" --verify" not in run_text:
     fail("run.sh: the records of a run are not put on branches of up to 25 that span at most a week, named for the oldest of them, and a push that failed after the branch was taken is not looked at")

@@ -42,6 +42,11 @@ jobs:
           # 26.04 one is where Docker 29.10.0 meets dpkg -i alone
           - {boundary: runtimes, model: ubuntu-22.04, lock: none}
           - {boundary: runtimes, model: ubuntu-26.04, lock: none}
+          # The variants (runtimes/variants/): one more question of the same
+          # attacks, beside the usual pods, in a guest on a runner
+          - {boundary: runtimes, model: ubuntu-24.04-with-hostusers, lock: none}
+          - {boundary: runtimes, model: ubuntu-24.04-with-gvisor-kvm, lock: none}
+          - {boundary: runtimes, model: ubuntu-24.04-with-kata-clh, lock: none}
           - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
     env:
       BOUNDARY: ${{ matrix.boundary }}

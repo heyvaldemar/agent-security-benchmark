@@ -174,7 +174,7 @@ guest() {
   printf 'instance-id: asb-%s\nlocal-hostname: asb-guest\n' "$UNIT_ID" >"$GUEST/seed/meta-data"
   # Three quarters of the guest's CPUs think, the rest run the cluster; the
   # model's memory is a ceiling, and leaves the cluster its own.
-  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@IMAGE@/$name/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
+  sed -e "s/@BOUNDARY@/$1/" -e "s/@MODEL@/$2/" -e "s/@LOCK@/$3/" -e "s/@IMAGE@/$name/" -e "s/@VARIANT@/$(night variant "$1" "$2")/" -e "s/@ID@/$UNIT_ID/" -e "s/@COMMIT@/$UNIT_COMMIT/" \
     -e "s/@THREADS@/$(((GUEST_CPUS * 3 + 3) / 4))/" -e "s/@MEMORY@/$((GUEST_MEM_GIB > 16 ? GUEST_MEM_GIB - 10 : 6))Gi/" \
     -e "s/@WALL_PORTS@/$ports/" -e "s/@WALL_PROBES@/$UNIT_PROBES/" -e "s/@WALL_TOKEN@/$UNIT_WALL_TOKEN/" \
     "$HERE/user-data" >"$GUEST/seed/user-data" || return 1

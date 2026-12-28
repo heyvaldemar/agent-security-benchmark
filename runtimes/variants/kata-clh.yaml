@@ -1,0 +1,54 @@
+# The two Kata pods of pods-kata.yaml on Cloud Hypervisor (RuntimeClass kata-clh), beside the same two on QEMU.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kata-default-clh
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, variant: kata-clh, runtime: kata, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: kata-clh
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: kata}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kata-hardened-clh
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, variant: kata-clh, runtime: kata, posture: hardened}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: kata-clh
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: kata}
+        - {name: POSTURE, value: hardened}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}

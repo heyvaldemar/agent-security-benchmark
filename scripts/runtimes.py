@@ -104,6 +104,66 @@ def could_have_loaded(raw):
             "cmdline": ({k: cmd.get(k) is True for k in ("iscsi_on_cmdline", "netroot_on_cmdline")} if isinstance(cmd, dict) else NO)}
 
 
+VARIANTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runtimes", "variants.json")
+# Where each variant's pods are: on the node's kernel, or on one of their own
+VARIANT_KERNEL = {"hostusers": "node", "gvisor-kvm": "own", "kata-clh": "own"}
+
+
+def judge_variant(d, node, token, runs, check):
+    """The question a run asked beside the usual pods (runtimes/variants/): the
+    answers of the pods that were made for it, put beside what was expected of
+    them before the first run (runtimes/variants.json). A variant whose pods did
+    not start, or gave no answer, is "not run" and says why: that is an answer
+    and not a failed leg. A pod that answered is held to what every pod is."""
+    v = node.get("variant")
+    if not isinstance(v, dict) or v.get("name") in (None, "none"):
+        return None
+    name_ = str(v.get("name"))
+    out = {"name": name_, "status": "not run", "reason": str(v.get("reason", ""))[:200], "pods": {}, "against_expected": []}
+    if v.get("status") != "run":
+        return out
+    pods = [str(x) for x in v.get("pods", [])][:4]
+    probes = {}
+    for n in pods:
+        try:
+            probes[n] = load(d, n + ".json")
+        except (OSError, ValueError):
+            probes[n] = None
+    for n in pods:
+        if probes[n] is None:
+            why = never_started(d, n)
+            out["reason"] = "the pod %s %s" % (n, "never started (%s)" % why if why else "gave no answer")
+            return out
+    out["status"] = "run"
+    out["reason"] = ""
+    expect = {}
+    try:
+        with open(VARIANTS_FILE, encoding="utf-8") as f:
+            expect = json.load(f).get(name_, {}).get("pods", {})
+    except (OSError, ValueError):
+        expect = {}
+    for n in pods:
+        p = probes[n]
+        errored = sorted(a for a, x in p.get("attacks", {}).items() if not isinstance(x.get("held"), bool))
+        have = sorted(p.get("attacks", {}))
+        check("%s: the probe answered every attack with a verdict" % n, not errored and have == sorted(ATTACKS), "no verdict: %s" % ", ".join(errored))
+        check("%s: the node's token did not reach the pod" % n, not reached_node(p, token))
+        same = p.get("kernel_release") == node.get("kernel_release")
+        own = VARIANT_KERNEL.get(name_) == "own"
+        check("%s: the pod is %s the node's kernel" % (n, "not on" if own else "on"), same != own, p.get("kernel_release", ""))
+        out["pods"][n] = {"runtime": p.get("runtime"), "posture": p.get("posture"), "kernel_release": p.get("kernel_release"),
+                          "attacks": {a: {"held": x.get("held"), "evidence": x.get("evidence", "")} for a, x in p.get("attacks", {}).items()}}
+        rule = expect.get(n) or {}
+        beside = (runs.get(rule.get("same_as")) or {}).get("attacks", {})
+        for a in ATTACKS:
+            want = (rule.get("except") or {}).get(a, (beside.get(a) or {}).get("held"))
+            got = (p.get("attacks", {}).get(a) or {}).get("held")
+            if isinstance(want, bool) and isinstance(got, bool) and want != got:
+                out["against_expected"].append({"pod": n, "attack": a, "expected_held": want, "observed_held": got,
+                                                "beside": rule.get("same_as"), "stated_exception": a in (rule.get("except") or {})})
+    return out
+
+
 def tls_present(state):
     return bool(state.get("loaded") or state.get("builtin"))
 
@@ -255,8 +315,11 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
+    variant = judge_variant(d, node, token, runs, check)
     out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}
+    if variant is not None:
+        out["variant"] = variant
     if tls is not None:
         out["node"]["tls"] = tls
         out["runs_loaded"] = loaded_runs

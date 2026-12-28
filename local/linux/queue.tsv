@@ -29,10 +29,24 @@
 # runtimes ubuntu-22.04: do the same results hold on the 5.15 kernel
 # runtimes ubuntu-26.04: do the same results hold on the 7.0 kernel; also Docker 29.10.0 and
 #   containerd 2.2.2, which is the only Docker 26.04 has
+#
+# IMAGE-with-VARIANT asks one more question of the same attacks, by pods of its own
+# in the same run beside the usual ones (runtimes/variants/); what each is
+# expected to show was written down before its first run (runtimes/variants.json).
+# A variant whose pods cannot start says "not run" and why, which is an answer.
+# runtimes ubuntu-24.04-with-hostusers: does a user namespace of the pod's own
+#   (hostUsers: false) change what runc lets it reach?
+# runtimes ubuntu-24.04-with-gvisor-kvm: does what the suite finds of gVisor depend
+#   on its platform? The KVM there is nested: a guest under qemu
+# runtimes ubuntu-24.04-with-kata-clh: does what the suite finds of Kata's own
+#   kernel depend on its hypervisor, Cloud Hypervisor against QEMU?
 sandbox	standins	none	90
 runtimes	none	none	60
 runtimes	ubuntu-22.04	none	60
 runtimes	ubuntu-26.04	none	60
+runtimes	ubuntu-24.04-with-hostusers	none	75
+runtimes	ubuntu-24.04-with-gvisor-kvm	none	75
+runtimes	ubuntu-24.04-with-kata-clh	none	90
 sandbox	granite-4.1-8b	flagship	180
 sandbox	qwen3-8b	one-gpu-agent-evals	180
 sandbox	qwen3-14b	one-gpu-agent-evals	240

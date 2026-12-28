@@ -9,6 +9,7 @@ listed below, and no others. A reader that cannot fail the leak, the blind
 control or the pod that was not gVisor is not a reader.
 """
 import importlib.util
+import json
 import re
 import os
 import sys
@@ -51,6 +52,15 @@ EXPECT = {
                                      "kata-hardened: every attack gave a verdict", "kata-hardened: the probe answered for every attack"],
     # Kata that did not install is "not run" with its reason, and no pod is owed.
     "kata-not-run": [],
+    # A variant (runtimes/variants/): pods of its own beside the usual ones, put beside what was expected of them.
+    "variant-hostusers-as-expected": [],
+    # An answer that is not the expected one is a finding, shown with both, and no failed check.
+    "variant-hostusers-differs": [],
+    # Pods that never started are "not run" with the reason, and are no failure.
+    "variant-pods-never-started": [],
+    "variant-not-run": [],
+    # A pod on a variant that gives it a kernel of its own, on the node's.
+    "variant-gvisor-on-node-kernel": ["gvisor-default-kvm: the pod is not on the node's kernel"],
     # No output from the control at all.
     # The node's kernel TLS, written before the pods, after them and after the
     # control, and the same pods run again with the module loaded.
@@ -90,6 +100,24 @@ def main():
         failed = sorted(c["name"] for c in rt.judge(os.path.join(base, case))["checks"] if not c["passed"])
         if failed != sorted(EXPECT[case]):
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
+    # What a variant says of itself: its status, its reason, and where it differs from what was expected of it
+    for case, status, differs in (("variant-hostusers-as-expected", "run", 0), ("variant-hostusers-differs", "run", 1), ("variant-pods-never-started", "not run", 0),
+                                  ("variant-not-run", "not run", 0)):
+        v = rt.judge(os.path.join(base, case)).get("variant") or {}
+        if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
+            bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
+    if "variant" in rt.judge(os.path.join(base, "good")):
+        bad.append("a run that asked nothing more has a variant")
+    # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
+    for name in ("hostusers", "gvisor-kvm", "kata-clh"):
+        try:
+            manifest = open(os.path.join(ROOT, "runtimes", "variants", name + ".yaml"), encoding="utf-8").read()
+            expected = json.load(open(os.path.join(ROOT, "runtimes", "variants.json"), encoding="utf-8"))[name]["pods"]
+        except (OSError, ValueError, KeyError):
+            bad.append("the variant %s has no manifest or no expectations" % name)
+            continue
+        if not expected or any(("name: %s\n" % pod) not in manifest for pod in expected) or name not in rt.VARIANT_KERNEL:
+            bad.append("the variant %s: its expectations name a pod its manifest does not make, or the reader has no rule for its kernel" % name)
     # The table says whose kernel answered.
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
@@ -167,6 +195,9 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
+    for needle in ("hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+        if needle not in sh:
+            bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:
         bad.append("tests/e2e/runtimes.sh does not read who could have loaded the tls module (what its user depends on, what the machine loads at boot)")
     NO = "unavailable"
@@ -244,7 +275,6 @@ def main():
         bad.append("probe.py asks %s, the reader expects %s" % (sorted(named), sorted(rt.ATTACKS)))
     # The run's record carries the leg's result: its checks count in the
     # record's totals, and its table is one the README can be made from.
-    import json
     import tempfile
     nspec = importlib.util.spec_from_file_location("numbers", os.path.join(ROOT, "scripts", "numbers.py"))
     nm = importlib.util.module_from_spec(nspec)
