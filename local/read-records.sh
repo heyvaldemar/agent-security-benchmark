@@ -54,9 +54,17 @@ done
 # anywhere is not signed a second time under another branch. When this cannot
 # be read in full nothing is read at all: not knowing is not "nothing is signed"
 : > "$work/signed"
-# All of them in one fetch, names only, in a time of its own that ends in an error
-timeout 300 git fetch -q --depth 1 --filter=blob:none own '+refs/heads/local-runs/*:refs/remotes/own/local-runs/*' \
+# First what is there: a repository with no signed branch yet has nothing to fetch, and a
+# fetch of a pattern that matches nothing ends in an error that says nothing, which is
+# not told from a repository that could not be read. The listing is asked on its own, in
+# a time of its own, and its error is a stop. An empty answer is "nothing is signed"
+heads="$(timeout 120 git ls-remote --heads own 'refs/heads/local-runs/*')" \
   || { echo "the signed branches of this repository could not be read: stopped"; exit 1; }
+# All of them in one fetch, names only, in a time of its own that ends in an error
+if [ -n "$heads" ]; then
+  timeout 300 git fetch -q --depth 1 --filter=blob:none own '+refs/heads/local-runs/*:refs/remotes/own/local-runs/*' \
+    || { echo "the signed branches of this repository could not be read: stopped"; exit 1; }
+fi
 git for-each-ref --format='%(refname)' refs/remotes/own/local-runs > "$work/own.refs"
 if [ "$(wc -l < "$work/own.refs")" -gt "$MAX_OWN_BRANCHES" ]; then echo "this repository has more than $MAX_OWN_BRANCHES signed branches: stopped"; exit 1; fi
 while read -r ref; do
