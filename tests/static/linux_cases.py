@@ -621,6 +621,14 @@ if good:
     on_arrival("another name", "not a night record's name", file="run-1.json")
     on_arrival("a commit that is not main's", "not on main", known=False)
     on_arrival("another machine", "it was made on", made__where="a very fast computer")
+    # what the job in CI looks for in the refusal of a record made there is what arrived.py says of it
+    seen = re.search(r'grep -q "(it was made on [^"]*)" <<<"\$said"', read(".github", "workflows", "linux-night.yml"))
+    os.environ["GITHUB_ACTIONS"] = "true"
+    in_ci = night.place(4, 16 << 20)
+    del os.environ["GITHUB_ACTIONS"]
+    said_of = arrived.reasons(BRANCH, NAME, json.dumps({**good, "made": {**good["made"], "where": in_ci}}).encode(), known=lambda commit: True)
+    if not seen or not any(seen.group(1) in b for b in said_of):
+        fail("linux-night.yml looks for %r in the refusal of a record made in CI, and arrived.py says %r" % (seen and seen.group(1), said_of))
     on_arrival("other words", "words of ADR 5", made__words="Trust me.")
     forged = arrived.reasons(BRANCH, NAME, json.dumps({**good, "made": {**good["made"], "where": "x\ny ::set-output name=a::b"}}).encode(), known=lambda c: True)
     if not forged or any("\n" in b for b in forged):
@@ -684,6 +692,8 @@ def rpush(repo, branch, files):
 recv, own = rbare("receiver.git"), rbare("own.git")
 BA = "local-runs/2026-12-24-linux20261224040000"
 rpush(recv, "local-runs/2026-12-26-linux20261226040000", {"run-20261226040000.json": "{}"})
+# the newest branch holds one record that arrived.py refuses: it is read first, and must not use the limit of branches
+rpush(recv, "local-runs/2026-12-27-linux20261227050000", {"run-20261227050000.json": "BAD"})
 rpush(recv, BA, {"run-20261224040000.json": "{}", "run-20261224050000.json": "BAD", "run-20261224060000.json": "x" * 3000, "notes.txt": "n", "run-20261224070000.json": "{}"})
 rpush(recv, "local-runs/2026-12-27-linux20261227040000", {"run-%014d.json" % (20261227040000 + i): "{}" for i in range(61)})
 rpush(recv, "local-runs/2099-01-01-linux20990101000000", {"run-20990101000000.json": "{}"})
@@ -703,7 +713,7 @@ rgit("init", "-q", cwd=checkout)
 def read_records(**limits):
     out = os.path.join(rbase, "out")
     shutil.rmtree(out, ignore_errors=True)
-    env = {**GITENV, "RECEIVER": recv, "OWN": own, "OUT": out, "ARRIVED": os.path.join(rbase, "arrived.py"), "RECORD_BYTES": "1000", "ROTATE": "1", **limits}
+    env = {**GITENV, "RECEIVER": recv, "OWN": own, "OUT": out, "ARRIVED": os.path.join(rbase, "arrived.py"), "RECORD_BYTES": "1000", "ROTATE": "2", **limits}
     done = subprocess.run(["bash", reader], cwd=checkout, env=env, capture_output=True, text=True)
     with open(os.path.join(out, "manifest.tsv")) as f:
         manifest = f.read().split("\n")[:-1]
@@ -711,8 +721,8 @@ def read_records(**limits):
 
 
 rc, manifest, said = read_records()
-if rc != 0 or manifest != ["1\t%s\trun-20261224070000.json" % BA] or "accepted=1\nrefused=8\nwaiting=0" not in said:
-    fail("the reader took %s from the other repository (exit %s): %s" % (manifest, rc, said[-500:]))
+if rc != 0 or manifest != ["1\t%s\trun-20261224070000.json" % BA] or "accepted=1\nrefused=9\nwaiting=0" not in said:
+    fail("the reader took %s from the other repository (exit %s), reading in the order %s: %s" % (manifest, rc, open(os.path.join(rbase, "out", "order.txt")).read().split(), said[-1500:]))
 # a branch whose records are all signed is not counted against the limit, so the one behind it is still read
 rc, manifest, said = read_records(MAX_BRANCHES="1")
 if manifest != ["1\t%s\trun-20261224070000.json" % BA]:

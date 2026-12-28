@@ -102,6 +102,8 @@ open(sys.argv[2], "w", encoding="utf-8").write("".join(r + "\n" for r in order))
 print(refused)
 PY
 refused=$((refused + $(cat "$work/receiver.refused")))
+# The order the branches are read in, kept with the rest: it is what a run's limits fall on
+sed 's|^refs/heads/||' "$work/receiver.valid" > "$OUT/order.txt"
 while read -r ref; do
   # Branches of the other repository are read until a bound is reached: a number
   # of them looked at, counted before the first is fetched, and the time. What

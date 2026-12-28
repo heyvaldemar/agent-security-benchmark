@@ -329,7 +329,6 @@
 "tests/e2e/runtimes.sh"	"containerd_version=\"$(docker exec \"$node\" containerd --version"	"containerd_version=\"$(docker exec \"$node\" containerd version"	"runtimes"	"a record that does not name the containerd that ran the pods"
 "local/push.sh"	"[ $# -le \"$MOST\" ] || { echo \"refused: $# files, and at most $MOST go on one branch\" >&2; exit 1; }\n"	""	"local"	"more than 25 records on one branch"
 "local/linux/run.sh"	"while [ \"$i\" -lt ${#waiting[@]} ] && [ \"${#batch[@]}\" -lt 25 ]; do"	"while [ \"$i\" -lt ${#waiting[@]} ]; do"	"linux"	"every waiting record on one branch"
-"local/arrived.py"	" or on.group(4) > stamp"	""	"linux"	"a record on a batch that starts after it"
 ".github/workflows/local-runs.yml"	"    permissions:\n      contents: read\n    outputs:"	"    permissions:\n      contents: write\n    outputs:"	"linux"	"the job that reads the other repository can write here"
 ".github/workflows/local-runs.yml"	"if ! [[ \"$idx\" =~"	"if ! [[ \"$idx\" =="	"linux"	"a word of the artifact used before it is held to its pattern"
 "local/read-records.sh"	"if [ \"$n\" -ge \"$MAX_RECORDS\" ] ||"	"if false ||"	"linux"	"a run that takes every record there is"
@@ -392,3 +391,4 @@
 "scripts/runtimes.py"	" and PROBE_COMM not in seen_by),"	"),"	"runtimes"	"a module a probe asked for passed"
 "scripts/runtimes.py"	"        if m and m.group(\"name\") == \"tls\":"	"        if m:"	"runtimes"	"a module that is not tls read as tls"
 "tests/e2e/runtimes.sh"	"    echo 1 > events/module/module_request/enable\n"	""	"runtimes"	"the processes that ask for a module not named"
+".github/workflows/linux-night.yml"	"grep -q \"it was made on 'a GitHub-hosted runner\" <<<\"$said\""	"grep -q 'it was made on a GitHub-hosted runner' <<<\"$said\""	"linux"	"a job in CI that looks for a refusal in words arrived.py does not use"

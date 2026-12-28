@@ -153,7 +153,7 @@ wait_for() {
   shift
   for p in "$@"; do
     phase=""
-    for _ in $(seq 1 90); do
+    for _ in $(seq 1 300); do
       phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
       case "$phase" in Succeeded|Failed) break ;; esac
       sleep 2

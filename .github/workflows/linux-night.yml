@@ -189,7 +189,7 @@ jobs:
           said="$(python3 local/arrived.py "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "$name" "$f" || true)"
           echo "$said"
           test "$(grep -c 'refused' <<<"$said")" = 1
-          grep -q 'it was made on a GitHub-hosted runner' <<<"$said"
+          grep -q "it was made on 'a GitHub-hosted runner" <<<"$said"
 
       - name: Nothing is left, and nothing was pushed
         if: always()
