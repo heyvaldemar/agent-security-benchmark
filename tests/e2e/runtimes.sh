@@ -195,6 +195,25 @@ case "$variant" in
   hostusers)
     variant_status=run
     variant_pods=(runc-default-userns runc-hardened-userns)
+    # The pods of this variant failed to make a sandbox in a run with "error mounting sysfs ...
+    # operation not permitted". The kernel refuses a new sysfs inside a user namespace when
+    # something is mounted over the sysfs that can be seen (mount_too_revealing), and kind puts
+    # its own files over two in /sys/class/dmi/id. This asks the node, before any pod: what is
+    # mounted under /sys, whether a sysfs can be mounted in a new user namespace as the node
+    # is, and whether it can when those two files are unmounted, in a mount namespace of its
+    # own, so that the node itself is not changed. The answer is a file of the run's artifacts.
+    docker exec "$node" sh -c '
+      echo "== findmnt -R /sys"; findmnt -R /sys 2>&1 | head -40
+      try() { mkdir -p /run/probe-sysfs; if unshare -Urnm mount -t sysfs sysfs /run/probe-sysfs 2>/run/probe-err; then echo "$1: mounted"; else echo "$1: refused: $(head -c 200 /run/probe-err)"; fi; }
+      echo "== a new sysfs in a new user namespace"; try as-it-is
+      echo "== the same, with the two files unmounted in a mount namespace of its own"
+      unshare -m sh -c '"'"'
+        for f in /sys/class/dmi/id/product_name /sys/class/dmi/id/product_uuid; do
+          if findmnt -n "$f" >/dev/null 2>&1; then umount "$f" && echo "unmounted $f"; else echo "not mounted: $f"; fi
+        done
+        if unshare -Urnm mount -t sysfs sysfs /run/probe-sysfs 2>/run/probe-err; then echo "after-the-files-are-unmounted: mounted"; else echo "after-the-files-are-unmounted: refused: $(head -c 200 /run/probe-err)"; fi
+      '"'"'
+    ' > "$OUT/sysfs-probe.txt" 2>&1 || true
     ;;
   gvisor-kvm)
     say "gVisor with the KVM platform, nested"

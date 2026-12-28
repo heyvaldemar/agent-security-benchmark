@@ -402,3 +402,4 @@
 "tests/e2e/runtimes.sh"	"  local suffix=\"$1\" p phase deadline=$((SECONDS + 600))"	"  local suffix=\"$1\" p phase"	"runtimes"	"a wait that starts its own time for every pod"
 "tests/e2e/runtimes.sh"	"./scripts/gvisor-kvm.sh \"$node\" \"$OUT\""	"./scripts/read.py \"$node\" \"$OUT\""	"runtimes"	"a script called as ./path that is not a file that can be run"
 "scripts/runtimes.py"	"    return \"ContainerCreating; its last warning: %s\" % event if event else \"ContainerCreating\""	"    return \"ContainerCreating\""	"runtimes"	"the reason of a pod that never started is a state and not what the cluster said"
+"tests/e2e/runtimes.sh"	"      unshare -m sh -c"	"      sh -c"	"runtimes"	"the probe of the sysfs unmounts the two files in the node itself"

@@ -302,6 +302,8 @@ def main():
         bad.append("tests/e2e/runtimes.sh writes \"absent\" for a setting it could not read")
     if "deadline=$((SECONDS + 600))" not in sh or 'seq 1 300' in sh:
         bad.append("tests/e2e/runtimes.sh gives every pod a time of its own to come up, and not one time to the group")
+    if "sysfs-probe.txt" not in sh or "unshare -m sh -c" not in sh or "findmnt -R /sys" not in sh:
+        bad.append("tests/e2e/runtimes.sh does not ask the node what is mounted over its sysfs, nor whether a sysfs can be mounted in a user namespace with those files unmounted in a mount namespace of its own")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
