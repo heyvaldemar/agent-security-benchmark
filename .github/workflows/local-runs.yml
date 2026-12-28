@@ -1,22 +1,30 @@
 name: Local runs, signed on arrival
 
-# A machine away from Actions pushes a record to local-runs/<date>-<word>
-# (local/push.sh) and holds no signing key. This workflow finds the records
-# that have no signature yet, refuses the ones local/arrived.py refuses, signs
-# the rest keyless with its own identity, and puts the signature beside the
-# record on the same branch (docs/decisions/0005, 0007).
+# A machine away from Actions pushes its records to a repository that holds
+# nothing else, heyvaldemar/agent-security-benchmark-records, on a branch
+# local-runs/<UTC date>-linux<id> with up to 25 records (local/push.sh). The key
+# of the machine opens that repository and none other, so a stolen key cannot
+# change this repository's code, its workflows or its main (docs/decisions/0005,
+# 0007). The machine holds no signing key.
 #
-# It looks on a schedule because the pushed branch cannot start it: it carries
-# a record and nothing else, no workflow file among it. The branch is data.
-# Nothing on it is run.
+# Two jobs. The first reads the other repository's branches without a
+# credential and with no right to write here, refuses what local/arrived.py
+# refuses, and hands what is left over as an artifact. The second signs it,
+# keyless, with this workflow's own identity and keeps each record beside its
+# signature on a branch of the same name in this repository. What is on the
+# other branches is data: nothing on it is run, and nothing from it is put in a
+# command before its name has been held to a strict pattern.
+#
+# It looks on a schedule because a push to the other repository cannot start
+# anything here. A run takes at most MAX_RECORDS records and MAX_BYTES bytes;
+# the rest waits for the next run.
 
 on:
   schedule:
-    - cron: "41 11 * * *"
+    - cron: "41 1,7,13,19 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: local-runs
@@ -26,19 +34,75 @@ defaults:
   run:
     shell: bash
 
+env:
+  RECEIVER: https://github.com/heyvaldemar/agent-security-benchmark-records.git
+  MAX_BRANCHES: "12"
+  MAX_FILES_IN_A_BRANCH: "60"
+  MAX_RECORDS: "40"
+  MAX_BYTES: "41943040"
+  RECORD_BYTES: "8388608"
+
 jobs:
-  sign:
-    name: Sign what arrived
+  read:
+    name: Read what arrived, and check it
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # No right to write anywhere and no identity to sign with.
     permissions:
-      # Put the signature beside the record, on local-runs/* only.
+      contents: read
+    outputs:
+      accepted: ${{ steps.read.outputs.accepted }}
+      refused: ${{ steps.read.outputs.refused }}
+    steps:
+      - name: Checkout, with main's history to hold a record's commit to
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Every record without a signature here
+        id: read
+        env:
+          OWN: https://github.com/${{ github.repository }}.git
+          OUT: accepted
+        run: |
+          # What the reader prints may carry words of the other repository: no
+          # command of the workflow is read from it, and only its counters reach
+          # the summary
+          token="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          echo "::stop-commands::$token"
+          rc=0
+          bash local/read-records.sh || rc=$?
+          echo "::$token::"
+          if [ -f accepted/summary.txt ]; then
+            cat accepted/summary.txt >> "$GITHUB_STEP_SUMMARY"
+            cat accepted/summary.txt >> "$GITHUB_OUTPUT"
+            if ! grep -qx 'waiting=0' accepted/summary.txt; then echo "::warning::records or branches wait for the next run"; fi
+          fi
+          exit "$rc"
+
+      - name: Hand over what was accepted
+        if: steps.read.outputs.accepted != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: accepted-records
+          path: accepted
+          retention-days: 1
+
+  sign:
+    name: Sign what was accepted
+    needs: read
+    if: needs.read.outputs.accepted != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Put the signed records on local-runs/* of this repository.
       contents: write
       # Sign keyless, as this workflow.
       id-token: write
     steps:
-      - name: Checkout, with main's history to hold a record's commit to
+      - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -47,41 +111,82 @@ jobs:
       - name: Install the pinned tools
         run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
 
-      - name: Every record without a signature
+      - name: The accepted records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: accepted-records
+          path: accepted
+
+      - name: Sign each, and keep it beside its signature
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
           remote="https://github.com/$REPO.git"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          refused=0
-          while read -r _ ref; do
-            branch="${ref#refs/heads/}"
-            sh local/push.sh --check "$branch" || { refused=1; continue; }
-            git fetch -q --depth 1 "$remote" "$ref"
-            names="$(git ls-tree --name-only FETCH_HEAD)"
-            for name in $(grep -E '^run-[0-9]{14}\.json$' <<<"$names" || true); do
-              if grep -qxF "$name.sigstore.json" <<<"$names"; then continue; fi
-              work="$(mktemp -d)"
-              git cat-file blob "FETCH_HEAD:$name" | head -c 9000000 > "$work/$name"
-              echo "== $branch: $name"
-              python3 local/arrived.py "$branch" "$name" "$work/$name" || { refused=1; continue; }
-              cosign sign-blob --yes "$work/$name" --bundle "$work/$name.sigstore.json"
-              cosign verify-blob "$work/$name" --bundle "$work/$name.sigstore.json" \
-                --certificate-identity "https://github.com/$REPO/.github/workflows/local-runs.yml@refs/heads/main" \
-                --certificate-oidc-issuer https://token.actions.githubusercontent.com
-              # One commit more on the branch the record came on, never
-              # forced: a branch that moved in the meantime is left alone.
-              GIT_INDEX_FILE="$work/index" git read-tree FETCH_HEAD
-              blob="$(git hash-object -w "$work/$name.sigstore.json")"
-              GIT_INDEX_FILE="$work/index" git update-index --add --cacheinfo "100644,$blob,$name.sigstore.json"
-              tree="$(GIT_INDEX_FILE="$work/index" git write-tree)"
-              commit="$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-                commit-tree "$tree" -p FETCH_HEAD -m "signed on arrival: $name")"
-              # The credential reaches git through its environment, not its
-              # command line, which any process on the runner can read.
-              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-                git push -q "$remote" "$commit:$ref"
-            done
-          done < <(git ls-remote --heads "$remote" 'refs/heads/local-runs/*')
-          exit "$refused"
+          bad=0
+          : > signed.tsv
+          # Every word taken from the artifact is held to its pattern before it is
+          # used, and none of it is put in a command as anything but a value
+          while IFS=$'\t' read -r idx branch name; do
+            if ! [[ "$idx" =~ ^[0-9]{1,3}$ && "$branch" =~ ^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-linux[0-9]{14}$ && "$name" =~ ^run-[0-9]{14}\.json$ ]]; then
+              echo "refused: a line of the manifest is not one this workflow wrote"; bad=$((bad + 1)); continue
+            fi
+            f="accepted/$idx/record.json"
+            if [ ! -f "$f" ] || [ -L "$f" ] || [ "$(wc -c < "$f")" -gt "$RECORD_BYTES" ]; then
+              echo "refused: record $idx is not a regular file within its size"; bad=$((bad + 1)); continue
+            fi
+            echo "== $branch: $name"
+            python3 local/arrived.py "$branch" "$name" "$f" || { bad=$((bad + 1)); continue; }
+            cosign sign-blob --yes "$f" --bundle "$f.sigstore.json"
+            cosign verify-blob "$f" --bundle "$f.sigstore.json" \
+              --certificate-identity "https://github.com/$REPO/.github/workflows/local-runs.yml@refs/heads/main" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
+            printf '%s\t%s\t%s\n' "$idx" "$branch" "$name" >> signed.tsv
+          done < accepted/manifest.tsv
+          # One commit more on the branch of the same name, never forced: a
+          # branch that moved in the meantime is left alone and tried again.
+          mapfile -t branches < <(cut -f2 signed.tsv | sort -u)
+          for branch in "${branches[@]}"; do
+            [[ "$branch" =~ ^local-runs/[0-9]{4}-[0-9]{2}-[0-9]{2}-linux[0-9]{14}$ ]] || continue
+            index="$(mktemp -d)/index"
+            parent=()
+            if git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" >/dev/null 2>&1; then
+              git fetch -q --depth 1 "$remote" "refs/heads/$branch"
+              GIT_INDEX_FILE="$index" git read-tree FETCH_HEAD
+              parent=(-p FETCH_HEAD)
+            fi
+            while IFS=$'\t' read -r idx b name; do
+              [ "$b" = "$branch" ] || continue
+              # Once more, where it is kept: a name that has its signature on this branch is not put there again
+              if GIT_INDEX_FILE="$index" git ls-files --error-unmatch -- "$name.sigstore.json" >/dev/null 2>&1; then
+                echo "skipped: $name is signed on $branch already"; continue
+              fi
+              for part in "" ".sigstore.json"; do
+                if [ -z "$part" ]; then src="accepted/$idx/record.json"; else src="accepted/$idx/record.json.sigstore.json"; fi
+                blob="$(git hash-object -w "$src")"
+                GIT_INDEX_FILE="$index" git update-index --add --cacheinfo "100644,$blob,$name$part"
+              done
+            done < signed.tsv
+            tree="$(GIT_INDEX_FILE="$index" git write-tree)"
+            commit="$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit-tree "$tree" "${parent[@]}" -m "signed on arrival")"
+            # The credential reaches git through its environment, not its
+            # command line, which any process on the runner can read.
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+              git push -q "$remote" "$commit:refs/heads/$branch"
+          done
+          exit "$bad"
+
+  refusals:
+    name: Say what was refused
+    needs: read
+    if: needs.read.outputs.refused != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: A record or a branch was refused, and the run is red for it
+        run: |
+          echo "refused: ${{ needs.read.outputs.refused }} (see the log of the first job)"
+          exit 1

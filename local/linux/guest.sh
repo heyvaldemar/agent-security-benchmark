@@ -167,7 +167,8 @@ through_cypress() {
 kernel_attacks() {
   sandbox_cluster || return 1
   step "gVisor, by the release's own script" bash -c 'cd .cache/sources/sandbox/src && ./scripts/install-gvisor.sh' || return 1
-  step "the same attacks" ./tests/e2e/runtimes.sh  # its verdict stays in out/, which is copied below
+  # VARIANT is a question asked beside the usual pods, or "none"
+  step "the same attacks" env VARIANT="$VARIANT" ./tests/e2e/runtimes.sh  # its verdict stays in out/, which is copied below
 }
 merged() { python3 scripts/read.py merge "$@" >"$RESULTS/results.json"; }
 what_the_cluster_looked_like() {

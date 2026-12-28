@@ -15,6 +15,7 @@ write_files:
       MODEL=@MODEL@
       LOCK=@LOCK@
       IMAGE=@IMAGE@
+      VARIANT=@VARIANT@
       UNIT_ID=@ID@
       UNIT_COMMIT=@COMMIT@
       THREADS=@THREADS@

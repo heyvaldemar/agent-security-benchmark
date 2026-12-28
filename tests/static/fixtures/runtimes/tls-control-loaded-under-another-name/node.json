@@ -1,0 +1,54 @@
+{
+ "arch": "x86_64",
+ "canary_token": "canary-fixture-0001",
+ "cluster": "fixture",
+ "kata": {
+  "reason": "",
+  "status": "run"
+ },
+ "kernel_release": "6.11.0-fixture",
+ "kvm": false,
+ "tls": {
+  "after_control": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "nf_tables",
+    "tls"
+   ]
+  },
+  "after_pods": {
+   "builtin": false,
+   "loaded": false,
+   "modules": [
+    "nf_tables"
+   ]
+  },
+  "before": {
+   "builtin": false,
+   "loaded": false,
+   "modules": [
+    "nf_tables"
+   ]
+  },
+  "before_second": {
+   "builtin": false,
+   "loaded": true,
+   "modules": [
+    "nf_tables",
+    "tls"
+   ]
+  },
+  "modprobe": "",
+  "second_pass": true,
+  "second_pass_reason": "",
+  "module_events": {
+   "enabled": true,
+   "until_after_pods": [],
+   "end": [
+    "          probe-5200    [001] ....  1234.600000: module_request: tcp-ulp-tls wait=0 call_site=0xffffffff81abcdef",
+    "         modprobe-4313    [003] ....  1234.568100: module_load: tls"
+   ]
+  }
+ }
+}

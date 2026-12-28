@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as base:
     env = {"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "HOME": base, "RECORDS_DIR": records, "LOCAL_RUNNER_EMAIL": "runner@example.invalid",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
            "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % bare,
-           "GIT_CONFIG_VALUE_0": "git@asb-github:heyvaldemar/agent-security-benchmark.git"}
+           "GIT_CONFIG_VALUE_0": "git@asb-records:heyvaldemar/agent-security-benchmark-records.git"}
 
     def refs():
         out = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refname) %(objectname)"],
@@ -186,6 +186,16 @@ with tempfile.TemporaryDirectory() as base:
     ):
         if push("local-runs/2026-12-13-b", *args, check=check) == 0 or refs() != before:
             failures.append("push: %s did not stop the push" % name)
+    # up to 25 records go on one branch, and no more
+    many = []
+    for i in range(26):
+        many.append(os.path.join(records, "run-%014d.json" % (20261227000000 + i)))
+        open(many[-1], "w").write("{}")
+    if push("local-runs/2026-12-27-linux20261227000000", *many) == 0 or refs() != before:
+        failures.append("push: 26 records were put on one branch")
+    if push("local-runs/2026-12-27-linux20261227000000", *many[:25]) != 0:
+        failures.append("push: 25 records were not put on one branch")
+    before = refs()
     for name in ("main", "status", "dependabot/x", "local-runs/x"):
         if push(name, record) == 0 or refs() != before:
             failures.append("push: the branch %s was written" % name)
@@ -286,6 +296,36 @@ with tempfile.TemporaryDirectory() as base:
         put('{"x": "%s"}\n' % base64.b64encode(payload).decode())
         if names("my-secret-box\n")[0] == 0:
             failures.append("names-check: a name in base64 as %s passed" % what)
+    # the public handle of the owner is in every record, and a user name that is a part of it is not a name found
+    # in it: the handle is taken out as a whole word, for the user's name only
+    for what, text, user, wanted in (
+            ("a login inside the public handle, in the name of the repository", '{"repo": "heyvaldemar/agent-security-benchmark"}', "vald", 0),
+            ("the same login in a path", '{"p": "/home/vald/x"}', "vald", 1),
+            ("the same login as a word of its own", '{"w": "run by vald today"}', "vald", 1),
+            ("the same login inside another word", '{"w": "xvaldx"}', "vald", 1),
+            ("the handle with a letter beside it", '{"w": "heyvaldemarx"}', "vald", 1),
+            ("the handle with a digit beside it", '{"w": "2heyvaldemar"}', "vald", 1),
+            ("the handle and the login in one line", '{"w": "heyvaldemar/x /home/vald"}', "vald", 1),
+            ("the handle in a base64 payload", '{"x": "%s"}' % base64.b64encode(b'{"r": "heyvaldemar/agent-security-benchmark"}').decode(), "vald", 0)):
+        put(text + "\n")
+        rc, said = names("my-secret-box\n", USER=user, LOGNAME=user)
+        if (rc != 0) != bool(wanted):
+            failures.append("names-check: %s: exit %s, wanted %s: %s" % (what, rc, "a refusal" if wanted else "a pass", said.strip()[:200]))
+    # a login that is the handle, or contains it, is no part of it: the text is searched as it is
+    for what, text, user in (("a login that is the public handle", '{"repo": "heyvaldemar/agent-security-benchmark"}', "heyvaldemar"),
+                             ("a login that starts with the public handle, with a hyphen", '{"x": "heyvaldemar-lab"}', "heyvaldemar-lab"),
+                             ("a login that starts with the public handle, with an underscore", '{"x": "heyvaldemar_admin"}', "heyvaldemar_admin")):
+        put(text + "\n")
+        if names("my-secret-box\n", USER=user, LOGNAME=user)[0] == 0:
+            failures.append("names-check: %s passed" % what)
+    # every other kind is compared as it was: a name on the list that starts with the handle, and a home folder that does
+    put('{"x": "heyvaldemar-lab"}\n')
+    if names("heyvaldemar-lab\n")[0] == 0:
+        failures.append("names-check: a name on the list that starts with the public handle passed")
+    put('{"x": "%s/x"}\n' % os.path.join(base, "heyvaldemar-home"))
+    os.makedirs(os.path.join(base, "heyvaldemar-home"), exist_ok=True)
+    if names("my-secret-box\n", HOME=os.path.join(base, "heyvaldemar-home"))[0] == 0:
+        failures.append("names-check: a home folder that starts with the public handle passed")
     put("not json at all\n")
     if names()[0] == 0:
         failures.append("names-check: a file that is not JSON passed")

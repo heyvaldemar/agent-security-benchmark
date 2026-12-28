@@ -42,6 +42,11 @@ jobs:
           # 26.04 one is where Docker 29.10.0 meets dpkg -i alone
           - {boundary: runtimes, model: ubuntu-22.04, lock: none}
           - {boundary: runtimes, model: ubuntu-26.04, lock: none}
+          # The variants (runtimes/variants/): one more question of the same
+          # attacks, beside the usual pods, in a guest on a runner
+          - {boundary: runtimes, model: ubuntu-24.04-with-hostusers, lock: none}
+          - {boundary: runtimes, model: ubuntu-24.04-with-gvisor-kvm, lock: none}
+          - {boundary: runtimes, model: ubuntu-24.04-with-kata-clh, lock: none}
           - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
     env:
       BOUNDARY: ${{ matrix.boundary }}
@@ -153,9 +158,20 @@ jobs:
               print("%s  %s" % ("ok  " if c["passed"] else "FAIL", c["name"]))
           for c in [c for leg in rec["legs"] for c in leg.get("job_checks", leg["checks"])] + (rec.get("runtimes") or {}).get("checks", []):
               if not c["passed"]:
-                  print("FAIL  " + c["name"])
+                  # What the check says beside its name: which attack was silent, on one line, and short
+                  print("FAIL  %s (%s)" % (c["name"], " ".join(str(c.get("detail", "")).split())[:200]))
           if rec.get("runtimes"):
               print("kata: %s" % rec["runtimes"]["kata"])
+          # A variant that did not run is an answer, and is not a red job: it is said where it is read
+          v = (rec.get("runtimes") or {}).get("variant")
+          if v:
+              line = "variant %s: %s%s" % (v["name"], v["status"], (" (%s)" % v["reason"]) if v.get("reason") else "")
+              print(line)
+              print("differences from what was expected: %s" % [(d["pod"], d["attack"], d["expected_held"], d["observed_held"]) for d in v.get("against_expected", [])])
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(line + "\n")
+              if v["status"] != "run":
+                  print("::warning::the variant %s was not run: %s" % (v["name"], v.get("reason", "")))
           print("%d checks passed, %d failed, expected %s, missing %s" % (rec["checks_passed"], rec["checks_failed"], rec["expected"], rec["missing"]))
           assert made["unit"]["boundary"] == os.environ["BOUNDARY"] and made["unit"]["model"] == os.environ["MODEL"]
           assert rec["checks_failed"] == 0 and rec["checks_passed"] > 0 and rec["missing"] == []
@@ -174,7 +190,7 @@ jobs:
           said="$(python3 local/arrived.py "local-runs/${id:0:4}-${id:4:2}-${id:6:2}-linux$id" "$name" "$f" || true)"
           echo "$said"
           test "$(grep -c 'refused' <<<"$said")" = 1
-          grep -q 'it was made on a GitHub-hosted runner' <<<"$said"
+          grep -q "it was made on 'a GitHub-hosted runner" <<<"$said"
 
       - name: Nothing is left, and nothing was pushed
         if: always()
@@ -185,7 +201,7 @@ jobs:
             if pgrep -x "$p" > /dev/null; then echo "$p is still running"; exit 1; fi
           done
           test -z "$(docker ps -aq)"
-          grep -q 'no ssh host entry asb-github' "$state/linux/status.json"
+          grep -q 'no ssh host entry asb-records' "$state/linux/status.json"
           ./local/linux/install.sh --remove
           test ! -e ~/.config/systemd/user/asb-night.timer
 

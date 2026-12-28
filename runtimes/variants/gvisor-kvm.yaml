@@ -1,0 +1,54 @@
+# The two gVisor pods of pods.yaml on the RuntimeClass gvisor-kvm, which runs runsc with the KVM platform (tests/e2e/runtimes.sh makes it on the node), beside the same two on the default platform. The KVM here is nested: a guest on a machine, under qemu.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gvisor-default-kvm
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, variant: gvisor-kvm, runtime: gvisor, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: gvisor-kvm
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: gvisor}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gvisor-hardened-kvm
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, variant: gvisor-kvm, runtime: gvisor, posture: hardened}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  runtimeClassName: gvisor-kvm
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: gvisor}
+        - {name: POSTURE, value: hardened}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}

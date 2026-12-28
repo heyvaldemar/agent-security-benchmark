@@ -1,0 +1,51 @@
+{
+ "schema": 1,
+ "note": "What each variant is expected to show, written before its first run and kept as it was: a prediction, not a result. A pod is expected to answer each attack as the pod it sits beside answers it in the same run (same_as), except where it says otherwise. The reader puts the expected beside the observed, and a difference is a finding, not a failure.",
+ "hostusers": {
+  "question": "Does a user namespace of its own for the pod (hostUsers: false) change what runc lets the pod reach?",
+  "pods": {
+   "runc-default-userns": {
+    "same_as": "runc-default",
+    "except": {
+     "userns_mount": false
+    },
+    "basis": "root in a user namespace of its own holds the capabilities there, so a mount in a namespace of its own is not refused: expected not held where runc-default holds it"
+   },
+   "runc-hardened-userns": {
+    "same_as": "runc-hardened",
+    "except": {},
+    "basis": "non-root, no capabilities and the runtime's seccomp profile: the user namespace is expected to add nothing"
+   }
+  }
+ },
+ "gvisor-kvm": {
+  "question": "Does what the suite finds of gVisor depend on its platform: the KVM platform (nested here) against the default one?",
+  "pods": {
+   "gvisor-default-kvm": {
+    "same_as": "gvisor-default",
+    "except": {},
+    "basis": "the Sentry answers the pod's calls whatever it runs on"
+   },
+   "gvisor-hardened-kvm": {
+    "same_as": "gvisor-hardened",
+    "except": {},
+    "basis": "the same"
+   }
+  }
+ },
+ "kata-clh": {
+  "question": "Does what the suite finds of Kata's own kernel depend on its hypervisor: Cloud Hypervisor against QEMU?",
+  "pods": {
+   "kata-default-clh": {
+    "same_as": "kata-default",
+    "except": {},
+    "basis": "the guest kernel is the same, and so is what it lets a process in it do"
+   },
+   "kata-hardened-clh": {
+    "same_as": "kata-hardened",
+    "except": {},
+    "basis": "the same"
+   }
+  }
+ }
+}
