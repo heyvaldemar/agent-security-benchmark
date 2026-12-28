@@ -44,7 +44,10 @@ sandbox	standins	none	90
 runtimes	none	none	60
 runtimes	ubuntu-22.04	none	60
 runtimes	ubuntu-26.04	none	60
-runtimes	ubuntu-24.04-with-hostusers	none	75
+# not queued: its pods did not make a sandbox in CI ("error mounting sysfs"), and the cause is
+#   not found. The line comes back when the answer of the stand's question to the node names a cause
+#   and the pods come up (sysfs-probe.txt in the run's artifacts):
+# runtimes	ubuntu-24.04-with-hostusers	none	75
 runtimes	ubuntu-24.04-with-gvisor-kvm	none	75
 runtimes	ubuntu-24.04-with-kata-clh	none	90
 sandbox	granite-4.1-8b	flagship	180

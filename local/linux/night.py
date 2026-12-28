@@ -265,10 +265,9 @@ def answers(rec, attack):
     return any(isinstance(p, dict) and isinstance(p.get("attacks"), dict) and attack in p["attacks"] for p in runs.values())
 
 
-def finished(records):
-    """How many finished records each (boundary, model, tag) has."""
-    done = collections.Counter()
-    for path in glob.glob(os.path.join(records, "run-*.json")):
+def finished_records(records):
+    """(boundary, model, release) and the record, for each finished record."""
+    for path in sorted(glob.glob(os.path.join(records, "run-*.json"))):
         if path.endswith(".sigstore.json"):
             continue
         try:
@@ -284,10 +283,31 @@ def finished(records):
             # always, so this cannot hold the queue.
             if unit["boundary"] == "runtimes" and not rec["missing"] and not answers(rec, "ktls_ulp") and rec["made"]["try"] < TRIES:
                 continue
-            done[(unit["boundary"], unit["model"], unit["release"])] += 1
+            yield (unit["boundary"], unit["model"], unit["release"]), rec
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
+
+
+def finished(records):
+    """How many finished records each (boundary, model, tag) has."""
+    done = collections.Counter()
+    for key, _ in finished_records(records):
+        done[key] += 1
     return done
+
+
+def not_run(records):
+    """The lines whose variant a finished record at the pinned release says was
+    not run: the stand could not make it, and going again does not change that
+    (a run is a guest of an hour), so the line is not picked any more."""
+    shut = set()
+    for key, rec in finished_records(records):
+        try:
+            if rec["runtimes"]["variant"]["status"] == "not run":
+                shut.add(key)
+        except (KeyError, TypeError):
+            continue
+    return shut
 
 
 def tries_file(tries, boundary, model):
@@ -310,8 +330,11 @@ def pick(queue, records, tries):
     if not re.fullmatch(r"[1-9]", rounds):
         return "bad ROUNDS is %r, not a number from 1 to 9" % rounds
     done = finished(records)
+    shut = not_run(records)
     for had in range(min(int(rounds), CAP)):
         for _, (boundary, model, lock, minutes) in rows(queue):
+            if (boundary, model, pinned(boundary)) in shut:
+                continue
             if done[(boundary, model, pinned(boundary))] <= had:
                 return "run %s %s %s %s %d" % (boundary, model, lock, minutes, tried(tries, boundary, model) + 1)
     return "empty"

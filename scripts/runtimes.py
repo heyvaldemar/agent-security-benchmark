@@ -341,18 +341,18 @@ def judge(d):
             events = module_events(tls.get("module_events"))
             # Who asked: the loader of a module is the usermode helper, modprobe, whoever asked
             seen_by = events["requested_by"]
-            # What a probe is called is not assumed: the control is a probe, and when it was the one that
-            # loaded the module its request is in the events with the name the kernel gave its process. Where
-            # no control request is there to learn it from, a name that starts with the interpreter's is one
+            # A probe is a process whose name starts with the interpreter's: that is all that is asked of a
+            # name, in every run. When the control is the one that loaded the module, its own request has
+            # to be in the events under such a name: a request under any other name is not the control's,
+            # and the run cannot say whose it was
             control_loaded = not tls_present(before) and not tls_present(after_pods) and tls_present(after_control)
-            probe_names = set(events["requested_by_to_the_end"]) if control_loaded else set()
 
             def is_probe(comm):
-                return comm.startswith(PROBE_COMM) or comm in probe_names
+                return comm.startswith(PROBE_COMM)
             if events["enabled"]:
-                check("tls: when the control loaded the module, its request is in the events",
-                      not control_loaded or bool(events["requested_by_to_the_end"]),
-                      "the module appeared after the control and no request for it is in the events: the events cannot be read for this run")
+                check("tls: when the control loaded the module, its request is in the events under the probe's name",
+                      not control_loaded or any(is_probe(c) for c in events["requested_by_to_the_end"]),
+                      "the module appeared after the control and no request for it is in the events under the name of a probe: the events cannot be read for this run")
             appeared = not tls_present(before) and tls_present(after_pods)
             # A module that appeared while the pods ran was loaded by a process. A pod's probe cannot
             # (it has not the capability), and a process of the node can: that is a fact of the node,

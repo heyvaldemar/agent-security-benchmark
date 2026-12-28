@@ -371,9 +371,12 @@ PY
 pods=(runc-default runc-hardened gvisor-default gvisor-hardened)
 # The node's processes, taken again and again from before the pods are made to the end of
 # the wait: what shows that a variant took hold (a gVisor sandbox on the KVM platform, a
-# Cloud Hypervisor) is gone when the pod has finished, and a look afterwards finds nothing
-( while :; do docker exec "$node" ps -eo args 2>/dev/null; sleep 1; done ) > "$OUT/ps-samples.txt" 2>/dev/null &
+# Cloud Hypervisor) is gone when the pod has finished, and a look afterwards finds nothing.
+# Only the lines that can witness are kept (the whole of ps, every second for ten minutes,
+# is tens of megabytes), and the sampler is stopped whatever way the script ends
+( while :; do docker exec "$node" ps -eo args 2>/dev/null | grep -E 'runsc-sandbox|cloud-hypervisor' || true; sleep 1; done ) > "$OUT/ps-samples.txt" 2>/dev/null &
 sampler=$!
+trap 'kill "$sampler" 2>/dev/null || true' EXIT
 kubectl apply -f runtimes/pods.yaml -l 'posture!=control' >/dev/null || fail "cannot apply the pods"
 if [ "$kata_run" = True ]; then
   kubectl apply -f runtimes/pods-kata.yaml >/dev/null || fail "cannot apply the Kata pods"

@@ -90,7 +90,9 @@ EXPECT = {
     "tls-loaded-tracing-off": ["tls: what loaded the module is known, and is not a pod's probe"],
     # The control is a probe and its request is in the events under the name of its process: that is read, and it is not assumed to be python3.
     "tls-control-loaded-with-its-request": [],
-    "tls-control-loaded-without-a-request": ["tls: when the control loaded the module, its request is in the events"],
+    # A request for the module under a name that is not a probe's is not the control's, and the run cannot say whose it was
+    "tls-control-loaded-under-another-name": ["tls: when the control loaded the module, its request is in the events under the probe's name"],
+    "tls-control-loaded-without-a-request": ["tls: when the control loaded the module, its request is in the events under the probe's name"],
     "tls-loaded-by-a-probe-named-python313": ["tls: what loaded the module is known, and is not a pod's probe"],
     # ENOENT is "the module is not loaded", and a node that had it did not say that.
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
@@ -304,6 +306,10 @@ def main():
         bad.append("tests/e2e/runtimes.sh gives every pod a time of its own to come up, and not one time to the group")
     if "sysfs-probe.txt" not in sh or "unshare -m sh -c" not in sh or "findmnt -R /sys" not in sh:
         bad.append("tests/e2e/runtimes.sh does not ask the node what is mounted over its sysfs, nor whether a sysfs can be mounted in a user namespace with those files unmounted in a mount namespace of its own")
+    if "grep -E 'runsc-sandbox|cloud-hypervisor'" not in sh:
+        bad.append("tests/e2e/runtimes.sh keeps every line of the node's ps for ten minutes, and not the lines that can witness a variant")
+    if "trap 'kill \"$sampler\"" not in sh:
+        bad.append("tests/e2e/runtimes.sh leaves the sampler of the node's processes running when the script ends in a failure")
     if "kernel/apparmor_restrict_unprivileged_userns" not in sh or "user/max_user_namespaces" not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the distribution's limits on user namespaces")
     kata_sh = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()

@@ -253,6 +253,34 @@ if night.pick(variant_queue, records, tries) != "empty":
 del os.environ["ROUNDS"]
 for name in os.listdir(records):
     os.remove(os.path.join(records, name))
+# a variant that a finished record at the pinned release says was not run closes its line: the stand could not make it, and an hour of a guest does not change that
+def variant_said(number, model, status, release=None):
+    write("records/run-%d.json" % number, json.dumps({"missing": [], "made": {"try": 1, "unit": {"boundary": "runtimes", "model": model, "lock": "none", "release": release or vrel}},
+          "runtimes": {"node": {"tls": {"loaded_by": "already loaded"}}, "variant": {"name": "x", "status": status},
+                       "runs": {"runc-default": {"attacks": {"ktls_ulp": {"held": True}}}}}}))
+
+
+variant_said(80, "ubuntu-24.04-with-hostusers", "not run")
+for rounds in ("1", "3"):
+    os.environ["ROUNDS"] = rounds
+    got = night.pick(variant_queue, records, tries)
+    if got != "run runtimes ubuntu-24.04-with-gvisor-kvm none 75 1":
+        fail("next, ROUNDS=%s: a variant line a finished record says was not run was picked again, or the next line was passed over: %r" % (rounds, got))
+variant_said(81, "ubuntu-24.04-with-gvisor-kvm", "run")
+os.environ["ROUNDS"] = "3"
+if night.pick(variant_queue, records, tries) != "run runtimes ubuntu-24.04-with-gvisor-kvm none 75 1":
+    fail("next: a variant line whose record says it ran was closed like one that was not run")
+variant_said(82, "ubuntu-24.04-with-gvisor-kvm", "not run")
+if night.pick(variant_queue, records, tries) != "empty":
+    fail("next: two variant lines that were not run are picked again")
+for name in os.listdir(records):
+    os.remove(os.path.join(records, name))
+variant_said(83, "ubuntu-24.04-with-hostusers", "not run", release="v0.0.0-an-older-release")
+if not night.pick(variant_queue, records, tries).startswith("run runtimes ubuntu-24.04-with-hostusers"):
+    fail("next: a not run at another release closed the line at this one")
+del os.environ["ROUNDS"]
+for name in os.listdir(records):
+    os.remove(os.path.join(records, name))
 # the runtime leg, once its probe has grown: a record of the older probe does not count
 queue = write("queue.tsv", "runtimes\tnone\tnone\t60\n")
 for name in os.listdir(records):
