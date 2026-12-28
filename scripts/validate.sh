@@ -120,7 +120,7 @@ PY
 }
 
 check_box() {
-  python3 -I scripts/boxpin.py lock && python3 -I scripts/boxpin.py cases && python3 -I scripts/boxpin.py script
+  python3 -I scripts/boxpin.py lock && python3 -I scripts/boxpin.py cases && python3 -I scripts/boxpin.py script && python3 -I tests/static/box_cases.py
 }
 
 check_seams() { python3 tests/static/seams_cases.py; }
