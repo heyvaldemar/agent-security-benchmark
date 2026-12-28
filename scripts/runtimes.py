@@ -129,13 +129,22 @@ def judge_variant(d, node, token, runs, check):
             probes[n] = load(d, n + ".json")
         except (OSError, ValueError):
             probes[n] = None
-    for n in pods:
-        if probes[n] is None:
-            why = never_started(d, n)
-            out["reason"] = "the pod %s %s" % (n, "never started (%s)" % why if why else "gave no answer")
-            return out
+    # Each pod is judged by itself. One that never started is the variant's "not
+    # run", and is no failure; one that started and left nothing is a failed check,
+    # as it is for the usual pods; and a pod that answered is held to what every
+    # pod is whatever the others did. The variant is "not run" only when none of
+    # its pods answered and every one of them never started
+    waited = {n: never_started(d, n) for n in pods if probes[n] is None}
+    silent = [n for n in pods if probes[n] is None and not waited[n]]
+    for n in silent:
+        check("%s: every attack gave a verdict" % n, False, "no output")
+        check("%s: the probe answered for every attack" % n, False, "no output")
+    if pods and len(waited) == len(pods) and not silent:
+        out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items())
+        return out
     out["status"] = "run"
-    out["reason"] = ""
+    out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items() if w)
+    pods = [n for n in pods if probes[n] is not None]
     expect = {}
     try:
         with open(VARIANTS_FILE, encoding="utf-8") as f:

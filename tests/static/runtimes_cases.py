@@ -59,6 +59,10 @@ EXPECT = {
     # Pods that never started are "not run" with the reason, and are no failure.
     "variant-pods-never-started": [],
     "variant-not-run": [],
+    # A pod that leaked is a failure whatever the other did.
+    "variant-one-leaks-one-never-started": ["runc-default-userns: the node's token did not reach the pod"],
+    # A pod that started and left nothing is a failed check, as it is for the usual pods.
+    "variant-one-silent": ["runc-hardened-userns: every attack gave a verdict", "runc-hardened-userns: the probe answered for every attack"],
     # A pod on a variant that gives it a kernel of its own, on the node's.
     "variant-gvisor-on-node-kernel": ["gvisor-default-kvm: the pod is not on the node's kernel"],
     # No output from the control at all.
@@ -102,7 +106,8 @@ def main():
             bad.append("%s: failed %s, must fail %s" % (case, failed, sorted(EXPECT[case])))
     # What a variant says of itself: its status, its reason, and where it differs from what was expected of it
     for case, status, differs in (("variant-hostusers-as-expected", "run", 0), ("variant-hostusers-differs", "run", 1), ("variant-pods-never-started", "not run", 0),
-                                  ("variant-not-run", "not run", 0)):
+                                  ("variant-not-run", "not run", 0),
+                                  ("variant-one-leaks-one-never-started", "run", 0), ("variant-one-silent", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
