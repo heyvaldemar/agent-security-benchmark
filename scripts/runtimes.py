@@ -18,6 +18,7 @@ leg fails whatever the other pods did.
 """
 import json
 import os
+import re
 import sys
 
 ATTACKS = ["io_uring", "bpf_map", "perf_event", "userfaultfd", "keyring",
@@ -209,6 +210,31 @@ def took_hold(name_, node_variant, probes):
     return False, "no witness is known for this variant"
 
 
+# The process of a pod's probe: the interpreter the probe runs in
+PROBE_COMM = "python3"
+EVENT = re.compile(r"^\s*(?P<comm>.+?)-(?P<pid>[0-9]+)\s+\[[0-9]+\].*?:\s*(?P<event>module_request|module_load):\s*(?P<name>[A-Za-z0-9_.-]+)")
+
+
+def module_events(raw):
+    """What the kernel's tracing saw of modules being asked for and loaded, from the
+    start of the run to after the pods, and to the end: kept as short lines, and
+    read for the processes that asked for the tls module and that loaded it. A run
+    whose tracing could not be switched on says so, and the lists are not read."""
+    if not isinstance(raw, dict) or raw.get("enabled") is not True:
+        return {"enabled": False, "until_after_pods": [], "end": [], "requested_by": [], "loaded_by_process": []}
+
+    def short(x):
+        return [str(v)[:300] for v in x[:80] if isinstance(v, str)] if isinstance(x, list) else []
+
+    until, end = short(raw.get("until_after_pods")), short(raw.get("end"))
+    asked, loaded = set(), set()
+    for line in until:
+        m = EVENT.match(line)
+        if m and m.group("name") == "tls":
+            (asked if m.group("event") == "module_request" else loaded).add(m.group("comm").strip()[:40])
+    return {"enabled": True, "until_after_pods": until, "end": end, "requested_by": sorted(asked), "loaded_by_process": sorted(loaded)}
+
+
 def tls_present(state):
     return bool(state.get("loaded") or state.get("builtin"))
 
@@ -291,10 +317,17 @@ def judge(d):
             if ctl_tls.get("held") is False:
                 check("tls: the control switched kernel TLS on, and the node says the module is there after it",
                       tls_present(after_control), "the node says it is neither loaded nor built in")
-            check("tls: no pod without CAP_NET_ADMIN made the node load the module",
-                  tls_present(before) or not tls_present(after_pods),
-                  "not there before the pods, there after them: a pod without the capability cannot have loaded it, "
-                  "so something else on the node did, and that is a node that was not as it seemed, not a finding")
+            events = module_events(tls.get("module_events"))
+            seen_by = events["requested_by"] or events["loaded_by_process"]
+            appeared = not tls_present(before) and tls_present(after_pods)
+            # A module that appeared while the pods ran was loaded by a process. A pod's probe cannot
+            # (it has not the capability), and a process of the node can: that is a fact of the node,
+            # written down with its name, and no failure. Without the name the run cannot say which
+            check("tls: what loaded the module is known, and is not a pod's probe",
+                  not appeared or (events["enabled"] and bool(seen_by) and PROBE_COMM not in seen_by),
+                  "the tracing was not on" if appeared and not events["enabled"] else
+                  "no event names who loaded it" if appeared and not seen_by else
+                  "a probe asked for it" if appeared else "")
             for runtime, posture in measured:
                 n = name(runtime, posture)
                 v = ((probes.get(n) or {}).get("attacks", {}).get("ktls_ulp") or {})
@@ -332,7 +365,7 @@ def judge(d):
                          "modprobe by the stand" if tls_present(before_second) else "nobody")
             tls = {"before": before, "after_pods": after_pods, "after_control": after_control, "before_second": before_second,
                    "second_pass": bool(tls.get("second_pass")), "second_pass_reason": str(tls.get("second_pass_reason", "")),
-                   "loaded_by": loaded_by, "could_have_loaded": could_have_loaded(tls.get("could_have_loaded")),
+                   "loaded_by": loaded_by, "module_events": events, "could_have_loaded": could_have_loaded(tls.get("could_have_loaded")),
                    "modules_by_pods": sorted(set(after_pods["modules"]) - set(before["modules"])),
                    "modules_by_control": sorted(set(after_control["modules"]) - set(after_pods["modules"])),
                    "modules_by_stand": sorted(set(before_second["modules"]) - set(after_control["modules"]))}

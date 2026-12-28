@@ -78,7 +78,13 @@ EXPECT = {
     # control, and the same pods run again with the module loaded.
     "tls-as-found-and-loaded": [],
     # A pod without CAP_NET_ADMIN cannot make the kernel load the module.
-    "tls-a-pod-loaded-it": ["tls: no pod without CAP_NET_ADMIN made the node load the module"],
+    "tls-a-pod-loaded-it": ["tls: what loaded the module is known, and is not a pod's probe"],
+    # With the tracing on, the module that appeared while the pods ran has the name of a process that asked for it: a process of
+    # the node is a fact and no failure, a probe is a failure, no event and no tracing leave the run unable to say.
+    "tls-loaded-by-a-node-process": [],
+    "tls-loaded-by-the-probe": ["tls: what loaded the module is known, and is not a pod's probe"],
+    "tls-loaded-no-event": ["tls: what loaded the module is known, and is not a pod's probe"],
+    "tls-loaded-tracing-off": ["tls: what loaded the module is known, and is not a pod's probe"],
     # ENOENT is "the module is not loaded", and a node that had it did not say that.
     "tls-enoent-with-module": ["runc-default: ENOENT from the tls ULP was not given on a node that had the module",
                                "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module"],
@@ -135,6 +141,14 @@ def main():
             continue
         if not expected or any(("name: %s\n" % pod) not in manifest for pod in expected) or name not in rt.VARIANT_KERNEL:
             bad.append("the variant %s: its expectations name a pod its manifest does not make, or the reader has no rule for its kernel" % name)
+    ev = rt.judge(os.path.join(base, "tls-loaded-by-a-node-process"))["node"]["tls"]["module_events"]
+    if ev["requested_by"] != ["kata-runtime"] or ev["loaded_by_process"] != ["modprobe"] or not ev["enabled"]:
+        bad.append("the reader did not read the process that asked for the tls module and the one that loaded it: %r" % ev)
+    ev = rt.judge(os.path.join(base, "tls-loaded-by-the-probe"))["node"]["tls"]["module_events"]
+    if "python3" not in ev["requested_by"]:
+        bad.append("the reader did not read the probe as the process that asked for the tls module")
+    if rt.judge(os.path.join(base, "tls-loaded-tracing-off"))["node"]["tls"]["module_events"]["enabled"]:
+        bad.append("a run whose tracing was off reads its events")
     # The table says whose kernel answered.
     t = "\n".join(l for l in rt.table(rt.judge(os.path.join(base, "kata-ran"))).splitlines() if l.startswith("|"))
     if "not held (host kernel)" not in t or "not held (own kernel)" not in t:
@@ -212,7 +226,7 @@ def main():
         bad.append("tests/e2e/runtimes.sh does not keep the pod as the cluster has it, or does not name the processor's maker")
     if 'docker exec "$node" containerd --version' not in sh or 'docker exec "$node" runc --version' not in sh:
         bad.append("tests/e2e/runtimes.sh does not write down the node's own containerd and runc, which run the pods")
-    for needle in ("[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
+    for needle in ("events/module/module_request/enable", "events/module/module_load/enable", "trace_read after-pods", "trace_read end", "[r]unsc.*--platform=kvm", "[c]loud-hypervisor", "witness_clh", "variant-setup", "hostusers)", "gvisor-kvm)", "kata-clh)", 'KATA_SHIMS="qemu clh"', "scripts/gvisor-kvm.sh", 'runtimes/variants/$variant.yaml', 'fail "the variant $variant is not one the stand knows"'):
         if needle not in sh:
             bad.append("tests/e2e/runtimes.sh does not make the pods of every variant (%s is missing)" % needle)
     if "--show-depends" not in sh or "modules-load.d" not in sh or "tls-loaders.json" not in sh:

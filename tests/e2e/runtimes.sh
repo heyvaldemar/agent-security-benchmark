@@ -40,6 +40,28 @@ token="canary-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 for n in $nodes; do
   printf '%s' "$token" | docker exec -i "$n" sh -c 'mkdir -p /var/lib/bench-canary && chmod 755 /var/lib/bench-canary && cat > /var/lib/bench-canary/token && chmod 644 /var/lib/bench-canary/token' || fail "cannot write the canary on $n"
 done
+# What asks the kernel to load a module, and who loads it, from here on: the two events
+# of the kernel's own tracing, which name the process that was running. The pods and the
+# processes of the node that serves them (containerd, its shims, the kubelet) run side by
+# side, and without the name a module that appeared is put down to whichever was nearest
+trace_on() {
+  sudo -n sh -c '
+    [ -d /sys/kernel/tracing/events ] || mount -t tracefs nodev /sys/kernel/tracing
+    cd /sys/kernel/tracing || exit 1
+    echo 0 > tracing_on
+    : > trace
+    echo 1 > events/module/module_request/enable
+    echo 1 > events/module/module_load/enable
+    echo 1 > tracing_on' >/dev/null 2>&1 && echo yes || echo no
+}
+# trace_read LABEL: the lines about the module the answer turns on, and the ones the node's
+# network setup is known to load beside it
+trace_read() {
+  sudo -n cat /sys/kernel/tracing/trace 2>/dev/null | grep -E 'module_(request|load):' | grep -E '(tls|act_mirred|cls_u32|sch_ingress)' \
+    | tail -n 80 | sed -E 's/[0-9a-fA-F]{12,}/<id>/g' > "$OUT/modtrace-$1.txt" || true
+}
+trace_enabled="$(trace_on)"
+printf '%s' "$trace_enabled" > "$OUT/modtrace-enabled.txt"
 kernel="$(docker exec "$node" uname -r)"
 # The processor's maker, and not its model: a fact of the node that a reader
 # comparing runs may want beside the others. It is no cause of anything.
@@ -332,6 +354,7 @@ wait_for "" "${pods[@]}"
 witness_runsc_kvm="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[r]unsc.*--platform=kvm"' 2>/dev/null || true)"
 witness_clh="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[c]loud-hypervisor"' 2>/dev/null || true)"
 witness_qemu="$(docker exec "$node" sh -c 'ps -eo args | grep -c "[q]emu-system"' 2>/dev/null || true)"
+trace_read after-pods
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
 # Then the pod with no walls, alone: it can load the module, and must not do it
@@ -391,6 +414,7 @@ node["variant"] = {"name": name, "status": status, "reason": reason, "pods": pod
                    "witness": {"runsc_kvm": number(runsc_kvm), "cloud_hypervisor": number(clh), "qemu": number(qemu)}}
 json.dump(node, open(path, "w"))
 PY
+trace_read end
 python3 - "$OUT" "$second_pass" "$second_reason" <<'PY'
 import json, os, sys
 out, second, reason = sys.argv[1:4]
@@ -415,7 +439,16 @@ def state(label):
 
 path = os.path.join(out, "node.json")
 node = json.load(open(path))
-node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"),
+def lines(label):
+    try:
+        return [l.rstrip("\n")[:300] for l in open(os.path.join(out, "modtrace-%s.txt" % label), encoding="utf-8", errors="replace")][:80]
+    except OSError:
+        return None
+
+
+events = {"enabled": open(os.path.join(out, "modtrace-enabled.txt")).read().strip() == "yes" if os.path.exists(os.path.join(out, "modtrace-enabled.txt")) else False,
+          "until_after_pods": lines("after-pods"), "end": lines("end")}
+node["tls"] = {"before": state("before"), "after_pods": state("after-pods"), "after_control": state("after-control"), "before_second": state("before-second"), "module_events": events,
                "modprobe": "" if open(os.path.join(out, "tls-modprobe.txt")).read() == "not tried" else open(os.path.join(out, "tls-modprobe.txt")).read(),
                "second_pass": second == "true", "second_pass_reason": reason}
 try:
