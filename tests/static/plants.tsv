@@ -374,7 +374,7 @@
 "local/push.sh"	"    [ \"$(git -C \"$check\" rev-parse \"FETCH_HEAD:$base\" 2>/dev/null)\" = \"$(git hash-object \"$f\")\" ] || exit 1"	"    true"	"linux"	"a branch that holds another file than the one here read as sent"
 "local/read-records.sh"	"  [ \"$n\" -le \"$before\" ] || branches=$((branches + 1))\n"	"  branches=$((branches + 1))\n"	"linux"	"a branch whose records are all refused used up the limit of branches"
 "local/read-records.sh"	"  if [ \"$fetched\" -gt \"$MAX_FETCHED\" ]; then"	"  if false; then"	"linux"	"the files of a branch fetched any number of times"
-"scripts/runtimes.py"	"            if isinstance(want, bool) and isinstance(got, bool) and want != got:"	"            if False:"	"runtimes"	"a variant that differs from what was expected and says nothing"
+"scripts/runtimes.py"	"            if out[\"witness\"][\"took_hold\"] and isinstance(want, bool) and isinstance(got, bool) and want != got:"	"            if False:"	"runtimes"	"a variant that differs from what was expected and says nothing"
 "scripts/runtimes.py"	"    if pods and len(waited) == len(pods) and not silent:\n"	"    if False:\n"	"runtimes"	"a variant whose pods never started taken for run"
 "scripts/runtimes.py"	"        check(\"%s: the pod is %s the node's kernel\" % (n, \"not on\" if own else \"on\"), same != own, p.get(\"kernel_release\", \"\"))"	"        check(\"%s: the pod is %s the node's kernel\" % (n, \"not on\" if own else \"on\"), True, p.get(\"kernel_release\", \"\"))"	"runtimes"	"a variant pod on a kernel it should not be on"
 "scripts/runtimes.py"	"VARIANT_KERNEL = {\"hostusers\": \"node\", \"gvisor-kvm\": \"own\", \"kata-clh\": \"own\"}"	"VARIANT_KERNEL = {\"hostusers\": \"node\", \"gvisor-kvm\": \"own\"}"	"runtimes"	"a variant the reader has no rule for"

@@ -119,6 +119,8 @@ def main():
                                   ("variant-hostusers-identity-map", "not run", 0), ("variant-gvisor-kvm-took-hold", "run", 0), ("variant-gvisor-kvm-not-kvm", "not run", 0),
                                   ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
+        if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
+            bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
         if v.get("status") != status or len(v.get("against_expected", [])) != differs or (status == "not run" and not v.get("reason")):
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
     if "variant" in rt.judge(os.path.join(base, "good")):
