@@ -374,3 +374,4 @@
 "local/push.sh"	"    [ \"$(git -C \"$check\" rev-parse \"FETCH_HEAD:$base\" 2>/dev/null)\" = \"$(git hash-object \"$f\")\" ] || exit 1"	"    true"	"linux"	"a branch that holds another file than the one here read as sent"
 "local/read-records.sh"	"  [ \"$n\" -le \"$before\" ] || branches=$((branches + 1))\n"	"  branches=$((branches + 1))\n"	"linux"	"a branch whose records are all refused used up the limit of branches"
 "local/read-records.sh"	"  if [ \"$fetched\" -gt \"$MAX_FETCHED\" ]; then"	"  if false; then"	"linux"	"the files of a branch fetched any number of times"
+".github/workflows/linux-night.yml"	"grep -q \"it was made on 'a GitHub-hosted runner\" <<<\"$said\""	"grep -q 'it was made on a GitHub-hosted runner' <<<\"$said\""	"linux"	"a job in CI that looks for a refusal in words arrived.py does not use"

@@ -589,6 +589,14 @@ if good:
     on_arrival("another name", "not a night record's name", file="run-1.json")
     on_arrival("a commit that is not main's", "not on main", known=False)
     on_arrival("another machine", "it was made on", made__where="a very fast computer")
+    # what the job in CI looks for in the refusal of a record made there is what arrived.py says of it
+    seen = re.search(r'grep -q "(it was made on [^"]*)" <<<"\$said"', read(".github", "workflows", "linux-night.yml"))
+    os.environ["GITHUB_ACTIONS"] = "true"
+    in_ci = night.place(4, 16 << 20)
+    del os.environ["GITHUB_ACTIONS"]
+    said_of = arrived.reasons(BRANCH, NAME, json.dumps({**good, "made": {**good["made"], "where": in_ci}}).encode(), known=lambda commit: True)
+    if not seen or not any(seen.group(1) in b for b in said_of):
+        fail("linux-night.yml looks for %r in the refusal of a record made in CI, and arrived.py says %r" % (seen and seen.group(1), said_of))
     on_arrival("other words", "words of ADR 5", made__words="Trust me.")
     forged = arrived.reasons(BRANCH, NAME, json.dumps({**good, "made": {**good["made"], "where": "x\ny ::set-output name=a::b"}}).encode(), known=lambda c: True)
     if not forged or any("\n" in b for b in forged):
