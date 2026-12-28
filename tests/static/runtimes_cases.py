@@ -65,6 +65,9 @@ EXPECT = {
     "variant-gvisor-kvm-no-answer-kata-ran": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-gvisor-kvm-error-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-kata-clh-no-answer-kata-down": [],
+    # What ended without a word, and a canary that got no answer, are not a slow guest.
+    "variant-gvisor-kvm-crash-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
+    "variant-gvisor-kvm-canary-no-answer-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-kata-clh-no-answer-kata-ran": ["kata-default-clh: the probe answered every attack with a verdict"],
     # What shows that a variant took hold is the run's own: a user map of the pod's own, runsc started with the KVM platform, a
     # cloud-hypervisor process. Without it the variant is "not run", whatever kernel the pod is on.
@@ -141,7 +144,8 @@ def main():
                                   ("variant-kata-clh-took-hold", "run", 0), ("variant-kata-clh-not-clh", "not run", 0), ("variant-no-witness", "not run", 0),
                                   ("variant-gvisor-kvm-no-answer-kata-down", "not run", 0), ("variant-gvisor-kvm-no-answer-kata-ran", "run", 0),
                                   ("variant-gvisor-kvm-error-kata-down", "run", 0), ("variant-kata-clh-no-answer-kata-down", "not run", 0),
-                                  ("variant-kata-clh-no-answer-kata-ran", "run", 0)):
+                                  ("variant-kata-clh-no-answer-kata-ran", "run", 0),
+                                  ("variant-gvisor-kvm-crash-kata-down", "run", 0), ("variant-gvisor-kvm-canary-no-answer-kata-down", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
@@ -385,6 +389,8 @@ def main():
                     bad.append("probe.py: ktls_ulp goes past the attach (%s)" % word)
     if sorted(named) != sorted(rt.ATTACKS):
         bad.append("probe.py asks %s, the reader expects %s" % (sorted(named), sorted(rt.ATTACKS)))
+    if "        if not ready:\n            return {\"held\": None, \"evidence\": \"no answer in 10 s\"}\n" not in source or "ended without an answer (status" not in source:
+        bad.append("probe.py says that the time was up of an attack whose process ended with nothing: the reader excuses the first on a slow guest and never the second")
     # The run's record carries the leg's result: its checks count in the
     # record's totals, and its table is one the README can be made from.
     import tempfile

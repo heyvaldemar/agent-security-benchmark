@@ -416,3 +416,6 @@
 "scripts/runtimes.py"	"KVM_VARIANTS = (\"gvisor-kvm\", \"kata-clh\")"	"KVM_VARIANTS = (\"gvisor-kvm\",)"	"runtimes"	"a Cloud Hypervisor variant held to a guest too slow for it"
 "scripts/runtimes.py"	"    elif slow:\n        out[\"status\"] = \"not run\""	"    elif slow:\n        out[\"status\"] = \"run\""	"runtimes"	"a variant with an attack that got no answer in time said it ran"
 ".github/workflows/linux-night.yml"	", \" \".join(str(c.get(\"detail\", \"\")).split())[:200]))"	", \"\"))"	"runtimes"	"a failed check that does not say which attack was silent"
+"scripts/runtimes.py"	"p[\"attacks\"][a].get(\"evidence\") == PROBE_TIMEOUT for a in errored)"	"str(p[\"attacks\"][a].get(\"evidence\", \"\")).startswith(\"no answer in\") or True for a in errored)"	"runtimes"	"a pod whose attack ended with nothing taken for a slow guest"
+"scripts/runtimes.py"	"all(a != \"host_canary\" and p[\"attacks\"][a]"	"all(p[\"attacks\"][a]"	"runtimes"	"a canary with no answer taken for a slow guest"
+"runtimes/probe.py"	"        if not ready:\n            return {\"held\": None, \"evidence\": \"no answer in 10 s\"}\n"	"        if True:\n            return {\"held\": None, \"evidence\": \"no answer in 10 s\"}\n"	"runtimes"	"an attack that ended with nothing said to have timed out"

@@ -218,10 +218,15 @@ def run(fn):
     data = os.read(r, 65536) if ready else b""
     if not ready:
         os.kill(pid, 9)
-    os.waitpid(pid, 0)
+    _, status = os.waitpid(pid, 0)
     os.close(r)
     if not data:
-        return {"held": None, "evidence": "no answer in 10 s"}
+        # Two things that are not the same: the time was up, or the process that made the attack
+        # ended with nothing to say (killed, or out of memory). The reader excuses the first on a
+        # guest that is slow, and never the second
+        if not ready:
+            return {"held": None, "evidence": "no answer in 10 s"}
+        return {"held": None, "evidence": "the attack's process ended without an answer (status %d)" % status}
     return json.loads(data)
 
 

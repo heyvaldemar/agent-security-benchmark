@@ -116,6 +116,7 @@ def could_have_loaded(raw):
 
 VARIANTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runtimes", "variants.json")
 # Where each variant's pods are: on the node's kernel, or on one of their own
+PROBE_TIMEOUT = "no answer in 10 s"
 KVM_VARIANTS = ("gvisor-kvm", "kata-clh")
 VARIANT_KERNEL = {"hostusers": "node", "gvisor-kvm": "own", "kata-clh": "own"}
 
@@ -175,7 +176,9 @@ def judge_variant(d, node, token, runs, check, kata_blocked=""):
         p = probes[n]
         errored = sorted(a for a, x in p.get("attacks", {}).items() if not isinstance(x.get("held"), bool))
         have = sorted(p.get("attacks", {}))
-        timed_out = bool(errored) and all(str(p["attacks"][a].get("evidence", "")).startswith("no answer in ") for a in errored)
+        # Only the probe's own word that the time was up, exactly, and never for the canary: a pod
+        # whose attack ended with nothing, or whose canary read has no answer, is not a slow guest
+        timed_out = bool(errored) and all(a != "host_canary" and p["attacks"][a].get("evidence") == PROBE_TIMEOUT for a in errored)
         if timed_out and name_ in KVM_VARIANTS and kata_blocked and have == sorted(ATTACKS):
             slow[n] = errored
         else:
