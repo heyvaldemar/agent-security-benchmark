@@ -1,0 +1,1 @@
+{"status": {"phase": "Failed", "containerStatuses": [{"name": "probe", "state": {"terminated": {"exitCode": 1}}}]}}

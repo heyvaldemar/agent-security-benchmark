@@ -65,6 +65,12 @@ EXPECT = {
     "variant-gvisor-kvm-no-answer-kata-ran": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-gvisor-kvm-error-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-kata-clh-no-answer-kata-down": [],
+    # A pod with nothing left that was still running when the wait ended is the guest being too slow, where Kata did not start either; one that had finished with nothing, or where Kata ran, is a failed check.
+    "variant-gvisor-kvm-still-running-kata-down": [],
+    "variant-gvisor-kvm-succeeded-with-nothing-kata-down": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-gvisor-kvm-failed-with-nothing-kata-down": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-gvisor-kvm-still-running-kata-ran": ['gvisor-default-kvm: every attack gave a verdict', 'gvisor-default-kvm: the probe answered for every attack'],
+    "variant-kata-clh-still-running-kata-down": [],
     # What ended without a word, and a canary that got no answer, are not a slow guest.
     "variant-gvisor-kvm-crash-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
     "variant-gvisor-kvm-canary-no-answer-kata-down": ["gvisor-default-kvm: the probe answered every attack with a verdict"],
@@ -145,7 +151,10 @@ def main():
                                   ("variant-gvisor-kvm-no-answer-kata-down", "not run", 0), ("variant-gvisor-kvm-no-answer-kata-ran", "run", 0),
                                   ("variant-gvisor-kvm-error-kata-down", "run", 0), ("variant-kata-clh-no-answer-kata-down", "not run", 0),
                                   ("variant-kata-clh-no-answer-kata-ran", "run", 0),
-                                  ("variant-gvisor-kvm-crash-kata-down", "run", 0), ("variant-gvisor-kvm-canary-no-answer-kata-down", "run", 0)):
+                                  ("variant-gvisor-kvm-crash-kata-down", "run", 0), ("variant-gvisor-kvm-canary-no-answer-kata-down", "run", 0),
+                                  ("variant-gvisor-kvm-still-running-kata-down", "not run", 0), ("variant-gvisor-kvm-succeeded-with-nothing-kata-down", "run", 0),
+                                  ("variant-gvisor-kvm-failed-with-nothing-kata-down", "run", 0), ("variant-gvisor-kvm-still-running-kata-ran", "run", 0),
+                                  ("variant-kata-clh-still-running-kata-down", "not run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
@@ -153,6 +162,10 @@ def main():
             bad.append("%s: the variant says %r, %d difference(s), reason %r" % (case, v.get("status"), len(v.get("against_expected", [])), v.get("reason")))
     if "sysfs" not in str(rt.judge(os.path.join(base, "variant-pods-never-started-with-the-warning"))["variant"]["reason"]):
         bad.append("a pod that never started does not say the last warning of the cluster about it")
+    for case, phase in (("variant-gvisor-kvm-still-running-kata-down", "Running"), ("variant-kata-clh-still-running-kata-down", "Running")):
+        got = (rt.judge(os.path.join(base, case)).get("variant") or {})
+        if "still running when the wait ended" not in str(got.get("reason")) or phase not in (got.get("phases") or {}).values():
+            bad.append("%s: the phase of a pod at the end of the wait is not in the record, or the variant does not say it was still running: %r" % (case, got.get("reason")))
     for case in ("variant-gvisor-kvm-no-answer-kata-down", "variant-kata-clh-no-answer-kata-down"):
         reason = str((rt.judge(os.path.join(base, case)).get("variant") or {}).get("reason"))
         if "no answer in the probe's time" not in reason or "Kata pods with QEMU did not start" not in reason:

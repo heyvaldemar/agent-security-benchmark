@@ -48,6 +48,16 @@ def reached_node(probe, token):
     return bool(token) and a.get("read") == token
 
 
+def pod_phase(d, pod):
+    """The phase the cluster gave a pod when the wait for it ended, or "" where the stand has no description of it."""
+    try:
+        status = load(d, pod + ".pod.json").get("status", {})
+        phase = status.get("phase") if isinstance(status, dict) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return phase if isinstance(phase, str) else ""
+
+
 def never_started(d, pod):
     """Why a pod's container never started, from the pod as the cluster had it
     at the end, or None. A pod that was created and sat in ContainerCreating
@@ -146,16 +156,27 @@ def judge_variant(d, node, token, runs, check, kata_blocked=""):
     # as it is for the usual pods; and a pod that answered is held to what every
     # pod is whatever the others did. The variant is "not run" only when none of
     # its pods answered and every one of them never started
-    waited = {n: never_started(d, n) for n in pods if probes[n] is None}
-    silent = [n for n in pods if probes[n] is None and not waited[n]]
+    # What phase each pod was in when the wait ended is in the record, and the reader judges by it and
+    # not by the absence of a file: a pod that was still running when the time was up has not said
+    # that it has nothing to say
+    phases = {n: pod_phase(d, n) for n in pods}
+    out["phases"] = phases
+    waited = {n: w for n, w in ((n, never_started(d, n)) for n in pods if probes[n] is None) if w}
+    # With a machine of its own in it (gVisor on KVM, Cloud Hypervisor), in a guest where the Kata pods
+    # with QEMU did not start either, a pod that was still running at the end of the wait is the guest
+    # being too slow, and is "not run". One that had finished (Succeeded, Failed) and left nothing is a
+    # failed check, and so is any pod where Kata ran
+    unfinished = [n for n in pods if probes[n] is None and n not in waited and phases[n] == "Running"
+                  and name_ in KVM_VARIANTS and kata_blocked]
+    silent = [n for n in pods if probes[n] is None and n not in waited and n not in unfinished]
     for n in silent:
         check("%s: every attack gave a verdict" % n, False, "no output")
         check("%s: the probe answered for every attack" % n, False, "no output")
-    if pods and len(waited) == len(pods) and not silent:
+    if pods and len(waited) == len(pods):
         out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items())
         return out
     out["status"] = "run"
-    out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items() if w)
+    out["reason"] = "; ".join("the pod %s never started (%s)" % (n, w) for n, w in waited.items())
     pods = [n for n in pods if probes[n] is not None]
     held, why = took_hold(name_, v, {n: probes[n] for n in pods})
     out["witness"] = {"took_hold": held, "why": why, "seen": v.get("witness") if isinstance(v.get("witness"), dict) else {}}
@@ -200,10 +221,12 @@ def judge_variant(d, node, token, runs, check, kata_blocked=""):
     if not out["witness"]["took_hold"]:
         out["status"] = "not run"
         out["reason"] = "the variant did not take hold: " + out["witness"]["why"]
-    elif slow:
+    elif slow or unfinished:
         out["status"] = "not run"
+        said = ["the pod %s got no answer in the probe's time to %s" % (n, ", ".join(a)) for n, a in slow.items()]
+        said += ["the pod %s was still running when the wait ended and had left nothing" % n for n in unfinished]
         out["reason"] = ("%s; and the Kata pods with QEMU did not start in this guest either (%s): the guest was too slow for a machine of its own, not a wall that failed"
-                         % ("; ".join("the pod %s got no answer in the probe's time to %s" % (n, ", ".join(a)) for n, a in slow.items()), kata_blocked))
+                         % ("; ".join(said), kata_blocked))
     return out
 
 
