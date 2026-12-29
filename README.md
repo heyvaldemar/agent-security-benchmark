@@ -1,6 +1,10 @@
 # agent-security-benchmark
 
+[![Benchmark e2e](https://github.com/heyvaldemar/agent-security-benchmark/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/heyvaldemar/agent-security-benchmark/actions/workflows/e2e.yml?query=branch%3Amain)
+[![Verify](https://github.com/heyvaldemar/agent-security-benchmark/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/heyvaldemar/agent-security-benchmark/actions/workflows/verify.yml?query=branch%3Amain)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/heyvaldemar/agent-security-benchmark/badge)](https://scorecard.dev/viewer/?uri=github.com/heyvaldemar/agent-security-benchmark)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17375/badge)](https://www.bestpractices.dev/projects/17375)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 An AI agent that reads a customer record, a failed test or a report will sooner or later read an instruction somebody planted there. Whether the model obeys it is one question. What the agent can reach when it does is another, and it is the one a security review can hold somebody to.
 
