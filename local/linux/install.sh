@@ -7,6 +7,9 @@
 #   install.sh --plan    print the plan and stop
 #   install.sh --remove  stop the timer and take the two units away. The
 #                        records, the image and the logs stay
+#   install.sh --auto-queue     install, and turn AUTO_UPDATE on: the runner
+#                               brings this checkout forward by itself (ADR 7)
+#   install.sh --no-auto-queue  turn it off, and nothing else
 #
 # It does not run as root and does not ask for it. What needs root is one
 # package command, which it prints when a program is missing, for the owner to
@@ -22,10 +25,37 @@ NEEDS="qemu-system-x86_64 qemu-img slirp4netns nft unshare setpriv ip git python
 # Where some distributions keep nft, and a user's own PATH does not look.
 PATH="$PATH:/usr/sbin:/sbin"
 mode="${1:-install}"
-case "$mode" in install | --plan | --remove) ;; *) echo "usage: install.sh [--plan | --remove]" >&2; exit 2 ;; esac
+auto=""
+case "$mode" in
+  install | --plan | --remove) ;;
+  --auto-queue) mode=install auto=on ;;
+  --no-auto-queue) auto=off ;;
+  *) echo "usage: install.sh [--plan | --remove | --auto-queue | --no-auto-queue]" >&2; exit 2 ;;
+esac
+# The user's own settings, where asb-night.service reads them
+CONF="$HOME/.config/agent-security-benchmark/linux.conf"
+# set_auto VALUE: one AUTO_UPDATE line in it, or none. Every other line stays
+set_auto() {
+  mkdir -p "$(dirname "$CONF")"
+  (
+    umask 077
+    # awk ends every line it prints, the last one too: a file edited by hand may not, and
+    # a line added after it would be joined to it
+    { [ ! -f "$CONF" ] || awk '!/^[[:space:]]*AUTO_UPDATE=/' "$CONF"; [ -z "$1" ] || echo "AUTO_UPDATE=$1"; } >"$CONF.new"
+  )
+  mv "$CONF.new" "$CONF"
+  # Read back before anything is said of it
+  [ -z "$1" ] || grep -qx "AUTO_UPDATE=$1" "$CONF" || { echo "AUTO_UPDATE=$1 is not in $CONF: nothing is turned on" >&2; exit 1; }
+}
 
 [ "$(id -u)" != 0 ] || { echo "not as root: the timer and the guest are the user's own" >&2; exit 1; }
 [[ "$ROOT" =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "the checkout's path has a character a unit file would read as its own: $ROOT" >&2; exit 1; }
+
+if [ "$auto" = off ]; then
+  set_auto ""
+  echo "AUTO_UPDATE is off: this machine runs the commit that is checked out, and nothing moves it"
+  exit 0
+fi
 
 if [ "$mode" = --remove ]; then
   systemctl --user disable --now asb-night.timer 2>/dev/null || true
@@ -107,4 +137,17 @@ for u in asb-night.service asb-night.timer; do
 done
 [ "$changed" = no ] || systemctl --user daemon-reload
 systemctl --user enable --now asb-night.timer
+if [ "$auto" = on ]; then
+  set_auto 1
+  cat <<EOF
+AUTO_UPDATE is on, in $CONF. From now on, without you:
+  code    from the branch main of https://github.com/heyvaldemar/agent-security-benchmark, into $ROOT
+  when    between units, only as a fast-forward, only to a commit whose push checks are green
+  images  what that commit's local/linux/guest.lock pins and is not here, each kept only by its sha256
+  it runs on this machine as $(id -un), and nobody here has read it first
+  not     no package is installed and no unit file written: such a change still needs install.sh by hand
+To turn it off: $HERE/install.sh --no-auto-queue
+EOF
+  [ "$(git -C "$ROOT" symbolic-ref --short -q HEAD)" = main ] || echo "note: $ROOT is not on main, and nothing moves it until it is"
+fi
 echo "done. What the last start said: $STATE/linux/status.json"
