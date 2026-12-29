@@ -895,6 +895,12 @@ for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox o
              "drive=disk,serial=asb-disk,bootindex=1 "):
     if must not in qemu:
         fail("run.sh: the guest is started without %s" % must)
+# A rocky guest has a video card, without which its boot loader resets it; no other guest has one
+card = re.search(r'^  card=\(\)\n  case "\$name" in .*esac$', runner, re.M)
+for image, wanted in (("rocky-9", "-vga std"), ("ubuntu-24.04", "")):
+    got = card and subprocess.run(["bash", "-c", 'name=%s\n%s\necho ${card[@]+"${card[@]}"}' % (image, card.group(0))], capture_output=True, text=True).stdout.strip()
+    if got != wanted or '${card[@]+"${card[@]}"}' not in qemu:
+        fail("run.sh: the guest of %s is started with the video card %r, wanted %r" % (image, got, wanted))
 inside = code(read("local", "linux", "guest.sh"))
 ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", "firewall_tool_by_the_lock ||", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
          '" no_second_layer', "nobody_private_answers at-the-end")

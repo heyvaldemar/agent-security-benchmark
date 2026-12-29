@@ -194,8 +194,13 @@ guest() {
   # serial console is qemu's standard output, and keep() is its reader.
   # bootindex: four disks are plugged in, the firmware tries one, and it has
   # to be the one with a system on it.
+  # A rocky image's boot loader resets the guest when there is no video BIOS;
+  # the others start without a card, as their records were taken.
+  local card
+  card=()
+  case "$name" in rocky-*) card=(-vga std) ;; esac
   setsid bash "$HERE/wall.sh" "$GUEST" "$ports" qemu-system-x86_64 \
-    -name asb-guest -nodefaults -no-user-config -no-reboot -display none \
+    -name asb-guest -nodefaults -no-user-config -no-reboot -display none ${card[@]+"${card[@]}"} \
     -machine q35,accel=kvm -cpu host,model-id=guest -smp "$GUEST_CPUS" -m "${GUEST_MEM_GIB}G" \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
     -chardev stdio,id=console,signal=off -serial chardev:console -device virtio-rng-pci \

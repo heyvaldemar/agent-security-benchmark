@@ -213,29 +213,11 @@ jobs:
           # From the unit's first step on: the boot before it and the
           # power-off after it are systemd's words, and there are more of them.
           # A guest that died before its first step has no such line, and must not be
-          # silent: then the end of everything it said, and if it said nothing, the image
-          # booted once more with no network, with the firmware's log and the CPU's
-          # resets, without a video card and with one.
+          # silent: then the end of everything it said.
           for d in ~/.local/state/agent-security-benchmark/linux/logs/*/; do
             if ! tr -d '\r' < "$d/console.log" | grep -q '^== '; then
               echo "no step of the guest on the console ($(wc -c < "$d/console.log") bytes):"
               tr -d '\r' < "$d/console.log" | tail -n 200
-              if [ ! -s "$d/console.log" ]; then
-                image="$HOME/.local/state/agent-security-benchmark/linux/image/$(python3 -I local/linux/night.py image "$BOUNDARY" "$MODEL").img"
-                for card in none std; do
-                  rm -f fw.log serial.log cpu.log
-                  rc=0
-                  timeout 90 qemu-system-x86_64 -nodefaults -no-user-config -no-reboot -display none -snapshot -nic none \
-                    -machine q35,accel=kvm -cpu host -smp 2 -m 4G -vga "$card" \
-                    -chardev file,id=fw,path=fw.log -device isa-debugcon,iobase=0x402,chardev=fw \
-                    -serial file:serial.log -d cpu_reset,guest_errors -D cpu.log \
-                    -drive "if=none,id=disk,file=$image,format=qcow2" -device virtio-blk-pci,drive=disk,bootindex=1 || rc=$?
-                  echo "== video card $card: qemu ended with $rc after ${SECONDS}s of the step"
-                  echo "-- the firmware"; tail -n 15 fw.log
-                  echo "-- the serial console"; tr -d '\r' < serial.log | head -n 20; echo ...; tr -d '\r' < serial.log | tail -n 40
-                  echo "-- the last reset"; grep -c '^CPU Reset' cpu.log; tail -n 30 cpu.log
-                done
-              fi
             fi
             cat "$d/results/steps.tsv" || true
             tr -d '\r' < "$d/console.log" | awk '/^== /{on=1} on && !/ (Stopp|Unmount|Reached target|Removed slice|Closed)/' | tail -n 300 || true

@@ -445,6 +445,7 @@
 "local/linux/update.py"	"if git(root, \"status\", \"--porcelain\", \"--untracked-files=no\").stdout.strip():"	"if False:"	"linux"	"a checkout with changes of its own moved under them"
 "local/linux/update.py"	"ok=(0, 1)).stdout.strip() != \"main\":"	"ok=(0, 1)).stdout.strip() == \"\":"	"linux"	"another branch of the owner's moved to main"
 "local/linux/run.sh"	"auto=\"${AUTO_UPDATE:-0}\"\n"	"auto=\"${AUTO_UPDATE:-1}\" AUTO_UPDATE=\"${AUTO_UPDATE:-1}\"\n"	"linux"	"a machine that updates itself without its owner saying so"
+"local/linux/run.sh"	"rocky-*) card=(-vga std) ;;"	"rocky-*) card=() ;;"	"linux"	"a rocky guest without a video card"
 "local/linux/update.py"	"+ held:"	":"	"linux"	"a failure a person dispatched forgotten"
 "local/linux/guest.sh"	" --disablerepo='*'"	""	"linux"	"a package of the Rocky guest taken from a repository by name"
 "local/linux/guest.sh"	"rocky-*) GUEST_USER=rocky ;;"	"rocky-*) GUEST_USER=ubuntu ;;"	"linux"	"a Rocky guest whose legs run as a user it has not"
