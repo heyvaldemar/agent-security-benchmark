@@ -15,6 +15,9 @@
 #        row of that guest differs from the others in both the kernel and
 #        these (the table of the runtimes leg says so). bzip2 unpacks gVisor's bundle; the runner has it and the
 #        cloud image does not
+# rpm    the same for the image rocky-9 (Rocky Linux 9, of the RHEL 9 family),
+#        from Rocky's vault, which is not rewritten, and Docker's own repository.
+#        Installed from these files alone, with every repository of the guest off
 #
 # kind  name  url  sha256
 image ubuntu-24.04 https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
@@ -35,3 +38,17 @@ deb ubuntu-26.04/docker-ce-cli https://download.docker.com/linux/ubuntu/dists/re
 deb ubuntu-26.04/docker-ce https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce_29.10.0-1~ubuntu.26.04~resolute_amd64.deb 87579a4872fa4e5a7d094d2f2137ac83422e3e87477d670c1b90c553678bd94c
 deb ubuntu-26.04/docker-buildx-plugin https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.26.04~resolute_amd64.deb 969bbbb85df032d7a3f79153e009fb42ad1e659fafcc2d15a8f73420bbde78a4
 deb ubuntu-26.04/bzip2 https://launchpad.net/ubuntu/+archive/primary/+files/bzip2_1.0.8-6ubuntu0.1_amd64.deb 2b17376f006d03c59e90ff1172ee8e1939d42e6df588d522aae070c462540fa4
+image rocky-9 https://dl.rockylinux.org/vault/rocky/9.8/images/x86_64/Rocky-9-GenericCloud-Base-9.8-20260525.0.x86_64.qcow2 92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8
+rpm rocky-9/libnfnetlink https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/l/libnfnetlink-1.0.1-23.el9_5.x86_64.rpm 1ed133b3c950dc1827b7b6139dbe29a59c351679a9a40dcb2c4114e76b810d34
+rpm rocky-9/libnetfilter_conntrack https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/l/libnetfilter_conntrack-1.0.9-1.el9.x86_64.rpm 162fdb1bfe7217bd77f06c19ccf45b274136b434101838ddcafff638fd83cf62
+rpm rocky-9/libnftnl https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/l/libnftnl-1.2.6-4.el9_4.x86_64.rpm 53eb14c0ee34f68341db9a096520b4f86b554a109a28f1c9154b07331d8ce3c0
+rpm rocky-9/iptables-libs https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/i/iptables-libs-1.8.10-11.el9_5.x86_64.rpm 3d9571eeda3a537660d7955bec839c59ec48a59423f49b23e52972a859fceda3
+rpm rocky-9/iptables-nft https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/i/iptables-nft-1.8.10-11.el9_5.x86_64.rpm 6934590699b76caf0403253766510d397d2314cdec13e10c54b38f7d3d79e112
+rpm rocky-9/nftables https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/n/nftables-1.0.9-9.el9_8.x86_64.rpm a09d489f6e6f3a4c7724377264b04245476f1f12132632b995bb765f2d104e99
+rpm rocky-9/container-selinux https://dl.rockylinux.org/vault/rocky/9.8/AppStream/x86_64/os/Packages/c/container-selinux-2.245.0-1.el9.noarch.rpm 59a415e878fbd61b317a6cda5ec7aac07fa215cd1b11356b974ac28e6dc27dc7
+rpm rocky-9/containerd.io https://download.docker.com/linux/rhel/9/x86_64/stable/Packages/containerd.io-1.7.29-1.el9.x86_64.rpm 335fb558f11e6e99ac0da087e9d0a9e26e7dc9508ace1bce90729f2d6dc2ff95
+rpm rocky-9/docker-ce-cli https://download.docker.com/linux/rhel/9/x86_64/stable/Packages/docker-ce-cli-28.0.4-1.el9.x86_64.rpm 4297fd46e7817dcce1e9161a69f36f99b47b39b887dde840a4b7fa122757f327
+rpm rocky-9/docker-ce https://download.docker.com/linux/rhel/9/x86_64/stable/Packages/docker-ce-28.0.4-1.el9.x86_64.rpm 2ba362ad7fdfce5280af1a5e81ac6f793071ed705b095707056a812929a80b2c
+rpm rocky-9/docker-buildx-plugin https://download.docker.com/linux/rhel/9/x86_64/stable/Packages/docker-buildx-plugin-0.39.1-1.el9.x86_64.rpm d2ac9b16e9c87b8104ea09133aec34cea0f540d08c70379f6c61748d3bce5d39
+rpm rocky-9/bzip2-libs https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/b/bzip2-libs-1.0.8-11.el9.x86_64.rpm 5fb0a15f1406a01d120dd468ee90a46fc76c10cecffe4750596e3f734eac4571
+rpm rocky-9/bzip2 https://dl.rockylinux.org/vault/rocky/9.8/BaseOS/x86_64/os/Packages/b/bzip2-1.0.8-11.el9.x86_64.rpm a5b82463463b2e339be3c48a0d66ca28cd076b1a0c248e7f90b8f071701f4cef

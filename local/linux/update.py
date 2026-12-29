@@ -98,22 +98,30 @@ def trusted(r):
     return r["event"] == "push" or (r.get("actor") or {}).get("login") == BOT
 
 
+def well(r):
+    """Whether a run ended well. A skipped or neutral verify has verified nothing."""
+    return r["status"] == "completed" and r["conclusion"] in (("success",) if r["path"] == REQUIRED else WELL)
+
+
 def green(commits, found, code_at):
     """commits newest first, code_at the place of the newest that changes code, or None."""
     order = {sha: i for i, sha in enumerate(commits)}
     newest = {}
-    for r in sorted(found, key=lambda r: (order[r["head_sha"]], -r["id"])):
-        # A person's runs apart from the bot's: theirs holds when it failed, and never
-        # stands for the bot's
-        newest.setdefault((r["path"], r["event"], trusted(r)), r)
-    if not any(path == REQUIRED and theirs and r["head_sha"] == commits[0] for (path, _, theirs), r in newest.items()):
+    for r in sorted(filter(trusted, found), key=lambda r: (order[r["head_sha"]], -r["id"])):
+        newest.setdefault((r["path"], r["event"]), r)
+    if not any(path == REQUIRED and r["head_sha"] == commits[0] for (path, _), r in newest.items()):
         raise Stays("%s has not run on %s" % (os.path.basename(REQUIRED), commits[0][:7]))
-    for (path, _, _), r in sorted(newest.items()):
+    # A run a person dispatched that did not end well holds too, until a success that
+    # counts, of the same workflow, is made after it on its commit or a later one
+    held = [r for r in found if not trusted(r) and not well(r) and not any(
+        t["path"] == r["path"] and trusted(t) and t["conclusion"] == "success" and t["id"] > r["id"]
+        and order[t["head_sha"]] <= order[r["head_sha"]] for t in found)]
+    for r in sorted(newest.values(), key=lambda r: (r["path"], r["event"])) + held:
+        name = os.path.basename(r["path"])
         if r["status"] != "completed":
-            raise Stays("%s has not ended on %s" % (os.path.basename(path), r["head_sha"][:7]))
-        # A skipped or neutral run has verified nothing
-        if r["conclusion"] not in (("success",) if path == REQUIRED else WELL):
-            raise Stays("%s is %s on %s" % (os.path.basename(path), r["conclusion"], r["head_sha"][:7]))
+            raise Stays("%s has not ended on %s" % (name, r["head_sha"][:7]))
+        if not well(r):
+            raise Stays("%s is %s on %s" % (name, r["conclusion"], r["head_sha"][:7]))
     if code_at is not None and not any(r["path"] == E2E and trusted(r) and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
         raise Stays("no e2e has succeeded on %s or after it" % commits[code_at][:7])
 

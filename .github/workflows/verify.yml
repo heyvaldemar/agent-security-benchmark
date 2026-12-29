@@ -35,6 +35,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Seconds, before anything else: the run of every plant is the last step
+      - name: Every plant still has the text it breaks
+        run: python3 tests/static/plant_violations.py --anchors
+
       - name: Read the pinned CI images
         run: grep -E '^[A-Z_]+=' ci-images.pins >> "$GITHUB_ENV"
 

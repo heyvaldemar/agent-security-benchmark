@@ -220,6 +220,14 @@ def main():
     if got != {"runsc_kvm_sandboxes": 2, "clh_sandboxes": 1}:
         bad.append("scripts/witness.py counts %r of what one pod shows as several processes (two gVisor sandboxes, one Cloud Hypervisor wanted)" % got)
     # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
+    # A RHEL 9 family kernel's table says that SELinux was not measured, and no other table does
+    spec = importlib.util.spec_from_file_location("runtimes_table", os.path.join(ROOT, "scripts", "runtimes.py"))
+    reader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reader)
+    for release, said in (("5.14.0-000.el9.x86_64", True), ("5.15.0-000-generic", False)):
+        text = reader.table({"runs": {}, "kata": {"status": "run"}, "node": {"kernel_release": release}})
+        if ("SELinux is not measured" in text) is not said:
+            bad.append("the table of kernel %s %s that SELinux was not measured" % (release, "does not say" if said else "says"))
     for name in ("hostusers", "gvisor-kvm", "kata-clh"):
         try:
             manifest = open(os.path.join(ROOT, "runtimes", "variants", name + ".yaml"), encoding="utf-8").read()

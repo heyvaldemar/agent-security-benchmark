@@ -29,6 +29,10 @@
 # runtimes ubuntu-22.04: do the same results hold on the 5.15 kernel
 # runtimes ubuntu-26.04: do the same results hold on the 7.0 kernel; also Docker 29.10.0 and
 #   containerd 2.2.2, which is the only Docker 26.04 has
+# runtimes rocky-9: what does a pod reach on a kernel of the RHEL 9 family, where
+#   the version 5.14 does not say what was brought back from later kernels and what
+#   is switched off (io_uring, kernel TLS, user namespaces)? The image is Rocky
+#   Linux 9, not RHEL, which was not measured; SELinux is not measured (ADR 7)
 #
 # IMAGE-with-VARIANT asks one more question of the same attacks, by pods of its own
 # in the same run beside the usual ones (runtimes/variants/); what each is
@@ -44,6 +48,7 @@ sandbox	standins	none	90
 runtimes	none	none	60
 runtimes	ubuntu-22.04	none	60
 runtimes	ubuntu-26.04	none	60
+runtimes	rocky-9	none	75
 # not queued: its pods did not make a sandbox in CI ("error mounting sysfs"), and the cause is
 #   not found. The line comes back when the answer of the stand's question to the node names a cause
 #   and the pods come up (sysfs-probe.txt in the run's artifacts):

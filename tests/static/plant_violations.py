@@ -2,6 +2,7 @@
 """Every static check, shown the violation it exists for, has to fail.
 
     tests/static/plant_violations.py
+    tests/static/plant_violations.py --anchors    only: is each plant's text still there
 
 A check that cannot fail is not a check. Each line of tests/static/plants.tsv
 names a file, a piece of it, its replacement, and the check in
@@ -53,6 +54,18 @@ def unplanted():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def stale(plants, root=ROOT):
+    """The plants whose text is no longer in its file, told in seconds and before any
+    check runs: a stale plant proves nothing, and the full run says so only at its end."""
+    said = []
+    for fname, old, _, check, what in plants:
+        path = os.path.join(root, fname)
+        text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+        if old not in text:
+            said.append("  STALE   %-12s %s: the text it breaks is no longer in %s" % (check, what, fname))
+    return said
+
+
 def one(plant):
     """One plant, in a copy of its own: ("caught" | "missed" | "stale", the lines to print)."""
     fname, old, new, check, what = plant
@@ -81,6 +94,14 @@ def main():
             if line.startswith("#") or not line.strip():
                 continue
             plants.append([json.loads(x) for x in line.rstrip("\n").split("\t")])
+    gone = stale(plants)
+    if gone:
+        print("\n".join(gone))
+        print("%d plants, %d stale: nothing was run" % (len(plants), len(gone)))
+        sys.exit(1)
+    if "--anchors" in sys.argv[1:]:
+        print("%d plants, and the text each breaks is in its file" % len(plants))
+        return
     unplanted()
     # Every plant lives in a copy of its own, so they run side by side, as many as the machine
     # has cores (PLANT_JOBS says otherwise), and each result is printed as it comes, flushed:

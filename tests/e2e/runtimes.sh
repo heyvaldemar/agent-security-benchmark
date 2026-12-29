@@ -81,7 +81,7 @@ runc_version="$(docker exec "$node" runc --version 2>/dev/null | awk 'NR==1 {pri
 # releases would otherwise take for the kernel's (userns_mount): a name and its
 # value, or "absent" where this kernel has no such setting
 : > "$OUT/sysctl.txt"
-for key in kernel/apparmor_restrict_unprivileged_userns kernel/apparmor_restrict_unprivileged_unconfined kernel/unprivileged_userns_clone user/max_user_namespaces; do
+for key in kernel/apparmor_restrict_unprivileged_userns kernel/apparmor_restrict_unprivileged_unconfined kernel/unprivileged_userns_clone user/max_user_namespaces kernel/io_uring_disabled; do
   # "absent" only where the node says there is no such setting, and "unread"
   # where there is one and reading it failed: they are not the same answer
   if docker exec "$node" test -e "/proc/sys/$key" 2>/dev/null; then

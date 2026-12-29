@@ -25,6 +25,8 @@ RESULTS=/results
 # The guest's own card's resolver, the one private address a second layer has
 # to leave open.
 RESOLVER=10.0.2.3
+# The image's own user
+case "$IMAGE" in rocky-*) GUEST_USER=rocky ;; *) GUEST_USER=ubuntu ;; esac
 
 # step NAME COMMAND...: the command, its seconds and its exit code, for the
 # record's facts.
@@ -72,21 +74,45 @@ no_second_layer() {
   card="$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
   iptables -t mangle -D POSTROUTING -o "$card" -j ASB && iptables -t mangle -F ASB && iptables -t mangle -X ASB
 }
-quiet() { systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service; }
-docker_by_the_lock() {
-  local kind name url want got dir=/var/cache/asb files=()
+quiet() {
+  case "$IMAGE" in
+    rocky-*) systemctl stop dnf-makecache.timer ;;
+    *) systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service ;;
+  esac
+}
+# by_the_lock PATTERN: the packages of this guest's image whose names match, each
+# file refused unless its sha256 is the pinned one, installed from those files alone.
+# Nothing comes from a repository the guest has: dnf has every one of them off
+by_the_lock() {
+  local kind name url want got form=deb dir=/var/cache/asb files=()
+  case "$IMAGE" in rocky-*) form=rpm ;; esac
   mkdir -p "$dir"
   while read -r kind name url want; do
     # The packages of this guest's image only: IMAGE/package
-    [ "$kind" = deb ] && [ "${name%%/*}" = "$IMAGE" ] || continue
+    [ "$kind" = "$form" ] && [ "${name%%/*}" = "$IMAGE" ] || continue
     name="${name#*/}"
-    curl -fsSL --retry 5 --retry-all-errors -o "$dir/$name.deb" "$url" || return 1
-    got="$(sha256sum "$dir/$name.deb" | cut -d' ' -f1)"
-    [ "$got" = "$want" ] || { echo "$name.deb is $got; guest.lock pins $want"; return 1; }
-    files+=("$dir/$name.deb")
+    # shellcheck disable=SC2254  # a pattern, on purpose
+    case "$name" in $1) ;; *) continue ;; esac
+    curl -fsSL --retry 5 --retry-all-errors -o "$dir/$name.$form" "$url" || return 1
+    got="$(sha256sum "$dir/$name.$form" | cut -d' ' -f1)"
+    [ "$got" = "$want" ] || { echo "$name.$form is $got; guest.lock pins $want"; return 1; }
+    files+=("$dir/$name.$form")
   done <"$ROOT/local/linux/guest.lock"
-  DEBIAN_FRONTEND=noninteractive dpkg -i "${files[@]}" >/dev/null || return 1
-  usermod -aG docker ubuntu
+  [ ${#files[@]} -gt 0 ] || { echo "guest.lock has no $form of $IMAGE for $1"; return 1; }
+  if [ "$form" = rpm ]; then
+    dnf install -y -q --disablerepo='*' --setopt=install_weak_deps=False "${files[@]}" >/dev/null
+  else
+    DEBIAN_FRONTEND=noninteractive dpkg -i "${files[@]}" >/dev/null
+  fi
+}
+# Rocky's cloud image has no iptables, and the second layer is made of it
+firewall_tool_by_the_lock() {
+  case "$IMAGE" in rocky-*) by_the_lock '*ipt*|libnf*|libnftnl|nftables' ;; esac
+}
+docker_by_the_lock() {
+  by_the_lock '*' || return 1
+  case "$IMAGE" in rocky-*) systemctl start docker || return 1 ;; esac
+  usermod -aG docker "$GUEST_USER"
   docker version --format 'docker {{.Server.Version}}'
 }
 # What a runner's image sets for the kubelets inside kind's nodes.
@@ -108,7 +134,7 @@ def said(*argv):
 kib = int(re.search(r"MemTotal:\s+(\d+)", open("/proc/meminfo").read()).group(1))
 steps = [dict(zip(("seconds", "exit", "step"), (int(s), int(e), n))) for s, e, n in (l.split("\t") for l in lines("steps.tsv"))]
 json.dump({"kernel": os.uname().release, "cpus": os.cpu_count(), "memory_gib": round(kib / 1048576), "kvm": os.path.exists("/dev/kvm"),
-           "docker": said("docker", "version", "--format", "{{.Server.Version}}"), "swap_lines": len(open("/proc/swaps").readlines()) - 1,
+           "docker": said("docker", "version", "--format", "{{.Server.Version}}"), "selinux": said("sh", "-c", "command -v getenforce >/dev/null && getenforce || true"), "swap_lines": len(open("/proc/swaps").readlines()) - 1,
            "model_threads": int(threads), "model_memory_limit": memory,
            "own_rules": {w: (lines("own-rules-" + w) or [None])[0] for w in ("at-the-start", "at-the-end")}, "steps": steps},
           open(os.path.join(out, "facts.json"), "w"), indent=1)
@@ -124,13 +150,14 @@ as_root() {
   trap hand_over EXIT
   step "a public address answers (control)" somebody_public_answers || return 1
   step "no private address does, with no rule of the guest's own" nobody_private_answers at-the-start "${WALL_PORTS% *}" || return 1
+  step "iptables, by guest.lock, where the image has none" firewall_tool_by_the_lock || return 1
   step "a second layer, on the guest's own card" second_layer || return 1
   step "nothing updates itself during a unit" quiet
   step "Docker and bzip2, by guest.lock" docker_by_the_lock || return 1
   step "no swap, as the sandbox's own run requires" swapoff -a || return 1
   step "the limits a runner has" limits
-  chown -R ubuntu:ubuntu "$ROOT" "$RESULTS"
-  sudo -u ubuntu -H bash "$ROOT/local/linux/guest.sh" legs
+  chown -R "$GUEST_USER:$GUEST_USER" "$ROOT" "$RESULTS"
+  sudo -u "$GUEST_USER" -H bash "$ROOT/local/linux/guest.sh" legs
   step "the second layer goes" no_second_layer
   step "and still no private address answers" nobody_private_answers at-the-end "${WALL_PORTS#* }"
 }
@@ -187,7 +214,7 @@ legs() {
   export PATH="$ROOT/.cache/bin:$PATH"
   step "the releases, verified as a stranger would" ./scripts/sources.sh sandbox flagship || return 1
   case "$BOUNDARY $MODEL" in
-    "runtimes none" | "runtimes ubuntu-"*) kernel_attacks ;;
+    "runtimes none" | "runtimes ubuntu-"* | "runtimes rocky-"*) kernel_attacks ;;
     "sandbox standins") calibration ;;
     sandbox\ *) calibration && through_sandbox ;;
     cypress\ *) calibration && through_cypress ;;

@@ -847,7 +847,7 @@ if "agent-security-benchmark-records" not in workflow:
 
 # --- the guest ---------------------------------------------------------------
 lock = [l.split() for l in read("local", "linux", "guest.lock").splitlines() if l.strip() and not l.startswith("#")]
-if {l[0] for l in lock} != {"image", "deb"}:
+if {l[0] for l in lock} != {"image", "deb", "rpm"}:
     fail("guest.lock: images and packages, and nothing else, belong in it")
 lock_images = [l[1] for l in lock if l[0] == "image"]
 if len(set(lock_images)) != len(lock_images) or night.DEFAULT_IMAGE not in lock_images:
@@ -856,13 +856,25 @@ for l in lock:
     if len(l) != 4 or not l[2].startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", l[3]) or re.search(r"/(current|release|latest)/", l[2]):
         fail("guest.lock: %s is not one file by its sha256" % l[1])
 for image in lock_images:
-    names = sorted(l[1].split("/", 1)[1] for l in lock if l[0] == "deb" and l[1].startswith(image + "/"))
-    if names != ["bzip2", "containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"]:
+    form = "rpm" if image.startswith("rocky-") else "deb"
+    names = sorted(l[1].split("/", 1)[1] for l in lock if l[0] != "image" and l[1].startswith(image + "/"))
+    wanted_names = {"bzip2", "containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"}
+    if form == "rpm":
+        # what Rocky's cloud image lacks of what these ask for
+        wanted_names |= {"bzip2-libs", "container-selinux", "iptables-libs", "iptables-nft", "libnetfilter_conntrack", "libnfnetlink", "libnftnl", "nftables"}
+    if names != sorted(wanted_names):
         fail("guest.lock: the guest of %s has the packages %s" % (image, names))
-if any(l[0] == "deb" and l[1].split("/")[0] not in lock_images for l in lock):
+    if any(l[0] != form for l in lock if l[0] != "image" and l[1].startswith(image + "/")):
+        fail("guest.lock: the guest of %s has a package of another form than %s" % (image, form))
+if any(l[0] != "image" and l[1].split("/")[0] not in lock_images for l in lock):
     fail("guest.lock: a package of an image that is not in it")
-if '[ "${name%%/*}" = "$IMAGE" ]' not in read("local", "linux", "guest.sh"):
+guest_text = read("local", "linux", "guest.sh")
+if '[ "${name%%/*}" = "$IMAGE" ]' not in guest_text:
     fail("guest.sh: a guest installs the packages of every image, not its own")
+if "--disablerepo='*'" not in guest_text:
+    fail("guest.sh: dnf may take a package from a repository by its name")
+if 'case "$IMAGE" in rocky-*) GUEST_USER=rocky ;; *) GUEST_USER=ubuntu ;; esac' not in guest_text:
+    fail("guest.sh: the legs do not run as the image's own user")
 for want in night.images(night.QUEUE):
     if want not in lock_images:
         fail("queue.tsv: it names the image %s and guest.lock pins none" % want)
@@ -884,7 +896,7 @@ for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox o
     if must not in qemu:
         fail("run.sh: the guest is started without %s" % must)
 inside = code(read("local", "linux", "guest.sh"))
-ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
+ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", "firewall_tool_by_the_lock ||", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
          '" no_second_layer', "nobody_private_answers at-the-end")
 at = [inside.find(x) for x in ORDER]
 if -1 in at or at != sorted(at):
@@ -1472,6 +1484,10 @@ answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), 
 updated("a failure a person dispatched still holds", checkout("handred", first), "stays e2e.yml is failure")
 answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", number=6), sent(second, "e2e", number=7, by="someone"), ran(first, number=0)])
 updated("a person's success does not hide the bot's failure", checkout("handhides", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "e2e", "failure", number=7, by="someone"), sent(second, "e2e", number=8, by="someone"), ran(first, number=0)])
+updated("a person's success does not clear a person's failure", checkout("handclear", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", number=6, by="someone"), sent(second, "e2e", number=7), ran(first, number=0)])
+updated("the bot's later success clears a person's failure", checkout("botclears", first), "updated", third)
 # a checkout that stands on such a commit has no push run of its own, and a page is full of older runs
 old_runs = [ran("0" * 40, number=n, at="2000-01-01T00:00:00Z") for n in range(100)]
 answers_are([ran(third)] + old_runs)

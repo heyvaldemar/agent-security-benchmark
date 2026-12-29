@@ -85,7 +85,7 @@ STANDINS = "standins"
 # the guest's image, and "none" is the image the leg began with. Each image is
 # a line of guest.lock with its own Docker packages (ADR 7)
 DEFAULT_IMAGE = "ubuntu-24.04"
-RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04")
+RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04", "rocky-9")
 # A variant asks one more question of the same attacks, beside the usual pods in
 # the same run: "ubuntu-24.04-with-hostusers" is the image and the variant. The
 # image has to be named, so that a line is never "the usual one" twice
