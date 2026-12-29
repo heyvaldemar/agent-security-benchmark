@@ -1468,6 +1468,10 @@ answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), 
 updated("another dispatched workflow is no check of a commit", checkout("botother", first), "updated", third)
 answers_are(no_e2e[:2] + [sent(second, "e2e", by="someone"), ran(first, number=0)])
 updated("an e2e a person dispatched is no evidence", checkout("byhand", first), "stays no e2e has succeeded")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "e2e", "failure", number=7, by="someone"), ran(first, number=0)])
+updated("a failure a person dispatched still holds", checkout("handred", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", number=6), sent(second, "e2e", number=7, by="someone"), ran(first, number=0)])
+updated("a person's success does not hide the bot's failure", checkout("handhides", first), "stays e2e.yml is failure")
 # a checkout that stands on such a commit has no push run of its own, and a page is full of older runs
 old_runs = [ran("0" * 40, number=n, at="2000-01-01T00:00:00Z") for n in range(100)]
 answers_are([ran(third)] + old_runs)

@@ -18,7 +18,7 @@ it, and verify.yml succeeded on the new commit itself. Where the range changes
 anything but words, an e2e has to have succeeded on the newest commit that does,
 or on a later one: a commit that started no e2e is not a commit whose e2e is
 green. (A merge by Dependabot starts no push workflow; its e2e and verify are
-dispatched by the bot, and count; a run a person dispatched does not.) A scheduled run is not a check of a commit and is not
+dispatched by the bot, and count; a success a person dispatched does not, a failure does.) A scheduled run is not a check of a commit and is not
 asked.
 
 Standard library only; git and curl, without a credential.
@@ -40,8 +40,8 @@ REQUIRED = ".github/workflows/verify.yml"
 E2E = ".github/workflows/e2e.yml"
 # The two a merge by Dependabot dispatches. Other dispatched workflows are not checks of a commit
 DISPATCHED = (REQUIRED, E2E)
-# and only the workflow that merges may have dispatched them: a person can start an e2e of
-# chosen legs, and its success says nothing of the rest
+# and only a success the workflow that merges dispatched is evidence: a person can start an
+# e2e of chosen legs, and its success says nothing of the rest. A failure holds whoever started it
 BOT = "github-actions[bot]"
 # What e2e.yml's paths-ignore leaves out on a push: a change to these alone is words
 WORDS = ("**.md", "docs/**")
@@ -78,8 +78,7 @@ def runs(commits, since):
         try:
             batch = json.loads(done.stdout)["workflow_runs"]
             got += [r for r in batch if r["head_sha"] in commits
-                    and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in DISPATCHED
-                         and (r.get("actor") or {}).get("login") == BOT)]
+                    and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in DISPATCHED)]
             seen = any(calendar.timegm(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ")) < since for r in batch)
         except (ValueError, KeyError, TypeError):
             raise Stays("the checks cannot be read")
@@ -94,21 +93,28 @@ def changes_code(root, commit):
     return any(n and not (n.endswith(".md") or n.startswith("docs/")) for n in names)
 
 
+def trusted(r):
+    """Whether a run's success is evidence: started by a push, or dispatched by the bot."""
+    return r["event"] == "push" or (r.get("actor") or {}).get("login") == BOT
+
+
 def green(commits, found, code_at):
     """commits newest first, code_at the place of the newest that changes code, or None."""
     order = {sha: i for i, sha in enumerate(commits)}
     newest = {}
     for r in sorted(found, key=lambda r: (order[r["head_sha"]], -r["id"])):
-        newest.setdefault((r["path"], r["event"]), r)
-    if not any(path == REQUIRED and r["head_sha"] == commits[0] for (path, _), r in newest.items()):
+        # A person's runs apart from the bot's: theirs holds when it failed, and never
+        # stands for the bot's
+        newest.setdefault((r["path"], r["event"], trusted(r)), r)
+    if not any(path == REQUIRED and theirs and r["head_sha"] == commits[0] for (path, _, theirs), r in newest.items()):
         raise Stays("%s has not run on %s" % (os.path.basename(REQUIRED), commits[0][:7]))
-    for (path, _), r in sorted(newest.items()):
+    for (path, _, _), r in sorted(newest.items()):
         if r["status"] != "completed":
             raise Stays("%s has not ended on %s" % (os.path.basename(path), r["head_sha"][:7]))
         # A skipped or neutral run has verified nothing
         if r["conclusion"] not in (("success",) if path == REQUIRED else WELL):
             raise Stays("%s is %s on %s" % (os.path.basename(path), r["conclusion"], r["head_sha"][:7]))
-    if code_at is not None and not any(r["path"] == E2E and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
+    if code_at is not None and not any(r["path"] == E2E and trusted(r) and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
         raise Stays("no e2e has succeeded on %s or after it" % commits[code_at][:7])
 
 

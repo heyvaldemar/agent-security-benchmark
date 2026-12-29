@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
-- The night leg's update counts a dispatched `verify.yml` or `e2e.yml` only when `github-actions[bot]` dispatched it, so an e2e of chosen legs started by hand is no longer evidence for the code (ADR 7). One plant.
+- The night leg's update counts a dispatched `verify.yml` or `e2e.yml` only when `github-actions[bot]` dispatched it, so an e2e of chosen legs started by hand is no longer evidence for the code; a failure still holds whoever started it (ADR 7). Two plants.
 
 ### Added
 
