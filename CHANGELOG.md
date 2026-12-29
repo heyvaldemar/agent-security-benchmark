@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Security
 
 - The night leg's update counts a dispatched `verify.yml` or `e2e.yml` only when `github-actions[bot]` dispatched it, so an e2e of chosen legs started by hand is no longer evidence for the code; a failure still holds whoever started it, until a later success that counts (ADR 7). Two plants.
-- Verify says first, in seconds, whether each plant still has the text it breaks (`plant_violations.py --anchors`); before, a stale plant was told of only at the end of the whole run. One plant.
+- Verify says before its long part, in seconds, whether each plant still has the text it breaks (`plant_violations.py --anchors`); before, a stale plant was told of only at the end of the whole run. One plant.
 
 ### Added
 
