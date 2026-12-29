@@ -901,6 +901,18 @@ for image, wanted in (("rocky-9", "-vga std"), ("ubuntu-24.04", "")):
     got = card and subprocess.run(["bash", "-c", 'name=%s\n%s\necho ${card[@]+"${card[@]}"}' % (image, card.group(0))], capture_output=True, text=True).stdout.strip()
     if got != wanted or '${card[@]+"${card[@]}"}' not in qemu:
         fail("run.sh: the guest of %s is started with the video card %r, wanted %r" % (image, got, wanted))
+# The two steps that install by the lock pick what they say they pick: run, over the real lock, with
+# the download, the sum and the install stood in for
+picker = re.search(r"^by_the_lock\(\) \{.*?^\}\n.*?(?=^docker_by_the_lock)", read("local", "linux", "guest.sh"), re.M | re.S).group(0)
+pinned = [line.split() for line in read("local", "linux", "guest.lock").splitlines() if line.startswith("rpm rocky-9/")]
+for call, wanted in (("firewall_tool_by_the_lock", {"libnfnetlink", "libnetfilter_conntrack", "libnftnl", "iptables-libs", "iptables-nft", "nftables"}),
+                     ("by_the_lock '*'", {line[1].split("/")[1] for line in pinned})):
+    stub_sums = "".join("*/%s.rpm) echo %s ;; " % (line[1].split("/")[1], line[3]) for line in pinned)
+    script = ('exec 9>&1; ROOT="%s"; IMAGE=rocky-9; mkdir() { :; }; curl() { :; }; sha256sum() { case "$1" in %s esac; }; '
+              'dnf() { for a; do case "$a" in *.rpm) basename "$a" .rpm >&9 ;; esac; done; }\n%s\n%s' % (ROOT, stub_sums, picker, call))
+    got = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+    if set(got.stdout.split()) != wanted:
+        fail("guest.sh: %s installs %s by the lock, wanted %s: %s" % (call, sorted(got.stdout.split()), sorted(wanted), got.stderr[-200:]))
 inside = code(read("local", "linux", "guest.sh"))
 ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", "firewall_tool_by_the_lock ||", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
          '" no_second_layer', "nobody_private_answers at-the-end")

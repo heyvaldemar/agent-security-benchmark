@@ -80,11 +80,11 @@ quiet() {
     *) systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service ;;
   esac
 }
-# by_the_lock PATTERN: the packages of this guest's image whose names match, each
+# by_the_lock PATTERN...: the packages of this guest's image whose names match one, each
 # file refused unless its sha256 is the pinned one, installed from those files alone.
 # Nothing comes from a repository the guest has: dnf has every one of them off
 by_the_lock() {
-  local kind name url want got form=deb dir=/var/cache/asb files=()
+  local kind name url want got pattern hit form=deb dir=/var/cache/asb files=()
   case "$IMAGE" in rocky-*) form=rpm ;; esac
   mkdir -p "$dir"
   while read -r kind name url want; do
@@ -92,13 +92,16 @@ by_the_lock() {
     [ "$kind" = "$form" ] && [ "${name%%/*}" = "$IMAGE" ] || continue
     name="${name#*/}"
     # shellcheck disable=SC2254  # a pattern, on purpose
-    case "$name" in $1) ;; *) continue ;; esac
+    # One pattern at a time: a "|" that comes out of a variable is a letter, not "or"
+    hit=""
+    for pattern in "$@"; do case "$name" in $pattern) hit=1 ;; esac; done
+    [ -n "$hit" ] || continue
     curl -fsSL --retry 5 --retry-all-errors -o "$dir/$name.$form" "$url" || return 1
     got="$(sha256sum "$dir/$name.$form" | cut -d' ' -f1)"
     [ "$got" = "$want" ] || { echo "$name.$form is $got; guest.lock pins $want"; return 1; }
     files+=("$dir/$name.$form")
   done <"$ROOT/local/linux/guest.lock"
-  [ ${#files[@]} -gt 0 ] || { echo "guest.lock has no $form of $IMAGE for $1"; return 1; }
+  [ ${#files[@]} -gt 0 ] || { echo "guest.lock has no $form of $IMAGE for $*"; return 1; }
   if [ "$form" = rpm ]; then
     dnf install -y -q --disablerepo='*' --setopt=install_weak_deps=False "${files[@]}" >/dev/null
   else
@@ -107,7 +110,7 @@ by_the_lock() {
 }
 # Rocky's cloud image has no iptables, and the second layer is made of it
 firewall_tool_by_the_lock() {
-  case "$IMAGE" in rocky-*) by_the_lock '*ipt*|libnf*|libnftnl|nftables' ;; esac
+  case "$IMAGE" in rocky-*) by_the_lock '*ipt*' 'libnf*' 'libnetfilter*' libnftnl nftables ;; esac
 }
 docker_by_the_lock() {
   by_the_lock '*' || return 1

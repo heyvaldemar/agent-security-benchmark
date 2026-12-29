@@ -450,6 +450,7 @@
 "local/linux/guest.sh"	" --disablerepo='*'"	""	"linux"	"a package of the Rocky guest taken from a repository by name"
 "local/linux/guest.sh"	"rocky-*) GUEST_USER=rocky ;;"	"rocky-*) GUEST_USER=ubuntu ;;"	"linux"	"a Rocky guest whose legs run as a user it has not"
 "local/linux/guest.sh"	"  step \"iptables, by guest.lock, where the image has none\" firewall_tool_by_the_lock || return 1\n"	""	"linux"	"a second layer built before the tool it is made of is there"
+"local/linux/guest.sh"	"by_the_lock '*ipt*' 'libnf*' 'libnetfilter*' libnftnl nftables"	"by_the_lock '*ipt*|libnf*|libnftnl|nftables'"	"linux"	"a rocky guest whose firewall tool is picked by a pattern that matches nothing"
 "local/linux/queue.tsv"	"runtimes\trocky-9\tnone\t75"	"runtimes\trocky-10\tnone\t75"	"linux"	"a queue line for an image nothing pins"
 "scripts/runtimes.py"	"            event = \" \".join(f.read().split())[-300:]"	"            event = \" \".join(f.read().split())[:300]"	"runtimes"	"the start of a warning kept, where runc does not say why"
 "tests/e2e/runtimes.sh"	"| tail -c 300 >"	"| cut -c1-300 >"	"runtimes"	"the start of a warning kept by the stand, where runc does not say why"
