@@ -43,6 +43,8 @@ LOCAL_RUNNER_EMAIL=10498744+heyvaldemar@users.noreply.github.com
 
 `ANY_HOUR` and `ROUNDS` go in the same file when the owner wants them (ADR 7).
 
+`CHECKOUT/local/linux/install.sh --auto-queue` writes `AUTO_UPDATE=1` into the same file and says what then happens without the owner; `--no-auto-queue` takes it out. The switch lets the runner bring this checkout forward to a `main` whose checks are green, between units (ADR 7 says what it holds to and what the owner accepts by turning it on). It is off without the line. It needs `CHECKOUT` to be on the branch `main` with no changes of its own. A change that adds a package or changes the two unit files still needs `install.sh`, run by hand.
+
 `local/names-check` refuses every push without a list of this machine's private names. The list is a file on the machine and in no repository, one name a line, lines starting with `#` ignored: the names of the owner's machines and domains, the addresses of his networks, the names of people and communities that a record must never carry. An entry shorter than three characters is refused.
 
 ```bash
