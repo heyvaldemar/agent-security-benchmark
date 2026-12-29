@@ -1449,8 +1449,8 @@ answers_are(no_e2e)
 updated("code with no e2e under a commit of words", checkout("noe2e", first), "stays no e2e has succeeded")
 
 
-def sent(sha, workflow, conclusion="success", number=5):
-    return ran(sha, workflow, conclusion, number=number, event="workflow_dispatch")
+def sent(sha, workflow, conclusion="success", number=5, by="github-actions[bot]"):
+    return dict(ran(sha, workflow, conclusion, number=number, event="workflow_dispatch"), actor={"login": by})
 
 
 answers_are([sent(third, "verify"), sent(third, "e2e", number=6), ran(first, number=0)])
@@ -1466,6 +1466,8 @@ answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", 
 updated("a red dispatched e2e under a commit of words", checkout("botred", first), "stays e2e.yml is failure")
 answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "local-runs", "failure", number=7), ran(first, number=0)])
 updated("another dispatched workflow is no check of a commit", checkout("botother", first), "updated", third)
+answers_are(no_e2e[:2] + [sent(second, "e2e", by="someone"), ran(first, number=0)])
+updated("an e2e a person dispatched is no evidence", checkout("byhand", first), "stays no e2e has succeeded")
 # a checkout that stands on such a commit has no push run of its own, and a page is full of older runs
 old_runs = [ran("0" * 40, number=n, at="2000-01-01T00:00:00Z") for n in range(100)]
 answers_are([ran(third)] + old_runs)

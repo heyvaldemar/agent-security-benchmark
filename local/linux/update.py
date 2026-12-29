@@ -18,7 +18,7 @@ it, and verify.yml succeeded on the new commit itself. Where the range changes
 anything but words, an e2e has to have succeeded on the newest commit that does,
 or on a later one: a commit that started no e2e is not a commit whose e2e is
 green. (A merge by Dependabot starts no push workflow; its e2e and verify are
-dispatched, and count.) A scheduled run is not a check of a commit and is not
+dispatched by the bot, and count; a run a person dispatched does not.) A scheduled run is not a check of a commit and is not
 asked.
 
 Standard library only; git and curl, without a credential.
@@ -40,6 +40,9 @@ REQUIRED = ".github/workflows/verify.yml"
 E2E = ".github/workflows/e2e.yml"
 # The two a merge by Dependabot dispatches. Other dispatched workflows are not checks of a commit
 DISPATCHED = (REQUIRED, E2E)
+# and only the workflow that merges may have dispatched them: a person can start an e2e of
+# chosen legs, and its success says nothing of the rest
+BOT = "github-actions[bot]"
 # What e2e.yml's paths-ignore leaves out on a push: a change to these alone is words
 WORDS = ("**.md", "docs/**")
 WELL = ("success", "skipped", "neutral")
@@ -75,7 +78,8 @@ def runs(commits, since):
         try:
             batch = json.loads(done.stdout)["workflow_runs"]
             got += [r for r in batch if r["head_sha"] in commits
-                    and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in DISPATCHED)]
+                    and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in DISPATCHED
+                         and (r.get("actor") or {}).get("login") == BOT)]
             seen = any(calendar.timegm(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ")) < since for r in batch)
         except (ValueError, KeyError, TypeError):
             raise Stays("the checks cannot be read")

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- The night leg's update counts a dispatched `verify.yml` or `e2e.yml` only when `github-actions[bot]` dispatched it, so an e2e of chosen legs started by hand is no longer evidence for the code (ADR 7). One plant.
+
 ### Added
 
 - The night leg can bring its own checkout forward (ADR 7), off unless the machine's owner sets `AUTO_UPDATE=1` (`install.sh --auto-queue`, and `--no-auto-queue` to turn it off): between units only, fast-forward only, to a `main` whose push checks are green, after every image the new `guest.lock` pins is there with its sha256. `status.json` says why it stayed when it did (`local/linux/update.py`). The `linux` check runs it against a stand-in repository. Twenty-one plants.
