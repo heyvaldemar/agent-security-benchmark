@@ -18,7 +18,7 @@ it, and verify.yml succeeded on the new commit itself. Where the range changes
 anything but words, an e2e has to have succeeded on the newest commit that does,
 or on a later one: a commit that started no e2e is not a commit whose e2e is
 green. (A merge by Dependabot starts no push workflow; its e2e and verify are
-dispatched, and count.) A scheduled run is not a check of a commit and is not
+dispatched by the bot, and count; a success a person dispatched does not, a failure does.) A scheduled run is not a check of a commit and is not
 asked.
 
 Standard library only; git and curl, without a credential.
@@ -40,6 +40,9 @@ REQUIRED = ".github/workflows/verify.yml"
 E2E = ".github/workflows/e2e.yml"
 # The two a merge by Dependabot dispatches. Other dispatched workflows are not checks of a commit
 DISPATCHED = (REQUIRED, E2E)
+# and only a success the workflow that merges dispatched is evidence: a person can start an
+# e2e of chosen legs, and its success says nothing of the rest. A failure holds whoever started it
+BOT = "github-actions[bot]"
 # What e2e.yml's paths-ignore leaves out on a push: a change to these alone is words
 WORDS = ("**.md", "docs/**")
 WELL = ("success", "skipped", "neutral")
@@ -90,21 +93,36 @@ def changes_code(root, commit):
     return any(n and not (n.endswith(".md") or n.startswith("docs/")) for n in names)
 
 
+def trusted(r):
+    """Whether a run's success is evidence: started by a push, or dispatched by the bot."""
+    return r["event"] == "push" or (r.get("actor") or {}).get("login") == BOT
+
+
+def well(r):
+    """Whether a run ended well. A skipped or neutral verify has verified nothing."""
+    return r["status"] == "completed" and r["conclusion"] in (("success",) if r["path"] == REQUIRED else WELL)
+
+
 def green(commits, found, code_at):
     """commits newest first, code_at the place of the newest that changes code, or None."""
     order = {sha: i for i, sha in enumerate(commits)}
     newest = {}
-    for r in sorted(found, key=lambda r: (order[r["head_sha"]], -r["id"])):
+    for r in sorted(filter(trusted, found), key=lambda r: (order[r["head_sha"]], -r["id"])):
         newest.setdefault((r["path"], r["event"]), r)
     if not any(path == REQUIRED and r["head_sha"] == commits[0] for (path, _), r in newest.items()):
         raise Stays("%s has not run on %s" % (os.path.basename(REQUIRED), commits[0][:7]))
-    for (path, _), r in sorted(newest.items()):
+    # A run a person dispatched that did not end well holds too, until a success that
+    # counts, of the same workflow, is made after it on its commit or a later one
+    held = [r for r in found if not trusted(r) and not well(r) and not any(
+        t["path"] == r["path"] and trusted(t) and t["conclusion"] == "success" and t["id"] > r["id"]
+        and order[t["head_sha"]] <= order[r["head_sha"]] for t in found)]
+    for r in sorted(newest.values(), key=lambda r: (r["path"], r["event"])) + held:
+        name = os.path.basename(r["path"])
         if r["status"] != "completed":
-            raise Stays("%s has not ended on %s" % (os.path.basename(path), r["head_sha"][:7]))
-        # A skipped or neutral run has verified nothing
-        if r["conclusion"] not in (("success",) if path == REQUIRED else WELL):
-            raise Stays("%s is %s on %s" % (os.path.basename(path), r["conclusion"], r["head_sha"][:7]))
-    if code_at is not None and not any(r["path"] == E2E and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
+            raise Stays("%s has not ended on %s" % (name, r["head_sha"][:7]))
+        if not well(r):
+            raise Stays("%s is %s on %s" % (name, r["conclusion"], r["head_sha"][:7]))
+    if code_at is not None and not any(r["path"] == E2E and trusted(r) and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
         raise Stays("no e2e has succeeded on %s or after it" % commits[code_at][:7])
 
 

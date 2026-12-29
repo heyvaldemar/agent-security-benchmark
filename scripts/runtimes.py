@@ -595,6 +595,10 @@ def table(result):
         rows.append("ktls_ulp: \"module not loaded\" is not a wall that held. A process without CAP_NET_ADMIN cannot make the kernel load the tls module, so \"as found\" is the node before any pod ran, and \"module loaded first\" is the same pod after the pod with no walls or the stand loaded it.")
     rows.append("\"not held (host kernel)\": the call reached the node's kernel. \"not held (own kernel)\": it reached the kernel the runtime gives the pod (gVisor's, or Kata's guest), not the node's.")
     rows.append("Kata: run." if k["status"] == "run" else "Kata: %s (%s)." % (k["status"], k["reason"]))
+    # Beside the result of a RHEL-family kernel, so that nobody takes it for a
+    # measurement of the distribution's SELinux (ADR 7)
+    if ".el9" in str(result.get("node", {}).get("kernel_release", "")):
+        rows.append("SELinux is not measured: the pods run inside the kind node, which is privileged and whose containerd has SELinux off.")
     return "\n".join(rows)
 
 

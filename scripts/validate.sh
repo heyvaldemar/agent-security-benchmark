@@ -179,6 +179,12 @@ else:
             bad.append("README.md: 'Questions, bugs and changes' does not name %s" % word)
         if target and not os.path.isfile(target):
             bad.append("%s is named in the README and is not there" % target)
+# A plant whose text is gone has to be told before the run of them all, not at its end
+sys.dont_write_bytecode = True
+sys.path.insert(0, "tests/static")
+from plant_violations import stale
+if len(stale([["README.md", "a text the README does not have", "", "community", "made up"]])) != 1:
+    bad.append("tests/static/plant_violations.py does not tell of a plant whose text is gone")
 print("\n".join(bad) or "the README names where issues, pull requests and vulnerability reports go, and the files it names exist")
 sys.exit(1 if bad else 0)
 PY

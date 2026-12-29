@@ -50,6 +50,11 @@ jobs:
       - name: Every boundary's release, verified as a stranger would
         run: ./scripts/sources.sh flagship sandbox cypress
 
+      # Seconds, and before the long part: the run of every plant is the last step. It
+      # comes after the releases, since some plants break a file of one
+      - name: Every plant still has the text it breaks
+        run: python3 tests/static/plant_violations.py --anchors
+
       - name: Static checks
         run: ./scripts/validate.sh
 

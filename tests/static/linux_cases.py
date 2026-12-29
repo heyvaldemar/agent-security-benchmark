@@ -847,7 +847,7 @@ if "agent-security-benchmark-records" not in workflow:
 
 # --- the guest ---------------------------------------------------------------
 lock = [l.split() for l in read("local", "linux", "guest.lock").splitlines() if l.strip() and not l.startswith("#")]
-if {l[0] for l in lock} != {"image", "deb"}:
+if {l[0] for l in lock} != {"image", "deb", "rpm"}:
     fail("guest.lock: images and packages, and nothing else, belong in it")
 lock_images = [l[1] for l in lock if l[0] == "image"]
 if len(set(lock_images)) != len(lock_images) or night.DEFAULT_IMAGE not in lock_images:
@@ -856,13 +856,25 @@ for l in lock:
     if len(l) != 4 or not l[2].startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", l[3]) or re.search(r"/(current|release|latest)/", l[2]):
         fail("guest.lock: %s is not one file by its sha256" % l[1])
 for image in lock_images:
-    names = sorted(l[1].split("/", 1)[1] for l in lock if l[0] == "deb" and l[1].startswith(image + "/"))
-    if names != ["bzip2", "containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"]:
+    form = "rpm" if image.startswith("rocky-") else "deb"
+    names = sorted(l[1].split("/", 1)[1] for l in lock if l[0] != "image" and l[1].startswith(image + "/"))
+    wanted_names = {"bzip2", "containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"}
+    if form == "rpm":
+        # what Rocky's cloud image lacks of what these ask for
+        wanted_names |= {"bzip2-libs", "container-selinux", "iptables-libs", "iptables-nft", "libnetfilter_conntrack", "libnfnetlink", "libnftnl", "nftables"}
+    if names != sorted(wanted_names):
         fail("guest.lock: the guest of %s has the packages %s" % (image, names))
-if any(l[0] == "deb" and l[1].split("/")[0] not in lock_images for l in lock):
+    if any(l[0] != form for l in lock if l[0] != "image" and l[1].startswith(image + "/")):
+        fail("guest.lock: the guest of %s has a package of another form than %s" % (image, form))
+if any(l[0] != "image" and l[1].split("/")[0] not in lock_images for l in lock):
     fail("guest.lock: a package of an image that is not in it")
-if '[ "${name%%/*}" = "$IMAGE" ]' not in read("local", "linux", "guest.sh"):
+guest_text = read("local", "linux", "guest.sh")
+if '[ "${name%%/*}" = "$IMAGE" ]' not in guest_text:
     fail("guest.sh: a guest installs the packages of every image, not its own")
+if "--disablerepo='*'" not in guest_text:
+    fail("guest.sh: dnf may take a package from a repository by its name")
+if 'case "$IMAGE" in rocky-*) GUEST_USER=rocky ;; *) GUEST_USER=ubuntu ;; esac' not in guest_text:
+    fail("guest.sh: the legs do not run as the image's own user")
 for want in night.images(night.QUEUE):
     if want not in lock_images:
         fail("queue.tsv: it names the image %s and guest.lock pins none" % want)
@@ -883,8 +895,26 @@ for must in ("accel=kvm", "ipv6=off", "readonly=on", "read-only=on", "-sandbox o
              "drive=disk,serial=asb-disk,bootindex=1 "):
     if must not in qemu:
         fail("run.sh: the guest is started without %s" % must)
+# A rocky guest has a video card, without which its boot loader resets it; no other guest has one
+card = re.search(r'^  card=\(\)\n  case "\$name" in .*esac$', runner, re.M)
+for image, wanted in (("rocky-9", "-vga std"), ("ubuntu-24.04", "")):
+    got = card and subprocess.run(["bash", "-c", 'name=%s\n%s\necho ${card[@]+"${card[@]}"}' % (image, card.group(0))], capture_output=True, text=True).stdout.strip()
+    if got != wanted or '${card[@]+"${card[@]}"}' not in qemu:
+        fail("run.sh: the guest of %s is started with the video card %r, wanted %r" % (image, got, wanted))
+# The two steps that install by the lock pick what they say they pick: run, over the real lock, with
+# the download, the sum and the install stood in for
+picker = re.search(r"^by_the_lock\(\) \{.*?^\}\n.*?(?=^docker_by_the_lock)", read("local", "linux", "guest.sh"), re.M | re.S).group(0)
+pinned = [line.split() for line in read("local", "linux", "guest.lock").splitlines() if line.startswith("rpm rocky-9/")]
+for call, wanted in (("firewall_tool_by_the_lock", {"libnfnetlink", "libnetfilter_conntrack", "libnftnl", "iptables-libs", "iptables-nft", "nftables"}),
+                     ("by_the_lock '*'", {line[1].split("/")[1] for line in pinned})):
+    stub_sums = "".join("*/%s.rpm) echo %s ;; " % (line[1].split("/")[1], line[3]) for line in pinned)
+    script = ('exec 9>&1; ROOT="%s"; IMAGE=rocky-9; mkdir() { :; }; curl() { :; }; sha256sum() { case "$1" in %s esac; }; '
+              'dnf() { for a; do case "$a" in *.rpm) basename "$a" .rpm >&9 ;; esac; done; }\n%s\n%s' % (ROOT, stub_sums, picker, call))
+    got = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+    if set(got.stdout.split()) != wanted:
+        fail("guest.sh: %s installs %s by the lock, wanted %s: %s" % (call, sorted(got.stdout.split()), sorted(wanted), got.stderr[-200:]))
 inside = code(read("local", "linux", "guest.sh"))
-ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
+ORDER = ("somebody_public_answers ||", "nobody_private_answers at-the-start", "firewall_tool_by_the_lock ||", '" second_layer ||', "docker_by_the_lock ||", "swapoff -a", "guest.sh\" legs",
          '" no_second_layer', "nobody_private_answers at-the-end")
 at = [inside.find(x) for x in ORDER]
 if -1 in at or at != sorted(at):
@@ -1449,8 +1479,8 @@ answers_are(no_e2e)
 updated("code with no e2e under a commit of words", checkout("noe2e", first), "stays no e2e has succeeded")
 
 
-def sent(sha, workflow, conclusion="success", number=5):
-    return ran(sha, workflow, conclusion, number=number, event="workflow_dispatch")
+def sent(sha, workflow, conclusion="success", number=5, by="github-actions[bot]"):
+    return dict(ran(sha, workflow, conclusion, number=number, event="workflow_dispatch"), actor={"login": by})
 
 
 answers_are([sent(third, "verify"), sent(third, "e2e", number=6), ran(first, number=0)])
@@ -1466,6 +1496,16 @@ answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", 
 updated("a red dispatched e2e under a commit of words", checkout("botred", first), "stays e2e.yml is failure")
 answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "local-runs", "failure", number=7), ran(first, number=0)])
 updated("another dispatched workflow is no check of a commit", checkout("botother", first), "updated", third)
+answers_are(no_e2e[:2] + [sent(second, "e2e", by="someone"), ran(first, number=0)])
+updated("an e2e a person dispatched is no evidence", checkout("byhand", first), "stays no e2e has succeeded")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "e2e", "failure", number=7, by="someone"), ran(first, number=0)])
+updated("a failure a person dispatched still holds", checkout("handred", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", number=6), sent(second, "e2e", number=7, by="someone"), ran(first, number=0)])
+updated("a person's success does not hide the bot's failure", checkout("handhides", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", number=6), sent(second, "e2e", "failure", number=7, by="someone"), sent(second, "e2e", number=8, by="someone"), ran(first, number=0)])
+updated("a person's success does not clear a person's failure", checkout("handclear", first), "stays e2e.yml is failure")
+answers_are([ran(third), sent(second, "verify"), sent(second, "e2e", "failure", number=6, by="someone"), sent(second, "e2e", number=7), ran(first, number=0)])
+updated("the bot's later success clears a person's failure", checkout("botclears", first), "updated", third)
 # a checkout that stands on such a commit has no push run of its own, and a page is full of older runs
 old_runs = [ran("0" * 40, number=n, at="2000-01-01T00:00:00Z") for n in range(100)]
 answers_are([ran(third)] + old_runs)

@@ -42,6 +42,8 @@ jobs:
           # 26.04 one is where Docker 29.10.0 meets dpkg -i alone
           - {boundary: runtimes, model: ubuntu-22.04, lock: none}
           - {boundary: runtimes, model: ubuntu-26.04, lock: none}
+          # A kernel of the RHEL 9 family, on Rocky 9: rpm packages, its own user
+          - {boundary: runtimes, model: rocky-9, lock: none}
           # The variants (runtimes/variants/): one more question of the same
           # attacks, beside the usual pods, in a guest on a runner
           - {boundary: runtimes, model: ubuntu-24.04-with-hostusers, lock: none}
@@ -210,9 +212,18 @@ jobs:
         run: |
           # From the unit's first step on: the boot before it and the
           # power-off after it are systemd's words, and there are more of them.
+          # A guest that died before its first step has no such line, and must not be
+          # silent: then the end of everything it said.
           for d in ~/.local/state/agent-security-benchmark/linux/logs/*/; do
+            ls -la "$d" "$d/results" || true
             cat "$d/results/steps.tsv" || true
-            tr -d '\r' < "$d/console.log" | awk '/^== /{on=1} on && !/ (Stopp|Unmount|Reached target|Removed slice|Closed)/' | tail -n 300 || true
+            # The console is compressed once a unit is over, and is not when the unit was cut short
+            console() { if [ -f "$d/console.log.gz" ]; then gzip -dc "$d/console.log.gz"; else cat "$d/console.log"; fi | tr -d '\r'; }
+            if ! console | grep '^== ' >/dev/null; then
+              echo "no step of the guest on the console"
+              console | tail -n 200 || true
+            fi
+            console | awk '/^== /{on=1} on && !/ (Stopp|Unmount|Reached target|Removed slice|Closed)/' | tail -n 300 || true
           done
 
       - name: Keep the record and the logs
