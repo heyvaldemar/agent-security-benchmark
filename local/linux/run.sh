@@ -53,6 +53,9 @@ STATE="${ASB_STATE:-$HOME/.local/state/agent-security-benchmark}"
 WORK="$STATE/linux"
 RECORDS="$STATE/records"
 QUEUE="${QUEUE:-$HERE/queue.tsv}"
+# What the settings gave, told apart from the defaults below: a start that begins again must
+# take the new file's defaults and not these
+given=" ${GUEST_CPUS:+GUEST_CPUS} ${GUEST_MEM_GIB:+GUEST_MEM_GIB} ${GUEST_DISK_GIB:+GUEST_DISK_GIB} "
 export GUEST_CPUS="${GUEST_CPUS:-16}" GUEST_MEM_GIB="${GUEST_MEM_GIB:-40}" GUEST_DISK_GIB="${GUEST_DISK_GIB:-200}"
 export GATE_STATE="$WORK"
 GUEST="$WORK/guest"
@@ -314,12 +317,20 @@ final_pushed=0
 began="${ASB_BEGAN:-$(date +%s)}"
 while :; do
   # Between units only: no guest runs here, and this start holds the lock
-  if [ "${AUTO_UPDATE:-0}" = 1 ]; then
+  # The settings file is read again here, not only when the unit started: a switch
+  # turned off while a start runs is off before the next unit
+  auto="${AUTO_UPDATE:-0}"
+  conf="$HOME/.config/agent-security-benchmark/linux.conf"
+  [ ! -f "$conf" ] || auto="$(sed -n 's/^[[:space:]]*AUTO_UPDATE=//p' "$conf" | tail -1)"
+  if [ "${AUTO_UPDATE:-0}" = 1 ] && [ "$auto" = 1 ]; then
     read -r what rest < <(python3 -I "$HERE/update.py" "$ROOT" "$WORK/image")
     say "update: $what $rest"
     status "update=${what:-stays} $rest"
     if [ "$what" = updated ]; then
       export ASB_BEGAN="$began"
+      for v in GUEST_CPUS GUEST_MEM_GIB GUEST_DISK_GIB; do
+        case "$given" in *" $v "*) ;; *) unset "$v" ;; esac
+      done
       exec bash "$HERE/run.sh"
     fi
   fi

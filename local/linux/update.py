@@ -12,14 +12,18 @@ were. One line:
     updated OLD NEW     the checkout moved
     stays WHY           it did not, and this is why
 
-Green: every push workflow that ran anywhere between the checkout and the new
-commit ended well the newest time it ran, and verify.yml ran on the new commit
-itself. A commit of words alone starts no e2e, so it is the newest e2e below it
-that speaks for the code. A scheduled run is not a check of a commit and is not
+Green: every workflow that was started by a push or by dispatch anywhere between
+the checkout and the new commit ended well the newest time each of the two ran
+it, and verify.yml succeeded on the new commit itself. Where the range changes
+anything but words, an e2e has to have succeeded on the newest commit that does,
+or on a later one: a commit that started no e2e is not a commit whose e2e is
+green. (A merge by Dependabot starts no push workflow; its e2e and verify are
+dispatched, and count.) A scheduled run is not a check of a commit and is not
 asked.
 
 Standard library only; git and curl, without a credential.
 """
+import calendar
 import glob
 import hashlib
 import json
@@ -27,11 +31,17 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 REPO = "heyvaldemar/agent-security-benchmark"
 URL = "https://github.com/%s.git" % REPO
-RUNS = "https://api.github.com/repos/%s/actions/runs?branch=main&event=push&per_page=100&page=%%d" % REPO
+RUNS = "https://api.github.com/repos/%s/actions/runs?branch=main&per_page=100&page=%%d" % REPO
 REQUIRED = ".github/workflows/verify.yml"
+E2E = ".github/workflows/e2e.yml"
+# The two a merge by Dependabot dispatches. Other dispatched workflows are not checks of a commit
+DISPATCHED = (REQUIRED, E2E)
+# What e2e.yml's paths-ignore leaves out on a push: a change to these alone is words
+WORDS = ("**.md", "docs/**")
 WELL = ("success", "skipped", "neutral")
 PAGES = 3
 # How far behind the checkout may be and still be brought forward by itself
@@ -53,8 +63,9 @@ def git(root, *args, ok=(0,)):
     return done
 
 
-def runs(commits, old):
-    """The push runs on main, page by page until the checkout's own commit is in sight."""
+def runs(commits, since):
+    """The runs on main of these commits, page by page, newest first, until a run made before
+    `since` (when the checkout's own commit was made) is in sight: nothing older can be theirs."""
     got = []
     for page in range(1, PAGES + 1):
         done = subprocess.run(["curl", "-fsSL", "-m", "60", "-H", "Accept: application/vnd.github+json", RUNS % page],
@@ -63,8 +74,9 @@ def runs(commits, old):
             raise Stays("the checks cannot be read")
         try:
             batch = json.loads(done.stdout)["workflow_runs"]
-            got += [r for r in batch if r["head_sha"] in commits]
-            seen = any(r["head_sha"] == old for r in batch)
+            got += [r for r in batch if r["head_sha"] in commits
+                    and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in DISPATCHED)]
+            seen = any(calendar.timegm(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ")) < since for r in batch)
         except (ValueError, KeyError, TypeError):
             raise Stays("the checks cannot be read")
         if seen or len(batch) < 100:
@@ -72,20 +84,28 @@ def runs(commits, old):
     raise Stays("the checkout is too far behind for the checks of every commit to be read")
 
 
-def green(commits, found):
-    """commits newest first. Raises unless green as the header says."""
+def changes_code(root, commit):
+    """Whether a commit changes, against its first parent, anything that is not words."""
+    names = git(root, "diff", "--name-only", "--no-renames", "-z", commit + "^1", commit).stdout.split("\0")
+    return any(n and not (n.endswith(".md") or n.startswith("docs/")) for n in names)
+
+
+def green(commits, found, code_at):
+    """commits newest first, code_at the place of the newest that changes code, or None."""
     order = {sha: i for i, sha in enumerate(commits)}
     newest = {}
     for r in sorted(found, key=lambda r: (order[r["head_sha"]], -r["id"])):
-        newest.setdefault(r["path"], r)
-    if REQUIRED not in newest or newest[REQUIRED]["head_sha"] != commits[0]:
+        newest.setdefault((r["path"], r["event"]), r)
+    if not any(path == REQUIRED and r["head_sha"] == commits[0] for (path, _), r in newest.items()):
         raise Stays("%s has not run on %s" % (os.path.basename(REQUIRED), commits[0][:7]))
-    for path, r in sorted(newest.items()):
+    for (path, _), r in sorted(newest.items()):
         if r["status"] != "completed":
             raise Stays("%s has not ended on %s" % (os.path.basename(path), r["head_sha"][:7]))
         # A skipped or neutral run has verified nothing
         if r["conclusion"] not in (("success",) if path == REQUIRED else WELL):
             raise Stays("%s is %s on %s" % (os.path.basename(path), r["conclusion"], r["head_sha"][:7]))
+    if code_at is not None and not any(r["path"] == E2E and r["conclusion"] == "success" and order[r["head_sha"]] <= code_at for r in found):
+        raise Stays("no e2e has succeeded on %s or after it" % commits[code_at][:7])
 
 
 def sha256(path):
@@ -131,13 +151,18 @@ def update(root, images):
     if not SHA.fullmatch(new):
         raise Stays("main cannot be read")
     if new == old:
+        # A machine switched off between the move and the images' rename has the commit
+        # and not the image: asked again every time
+        for path in fetch_images(git(root, "show", "%s:local/linux/guest.lock" % old).stdout, images):
+            os.replace(path + ".next", path)
         return "current " + old
     if git(root, "merge-base", "--is-ancestor", old, new, ok=(0, 1)).returncode != 0:
         raise Stays("main is not a fast-forward of the checkout")
     commits = git(root, "rev-list", "--first-parent", "%s..%s" % (old, new)).stdout.split()
     if not commits or len(commits) > BEHIND:
         raise Stays("the checkout is more than %d commits behind" % BEHIND)
-    green(commits, runs(set(commits), old))
+    code_at = next((i for i, c in enumerate(commits) if changes_code(root, c)), None)
+    green(commits, runs(set(commits), int(git(root, "show", "-s", "--format=%ct", old).stdout)), code_at)
     ready = fetch_images(git(root, "show", "%s:local/linux/guest.lock" % new).stdout, images)
     git(root, "merge", "--ff-only", "--quiet", new)
     for path in ready:

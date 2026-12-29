@@ -39,9 +39,13 @@ set_auto() {
   mkdir -p "$(dirname "$CONF")"
   (
     umask 077
-    { [ ! -f "$CONF" ] || sed '/^[[:space:]]*AUTO_UPDATE=/d' "$CONF"; [ -z "$1" ] || echo "AUTO_UPDATE=$1"; } >"$CONF.new"
+    # awk ends every line it prints, the last one too: a file edited by hand may not, and
+    # a line added after it would be joined to it
+    { [ ! -f "$CONF" ] || awk '!/^[[:space:]]*AUTO_UPDATE=/' "$CONF"; [ -z "$1" ] || echo "AUTO_UPDATE=$1"; } >"$CONF.new"
   )
   mv "$CONF.new" "$CONF"
+  # Read back before anything is said of it
+  [ -z "$1" ] || grep -qx "AUTO_UPDATE=$1" "$CONF" || { echo "AUTO_UPDATE=$1 is not in $CONF: nothing is turned on" >&2; exit 1; }
 }
 
 [ "$(id -u)" != 0 ] || { echo "not as root: the timer and the guest are the user's own" >&2; exit 1; }
