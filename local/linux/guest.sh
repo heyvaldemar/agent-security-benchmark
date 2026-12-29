@@ -91,9 +91,9 @@ by_the_lock() {
     # The packages of this guest's image only: IMAGE/package
     [ "$kind" = "$form" ] && [ "${name%%/*}" = "$IMAGE" ] || continue
     name="${name#*/}"
-    # shellcheck disable=SC2254  # a pattern, on purpose
     # One pattern at a time: a "|" that comes out of a variable is a letter, not "or"
     hit=""
+    # shellcheck disable=SC2254  # a pattern, on purpose
     for pattern in "$@"; do case "$name" in $pattern) hit=1 ;; esac; done
     [ -n "$hit" ] || continue
     curl -fsSL --retry 5 --retry-all-errors -o "$dir/$name.$form" "$url" || return 1
