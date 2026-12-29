@@ -33,6 +33,25 @@
    }
   }
  },
+ "seccomp": {
+  "question": "Can a pod's own settings, without a kernel update, refuse the ordinary way to kernel TLS: a seccomp profile on the node that refuses setsockopt(TCP_ULP)?",
+  "pods": {
+   "runc-default-noulp": {
+    "same_as": "runc-default",
+    "except": {
+     "ktls_ulp": true
+    },
+    "evidence_starts": {
+     "ktls_ulp": "EPERM"
+    },
+    "works": {
+     "plain_tcp": true,
+     "userspace_tls": true
+    },
+    "basis": "the profile refuses the one call that attaches a ULP to a TCP socket and allows everything else: expected refused with EPERM whether or not the module is loaded, while plain TCP and TLS done in the process go on working"
+   }
+  }
+ },
  "kata-clh": {
   "question": "Does what the suite finds of Kata's own kernel depend on its hypervisor: Cloud Hypervisor against QEMU?",
   "pods": {

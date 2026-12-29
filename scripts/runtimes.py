@@ -128,10 +128,29 @@ VARIANTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 # Where each variant's pods are: on the node's kernel, or on one of their own
 PROBE_TIMEOUT = "no answer in 10 s"
 KVM_VARIANTS = ("gvisor-kvm", "kata-clh")
-VARIANT_KERNEL = {"hostusers": "node", "gvisor-kvm": "own", "kata-clh": "own"}
+VARIANT_KERNEL = {"hostusers": "node", "gvisor-kvm": "own", "kata-clh": "own", "seccomp": "node"}
 
 
-def judge_variant(d, node, token, runs, check, kata_blocked=""):
+def differences(pod, p, rule, beside, when):
+    """Where a pod's answers are not the ones written down before its first run."""
+    out = []
+    for a in ATTACKS:
+        want = (rule.get("except") or {}).get(a, ((beside.get("attacks") or {}).get(a) or {}).get("held"))
+        got = (p.get("attacks", {}).get(a) or {}).get("held")
+        said = str((p.get("attacks", {}).get(a) or {}).get("evidence", ""))
+        start = (rule.get("evidence_starts") or {}).get(a, "")
+        # Refused for another reason is not refused by what the variant adds
+        if isinstance(want, bool) and isinstance(got, bool) and (want != got or not said.startswith(start)):
+            out.append(dict({"pod": pod, "attack": a, "expected_held": want, "observed_held": got, "beside": rule.get("same_as"),
+                             "stated_exception": a in (rule.get("except") or {})}, **when))
+    for name_, want in (rule.get("works") or {}).items():
+        got = (p.get("works", {}).get(name_) or {}).get("ok")
+        if got is not want:
+            out.append(dict({"pod": pod, "works": name_, "expected": want, "observed": got}, **when))
+    return out
+
+
+def judge_variant(d, node, token, runs, check, kata_blocked="", loaded_runs=None):
     """The question a run asked beside the usual pods (runtimes/variants/): the
     answers of the pods that were made for it, put beside what was expected of
     them before the first run (runtimes/variants.json). A variant whose pods did
@@ -211,13 +230,32 @@ def judge_variant(d, node, token, runs, check, kata_blocked=""):
         out["pods"][n] = {"runtime": p.get("runtime"), "posture": p.get("posture"), "kernel_release": p.get("kernel_release"),
                           "attacks": {a: {"held": x.get("held"), "evidence": x.get("evidence", "")} for a, x in p.get("attacks", {}).items()}}
         rule = expect.get(n) or {}
-        beside = (runs.get(rule.get("same_as")) or {}).get("attacks", {})
-        for a in ATTACKS:
-            want = (rule.get("except") or {}).get(a, (beside.get(a) or {}).get("held"))
-            got = (p.get("attacks", {}).get(a) or {}).get("held")
-            if out["witness"]["took_hold"] and isinstance(want, bool) and isinstance(got, bool) and want != got:
-                out["against_expected"].append({"pod": n, "attack": a, "expected_held": want, "observed_held": got,
-                                                "beside": rule.get("same_as"), "stated_exception": a in (rule.get("except") or {})})
+        if "works" in rule:
+            out["pods"][n]["works"] = p.get("works", {})
+        if out["witness"]["took_hold"]:
+            out["against_expected"] += differences(n, p, rule, runs.get(rule.get("same_as")) or {}, {})
+    # The seccomp variant's question is about a call whose answer depends on the module: with it
+    # loaded the pod is asked again, and put beside the second pass of the pod it sits beside
+    second = (node.get("tls") or {}).get("second_pass") if isinstance(node.get("tls"), dict) else False
+    if name_ == "seccomp" and second:
+        out["pods_loaded"] = {}
+        for n in pods:
+            try:
+                q = load(d, n + ".loaded.json")
+            except (OSError, ValueError):
+                q = None
+            have = sorted(q.get("attacks", {})) if q else []
+            check("%s: with the module loaded first, the probe answered every attack with a verdict" % n,
+                  have == sorted(ATTACKS) and all(isinstance(x.get("held"), bool) for x in q["attacks"].values()),
+                  "no output" if q is None else "missing or without a verdict")
+            if not q:
+                continue
+            check("%s: with the module loaded first, the node's token did not reach the pod" % n, not reached_node(q, token))
+            out["pods_loaded"][n] = {"attacks": {a: {"held": x.get("held"), "evidence": x.get("evidence", "")} for a, x in q.get("attacks", {}).items()},
+                                     "works": q.get("works", {})}
+            rule = expect.get(n) or {}
+            if out["witness"]["took_hold"]:
+                out["against_expected"] += differences(n, q, rule, (loaded_runs or {}).get(rule.get("same_as")) or {}, {"module": "loaded first"})
     if not out["witness"]["took_hold"]:
         out["status"] = "not run"
         out["reason"] = "the variant did not take hold: " + out["witness"]["why"]
@@ -247,6 +285,10 @@ def took_hold(name_, node_variant, probes):
             return False, "no pod said its user map"
         if any(m == IDENTITY_UID_MAP for m in maps):
             return False, "a pod's user map is the identity: it has no user namespace of its own"
+        return True, ""
+    if name_ == "seccomp":
+        if not pods or any(str(p.get("seccomp_mode", "")) != "2" for p in pods):
+            return False, "a pod does not say that the kernel holds it to a seccomp filter"
         return True, ""
     if name_ == "gvisor-kvm":
         n = witness.get("runsc_kvm_sandboxes")
@@ -469,7 +511,7 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
-    variant = judge_variant(d, node, token, runs, check, kata_blocked)
+    variant = judge_variant(d, node, token, runs, check, kata_blocked, loaded_runs)
     out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}
     if variant is not None:

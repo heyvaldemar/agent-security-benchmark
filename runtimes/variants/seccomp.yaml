@@ -1,0 +1,25 @@
+# The runc pod with no profile (runc-default of pods.yaml) with one seccomp profile from the node's disk, and nothing else different: what refuses the tls ULP is then the profile. The file is put on the node by whoever runs the node (here the stand, tests/e2e/runtimes.sh); a pod can only name it.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: runc-default-noulp
+  namespace: runtimes
+  labels: {app.kubernetes.io/name: runtime-probe, variant: seccomp, runtime: runc, posture: default}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    seccompProfile: {type: Localhost, localhostProfile: asb/no-tls-ulp.json}
+  containers:
+    - name: probe
+      image: docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca
+      command: [python3, /probe/probe.py]
+      env:
+        - {name: RUNTIME, value: runc}
+        - {name: POSTURE, value: default}
+      volumeMounts:
+        - {name: probe, mountPath: /probe, readOnly: true}
+  volumes:
+    - name: probe
+      configMap: {name: probe}

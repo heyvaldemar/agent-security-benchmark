@@ -232,6 +232,17 @@ case "$variant" in
       variant_pods=(kata-default-clh kata-hardened-clh)
     fi
     ;;
+  seccomp)
+    # A Localhost profile is a file on the node's disk, put there by whoever runs the node: the
+    # stand stands for that person. A pod can name the file and cannot write it
+    if docker exec "$node" mkdir -p /var/lib/kubelet/seccomp/asb &&
+      docker cp runtimes/seccomp/no-tls-ulp.json "$node:/var/lib/kubelet/seccomp/asb/no-tls-ulp.json"; then
+      variant_status=run
+      variant_pods=(runc-default-noulp)
+    else
+      variant_status="not run"; variant_reason="the profile could not be put on the node"
+    fi
+    ;;
   *) fail "the variant $variant is not one the stand knows" ;;
 esac
 [ "$variant_status" = none ] || { [ "$variant_status" = run ] || [ "$variant_status" = "not run" ] || variant_status="not run"; }
@@ -434,7 +445,15 @@ if grep -qx 'loaded=true' "$OUT/tls-before-second.txt" 2>/dev/null || grep -qx '
   for u in $first_uids; do
     case " $second_uids " in *" $u "*) fail "a pod of the first pass is still there, and its answer would be the second pass's" ;; esac
   done
-  wait_for ".loaded" runc-default runc-hardened gvisor-default gvisor-hardened
+  # The seccomp variant asks about a call whose answer depends on the module, so its pod is
+  # made again beside the others
+  again=()
+  if [ "$variant" = seccomp ] && [ "$variant_status" = run ]; then
+    again=("${variant_pods[@]}")
+    kubectl -n runtimes delete pod "${again[@]}" --wait=true >/dev/null || fail "cannot delete the pods of the variant's first pass"
+    kubectl apply -f "runtimes/variants/$variant.yaml" >/dev/null || fail "cannot apply the pods of the variant the second time"
+  fi
+  wait_for ".loaded" runc-default runc-hardened gvisor-default gvisor-hardened ${again[@]+"${again[@]}"}
   second_pass=true
 else
   second_reason="the tls module was not loaded after the control and the stand ($modprobe_said)"
