@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- The `seccomp` variant's second pass (with the `tls` module loaded) compared only the stated exceptions with what was expected: the reader took the pod beside in the wrong shape, so a difference in any other attack was not told. A missing answer of the pod beside is now a failed check. Two plants and two recorded legs made for it.
+
 ### Added
 
 - The runtime stand measures whether a seccomp profile on the node refuses the ordinary way to kernel TLS (ADR 4): the variant `seccomp` puts `runtimes/seccomp/no-tls-ulp.json` on the node, asks `runc-default-noulp` before and after the `tls` module is loaded, beside `runc-default`, and asks every pod whether plain TCP and TLS 1.3 in the process still work and whether the kernel holds it to a filter. The push and scheduled runs ask it. Expectations are in `runtimes/variants.json`, written before the first run. Six plants.

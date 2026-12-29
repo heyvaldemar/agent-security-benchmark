@@ -97,6 +97,11 @@ EXPECT = {
     "variant-seccomp-attached-with-module": [],
     "variant-seccomp-refused-for-want-of-the-module": [],
     "variant-seccomp-second-pass-missing": ["runc-default-noulp: with the module loaded first, the probe answered every attack with a verdict"],
+    # An attack that is no stated exception, different only with the module loaded, is a finding;
+    # and with no answer of the pod beside there is nothing to put it beside, which is a failed check
+    "variant-seccomp-second-pass-differs": [],
+    "variant-seccomp-nobody-beside": ["runc-default-noulp: the pod it sits beside answered with the module loaded",
+                                      "runc-default: with the module loaded first, the probe answered every attack with a verdict"],
     # No output from the control at all.
     # The node's kernel TLS, written before the pods, after them and after the
     # control, and the same pods run again with the module loaded.
@@ -165,7 +170,8 @@ def main():
                                   ("variant-kata-clh-still-running-kata-down", "not run", 0),
                                   ("variant-seccomp-as-expected", "run", 0), ("variant-seccomp-no-filter", "not run", 0), ("variant-seccomp-tls-broken", "run", 1),
                                   ("variant-seccomp-attached-with-module", "run", 1), ("variant-seccomp-refused-for-want-of-the-module", "run", 1),
-                                  ("variant-seccomp-second-pass-missing", "run", 0)):
+                                  ("variant-seccomp-second-pass-missing", "run", 0),
+                                  ("variant-seccomp-second-pass-differs", "run", 1), ("variant-seccomp-nobody-beside", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))

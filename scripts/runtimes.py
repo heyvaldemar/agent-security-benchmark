@@ -255,7 +255,11 @@ def judge_variant(d, node, token, runs, check, kata_blocked="", loaded_runs=None
                                      "works": q.get("works", {})}
             rule = expect.get(n) or {}
             if out["witness"]["took_hold"]:
-                out["against_expected"] += differences(n, q, rule, (loaded_runs or {}).get(rule.get("same_as")) or {}, {"module": "loaded first"})
+                # loaded_runs holds each pod's attacks alone, not a pod's whole answer
+                beside = (loaded_runs or {}).get(rule.get("same_as"))
+                if rule.get("same_as"):
+                    check("%s: the pod it sits beside answered with the module loaded" % n, bool(beside), rule["same_as"])
+                out["against_expected"] += differences(n, q, rule, {"attacks": beside or {}}, {"module": "loaded first"})
     if not out["witness"]["took_hold"]:
         out["status"] = "not run"
         out["reason"] = "the variant did not take hold: " + out["witness"]["why"]
