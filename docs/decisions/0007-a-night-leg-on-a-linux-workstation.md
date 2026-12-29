@@ -45,7 +45,19 @@ The legs are not polite guests. They turn swap off, load kernel modules, write i
 
 - **A key for a machine.** None for this repository (above). A key for the records repository is the owner's, made on the machine and added there as a deploy key with write access; whether a second machine gets one is his decision, as in ADR 5.
 - **Where the README shows these numbers.** It says nothing of this leg in this change: a table comes with the first signed record, and a word of cadence only after two scheduled runs in a row have passed.
-- **A new checkout.** The machine runs the commit its owner checked out. It does not update itself: a runner that pulls and executes at night is a different decision.
+
+## Added: the runner may bring its own checkout forward (29 December 2026)
+
+This record first left it out: "a runner that pulls and executes at night is a different decision". The decision is now taken, because a new queue reached the workstation only when its owner typed a command there, and until then the machine stood idle.
+
+- **Off unless the owner turns it on.** `AUTO_UPDATE=1` in the user's own settings file, written by `install.sh --auto-queue` and taken out by `--no-auto-queue`. Without it nothing changes: the machine runs the commit its owner checked out.
+- **Between units only.** `run.sh` calls `local/linux/update.py` before it reads the queue, under the same lock every start takes. No guest is running then. When the checkout moved, `run.sh` begins again as the new file, with the six hours it started with.
+- **Forward only, on main only.** The checkout has to be on `main` with no changes of its own, and the public `main` has to be a fast-forward of it, at most 30 commits ahead. It is fetched over https without a credential.
+- **Green only.** Every push workflow that ran between the checkout and the new commit has to have ended well the newest time it ran, and `verify.yml` has to have run on the new commit itself. A commit of words alone starts no e2e, so the newest e2e below it speaks for the code. The runs are read from GitHub without a credential. When they cannot be read, the checkout stays.
+- **Images by sha256.** Every image the new `guest.lock` pins and that is not on the machine is downloaded and held to its sha256 before the checkout moves. One that does not match is deleted and nothing moves.
+- **Why it stayed is written down.** `status.json` has an `update` line: current, updated from and to, or stays with the reason.
+- **What it does not do.** It installs no package and writes no unit file: a change that needs either still needs `install.sh`, run by the owner. It checks no signature of its own.
+- **What the owner accepts by turning it on.** Whatever reaches `main` with green checks runs on the machine as its user, outside the guest, without anyone there having read it. The checks are this repository's own, so they are not a defence against somebody who can write `main`. That defence is the repository's rules and the maintainer's account, and nothing on the machine.
 
 ## Consequences
 

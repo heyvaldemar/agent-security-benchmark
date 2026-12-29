@@ -1315,6 +1315,21 @@ if rc != 0 or os.path.getsize(os.path.join(base, "downloads")) != downloads or "
 rc, text = run("install.sh", "--remove")
 if rc != 0 or os.listdir(units) or not os.listdir(os.path.join(state, "records")):
     fail("install.sh --remove: exit %s, left %s" % (rc, os.listdir(units)))
+# The switch for the runner bringing itself forward: written only when asked, taken out when asked,
+# and every other line of the owner's settings kept
+conf = os.path.join(home, ".config", "agent-security-benchmark", "linux.conf")
+settings = lambda: open(conf, encoding="utf-8").read() if os.path.exists(conf) else ""
+if "AUTO_UPDATE" in settings():
+    fail("install.sh: AUTO_UPDATE was written though nobody asked")
+write(os.path.relpath(conf, base), "ROUNDS=2\nAUTO_UPDATE=0\n")
+rc, text = run("install.sh", "--auto-queue")
+if rc != 0 or settings() != "ROUNDS=2\nAUTO_UPDATE=1\n" or "without you" not in text or "--no-auto-queue" not in text:
+    fail("install.sh --auto-queue: exit %s, the settings %r, %r" % (rc, settings(), text[-400:]))
+rc, text = run("install.sh", "--no-auto-queue")
+if rc != 0 or settings() != "ROUNDS=2\n":
+    fail("install.sh --no-auto-queue: exit %s, the settings %r" % (rc, settings()))
+os.unlink(conf)
+run("install.sh", "--remove")
 # A program that is not here: the one root line, and nothing else happens.
 bare_path = os.path.join(base, "few")
 os.makedirs(bare_path)
@@ -1324,5 +1339,116 @@ write("few/apt-get", "#!/bin/sh\nexit 1\n", 0o700)
 rc, text = run("install.sh", PATH=bare_path)
 if rc != 1 or len(re.findall(r"(?m)^  sudo ", text)) != 1 or os.listdir(units):
     fail("install.sh without qemu: exit %s, %r" % (rc, text[-400:]))
+
+# --- update.py, and run.sh with it: the checkout brings itself forward ---------
+# A repository that stands for main, checkouts cloned from it, and a curl that
+# answers with the runs and the image a case gives it. git is real.
+up = os.path.join(base, "update")
+upstream, answers_at = os.path.join(up, "main"), os.path.join(up, "answers")
+os.makedirs(answers_at)
+UGIT = {**GIT, "HOME": up, "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": os.environ["PATH"]}
+
+
+def ugit(where, *args):
+    return subprocess.run(["git", "-C", where, *args], env=UGIT, check=True, capture_output=True, text=True).stdout.strip()
+
+
+for d in ("local", "scripts"):
+    shutil.copytree(os.path.join(ROOT, d), os.path.join(upstream, d), ignore=shutil.ignore_patterns("__pycache__"))
+shutil.copy(os.path.join(ROOT, "sources.lock"), upstream)
+
+
+def commit(name):
+    """A new commit on the stand-in main: a line of words, and the guest.lock."""
+    with open(os.path.join(upstream, "local", "linux", "guest.lock"), "w", encoding="utf-8") as f:
+        f.write("image ubuntu-24.04 https://image.invalid/guest.img %s\n" % image_sha)
+    with open(os.path.join(upstream, "words"), "a", encoding="utf-8") as f:
+        f.write(name + "\n")
+    ugit(upstream, "add", "-A")
+    ugit(upstream, "commit", "-q", "-m", name)
+    return ugit(upstream, "rev-parse", "HEAD")
+
+
+ugit(up, "init", "-q", "-b", "main", upstream)
+first = commit("first")
+write("update/stub/curl", "#!%s\nimport shutil, sys\na = sys.argv[1:]\n"
+      "if '-o' in a:\n    shutil.copy(%r + '/image', a[a.index('-o') + 1])\nelse:\n"
+      "    print(open(%r + '/runs').read())\n" % (PY, answers_at, answers_at), 0o700)
+UENV = {**UGIT, "PATH": os.path.join(up, "stub") + ":" + os.environ["PATH"], "TMPDIR": up,
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % upstream,
+        "GIT_CONFIG_VALUE_0": "https://github.com/heyvaldemar/agent-security-benchmark.git"}
+
+
+def ran(sha, workflow="verify", conclusion="success", status="completed", number=1):
+    return {"id": number, "head_sha": sha, "path": ".github/workflows/%s.yml" % workflow, "status": status, "conclusion": conclusion}
+
+
+def answers_are(runs, image=image_bytes):
+    write("update/answers/image", image)
+    write("update/answers/runs", runs if isinstance(runs, str) else json.dumps({"workflow_runs": runs}))
+
+
+def checkout(name, at):
+    where = os.path.join(up, name)
+    ugit(up, "clone", "-q", upstream, where)
+    ugit(where, "reset", "-q", "--hard", at)
+    return where
+
+
+def updated(name, where, wanted, moved_to=None):
+    images = where + "-images"
+    before = ugit(where, "rev-parse", "HEAD")
+    done = subprocess.run([PY, "-I", os.path.join(LINUX, "update.py"), where, images], env=UENV, capture_output=True, text=True, timeout=120)
+    said, after = done.stdout.strip(), ugit(where, "rev-parse", "HEAD")
+    left = sorted(os.listdir(images)) if os.path.isdir(images) else []
+    if done.returncode != 0 or wanted not in said or after != (moved_to or before) or left != (["ubuntu-24.04.img"] if moved_to else []):
+        fail("update.py, %s: exit %s %r %r, the checkout %s, images %s" % (name, done.returncode, said, done.stderr[-200:],
+             "moved" if after != before else "stayed", left))
+
+
+second = commit("second")
+good = [ran(second), ran(second, "e2e", number=2), ran(first, number=0)]
+answers_are(good)
+updated("a green commit", checkout("green", first), "updated %s %s" % (first, second), second)
+updated("nothing new", checkout("current", second), "current " + second)
+for n, (name, runs, why) in enumerate((
+        ("a red commit", [ran(second, conclusion="failure"), ran(first, number=0)], "verify.yml is failure"),
+        ("a verify that was skipped", [ran(second, conclusion="skipped"), ran(first, number=0)], "verify.yml is skipped"),
+        ("a check still running",[ran(second), ran(second, "e2e", None, "in_progress", 2)], "e2e.yml has not ended"),
+        ("no run of verify", [ran(second, "e2e")], "verify.yml has not run"),
+        ("a red run after a green one", [ran(second), ran(second, "e2e", number=2), ran(second, "e2e", "failure", number=3)], "e2e.yml is failure"),
+        ("no answer about the checks", "rate limit", "the checks cannot be read"))):
+    answers_are(runs)
+    updated(name, checkout("shut%d" % n, first), "stays " + why)
+answers_are(good, "another image\n")
+updated("an image that is not the pinned one", checkout("sha", first), "stays the image ubuntu-24.04 is not the sha256")
+answers_are(good)
+where = checkout("dirty", first)
+write("update/dirty/words", "changed here\n")
+updated("changes of its own", where, "stays the checkout has changes")
+where = checkout("branch", first)
+ugit(where, "checkout", "-q", "-b", "other")
+updated("another branch", where, "stays the checkout is not on main")
+where = checkout("diverged", first)
+ugit(where, "commit", "-q", "--allow-empty", "-m", "only here")
+updated("a history that is not a fast-forward", where, "stays main is not a fast-forward")
+third = commit("third, words alone")
+answers_are([ran(third), ran(second, "e2e", "failure"), ran(second), ran(first, number=0)])
+updated("a red e2e below a green commit of words", checkout("below", first), "stays e2e.yml is failure")
+answers_are([ran(third), ran(second, "e2e"), ran(second, conclusion="failure", number=0)])
+updated("a red verify that a later commit set right", checkout("righted", first), "updated", third)
+# run.sh: off unless the owner says so; on, it moves and begins again as the new one
+answers_are([ran(third), ran(first, number=0)])
+for setting, moves in ((None, False), ("0", False), ("1", True)):
+    where = checkout("run%s" % setting, first)
+    env = {**UENV, "HOME": os.path.join(up, "home%s" % setting), **OPEN, "GATE_POWER": "battery",
+           "PATH": os.path.join(up, "stub") + ":" + stub + ":" + os.environ["PATH"]}
+    if setting is not None:
+        env["AUTO_UPDATE"] = setting
+    done = subprocess.run(["bash", os.path.join(where, "local", "linux", "run.sh")], env=env, capture_output=True, text=True, timeout=120)
+    after = ugit(where, "rev-parse", "HEAD")
+    begun_again = "update: updated" in done.stdout and "update: current" in done.stdout
+    if after != (third if moves else first) or begun_again != moves or ("update:" in done.stdout) != moves:
+        fail("run.sh, AUTO_UPDATE=%s: the checkout %s, %r" % (setting, "moved" if after != first else "stayed", (done.stdout + done.stderr)[-300:]))
 
 end()

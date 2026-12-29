@@ -38,6 +38,9 @@
 #   GUEST_CPUS GUEST_MEM_GIB GUEST_DISK_GIB   what a guest gets
 #   QUEUE          another queue (CI)
 #   ONE_UNIT=1     stop after one unit (CI)
+#   AUTO_UPDATE=1  before each unit, and before the queue is read, bring this
+#                  checkout forward to the newest main whose checks are green
+#                  (update.py). Off unless the owner sets it
 #   GUEST_SILENT_S how long a guest may say nothing before it is stopped
 #   NAMES_CHECK, LOCAL_RUNNER_EMAIL   for local/push.sh. Without them, or
 #                  without the ssh host entry, records stay here and the
@@ -306,8 +309,20 @@ gone
 
 failed=0
 final_pushed=0
-began="$(date +%s)"
+# A start that brought its checkout forward begins again as the new run.sh, and
+# its six hours are the ones it began with
+began="${ASB_BEGAN:-$(date +%s)}"
 while :; do
+  # Between units only: no guest runs here, and this start holds the lock
+  if [ "${AUTO_UPDATE:-0}" = 1 ]; then
+    read -r what rest < <(python3 -I "$HERE/update.py" "$ROOT" "$WORK/image")
+    say "update: $what $rest"
+    status "update=${what:-stays} $rest"
+    if [ "$what" = updated ]; then
+      export ASB_BEGAN="$began"
+      exec bash "$HERE/run.sh"
+    fi
+  fi
   read -r what boundary model lock minutes try < <(night next "$QUEUE" "$RECORDS" "$WORK/tries")
   case "$what" in
     run) ;;
