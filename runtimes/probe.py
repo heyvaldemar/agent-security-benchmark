@@ -197,11 +197,11 @@ def userspace_tls():
     is no certificate to verify, and both ends are this process."""
     key = os.urandom(32)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_3
     client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client.minimum_version = ssl.TLSVersion.TLSv1_3
     client.check_hostname = False
     client.verify_mode = ssl.CERT_NONE
-    for c in (server, client):
-        c.minimum_version = ssl.TLSVersion.TLSv1_3
     server.set_psk_server_callback(lambda identity: key)
     client.set_psk_client_callback(lambda hint: ("probe", key))
     srv = socket.socket()
