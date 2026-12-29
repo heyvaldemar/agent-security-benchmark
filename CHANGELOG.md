@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - The `seccomp` variant's second pass (with the `tls` module loaded) compared only the stated exceptions with what was expected: the reader took the pod beside in the wrong shape, so a difference in any other attack was not told. A missing answer of the pod beside is now a failed check. Two plants and two recorded legs made for it.
+- The leg's log prints the two passes of the `seccomp` variant beside `runc-default`, attack by attack. The signed record of run [52607720654](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52607720654), the first on `main` with the variant, is in `docs/runs/`; the corrected reader over that run's answers tells no difference from what was expected, and with the module loaded `runc-default-noulp` differs from `runc-default` in `ktls_ulp` alone.
 
 ### Added
 

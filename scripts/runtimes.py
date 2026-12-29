@@ -598,6 +598,26 @@ def table(result):
     return "\n".join(rows)
 
 
+def twice_table(result):
+    # A variant asked before the module is loaded and after, beside the pod it sits
+    # beside, for the leg's log: every attack of both passes without the artifact
+    v = result.get("variant") or {}
+    if not v.get("pods_loaded"):
+        return ""
+    beside = "runc-default"
+    cols = []
+    for n in v["pods_loaded"]:
+        cols += [(n + ", as found", v["pods"].get(n, {}).get("attacks", {})),
+                 (beside + ", as found", result["runs"].get(beside, {}).get("attacks", {})),
+                 (n + ", module loaded", v["pods_loaded"][n]["attacks"]),
+                 (beside + ", module loaded", result.get("runs_loaded", {}).get(beside, {}))]
+    rows = ["| attack | " + " | ".join(c for c, _ in cols) + " |", "|---|" + "---|" * len(cols)]
+    for a in ATTACKS:
+        held = [(x.get(a) or {}).get("held", "n/a") for _, x in cols]
+        rows.append("| %s | %s |" % (a, " | ".join({True: "held", False: "not held", "n/a": "n/a"}.get(h, "error") for h in held)))
+    return "\n".join(rows)
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "read":
         d = argv[2]
@@ -609,6 +629,9 @@ def main(argv):
             print("%s %s%s" % ("ok  " if c["passed"] else "FAIL", c["name"], "" if c["passed"] or not c["detail"] else " (" + c["detail"] + ")"))
         failed = [c for c in result["checks"] if not c["passed"]]
         print(table(result))
+        twice = twice_table(result)
+        if twice:
+            print("\n" + twice)
         return 1 if failed else 0
     if len(argv) == 3 and argv[1] == "table":
         print(table(json.load(open(argv[2], encoding="utf-8"))))

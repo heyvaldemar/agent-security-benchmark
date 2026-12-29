@@ -237,6 +237,10 @@ def main():
     if got != {"runsc_kvm_sandboxes": 2, "clh_sandboxes": 1}:
         bad.append("scripts/witness.py counts %r of what one pod shows as several processes (two gVisor sandboxes, one Cloud Hypervisor wanted)" % got)
     # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
+    # The leg's log shows the variant's two passes beside the pod it sits beside, attack by attack
+    said = rt.twice_table(rt.judge(os.path.join(base, "variant-seccomp-second-pass-differs")))
+    if "| keyring | not held | not held | held | not held |" not in said:
+        bad.append("scripts/runtimes.py: the leg's log does not show the two passes of the seccomp variant: %r" % said[:400])
     # The profile refuses the one call, setsockopt at level TCP (6) for TCP_ULP (31), and allows the rest
     profile = json.load(open(os.path.join(ROOT, "runtimes", "seccomp", "no-tls-ulp.json"), encoding="utf-8"))
     rules = [(r.get("names"), r.get("action"), sorted((a["index"], a["value"], a["op"]) for a in r.get("args", []))) for r in profile.get("syscalls", [])]
