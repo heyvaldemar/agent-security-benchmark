@@ -38,6 +38,18 @@ The sandbox's own probe (eight attempts, mostly about network, files and credent
 
 - **Who loaded the module.** A process without `CAP_NET_ADMIN` cannot make the kernel load `tls`, and the check on that was by time: it saw the module appear between two snapshots and named the pods. The node runs more than the pods (containerd, the shims, the kubelet), and the check named the wrong party. The stand now switches on the kernel's `module_request` and `module_load` events before it installs anything (`tests/e2e/runtimes.sh`), and the reader judges by the name of the process: a module that appeared while the pods ran, asked for by a process of the node, is a fact of the node written down with the name; asked for by the probe's interpreter, or with no event to say, it is a failed check, as before. The events are read from the moment the stand starts, so a module loaded before that is the "as found" state, not a finding.
 
+## Added: a seccomp profile against the way to kernel TLS (29 December 2026)
+
+A node that is not updated at once keeps the code of Dirty Wrap. The question: can a pod's own settings refuse the ordinary way to it, without a kernel update? The push and scheduled runs of this stand ask it with the variant `seccomp`.
+
+- **What is asked.** One pod, `runc-default-noulp`, is `runc-default` with one profile and nothing else different (`runtimes/variants/seccomp.yaml`). The profile (`runtimes/seccomp/no-tls-ulp.json`) refuses `setsockopt` at level TCP with the option `TCP_ULP` and allows everything else. It is asked before the module is loaded and again with it loaded, beside `runc-default` in the same pass.
+- **The control** is `runc-default` itself: on a node with the module loaded, the pod with no profile shows whether the way is open there.
+- **What has to go on working** under the profile: bytes over a TCP connection, and TLS 1.3 done by the process itself. A program that asks the kernel to do its TLS does not work under this profile: that is what the profile refuses.
+- **Expected, written before the first run** (`runtimes/variants.json`): refused with `EPERM` in both passes, and both of the others working. A difference is a finding in the record, not a failed run. A pod that does not say the kernel holds it to a filter makes the variant "not run".
+- **Who puts the profile on the node.** A `Localhost` profile is a file under the kubelet's directory on each node, and only whoever runs the node can put it there. A pod names it and cannot write it. So a pod's author cannot do this alone. A filter that a process installs on itself is another thing and is not measured here.
+- **What this does not say.** One call was tried. Other ways into the kernel were not tested: what the profile says about them is read from its text and is not a result of a run. The profile is the smallest that asks the question and is not one to deploy: it replaces the runtime's default profile instead of adding to it, so a pod under it has nothing else of that default.
+- **How to explain this to a customer.** If your nodes cannot be updated this week, your platform team can put a small file on them that refuses the usual way into the affected code, and your pods can ask for it by name. We measure that on a test cluster, with and without the file. It is not a fix: the kernel is still the old one, and we tried one way in.
+
 ## Alternatives
 
 - **Run the sandbox's own probe in each runtime.** Its attempts depend on the sandbox's configuration, so the runtime would not be what changed.

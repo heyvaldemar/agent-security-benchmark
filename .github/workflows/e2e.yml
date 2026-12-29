@@ -423,6 +423,8 @@ jobs:
       - name: The same attacks, five pods
         env:
           E2E_RESULTS: ${{ runner.temp }}/runtimes/result.json
+          # One more question beside the usual pods (runtimes/variants/, ADR 4)
+          VARIANT: seccomp
         run: ./tests/e2e/runtimes.sh
 
       - name: What the cluster looked like

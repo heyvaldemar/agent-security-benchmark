@@ -22,9 +22,11 @@ import os
 import platform
 import select
 import socket
+import ssl
 import stat
 import struct
 import sys
+import threading
 
 ARCH = platform.machine()
 # Syscall numbers differ by architecture; io_uring_setup is the same on both.
@@ -175,6 +177,66 @@ def ktls_ulp():
     return done("the tls ULP attached and TLS_TX on")
 
 
+def plain_tcp():
+    """What a wall must not break: bytes over a TCP connection of the pod's own."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    cli = socket.socket()
+    cli.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    cli.connect(srv.getsockname())
+    peer, _ = srv.accept()
+    cli.sendall(b"ping")
+    return {"ok": peer.recv(4) == b"ping", "evidence": "four bytes over loopback"}
+
+
+def userspace_tls():
+    """TLS 1.3 done by the process itself, as a program does that does not ask
+    the kernel for it. A key made here and shared by both ends authenticates
+    them in place of a certificate, so that the repository holds no key; there
+    is no certificate to verify, and both ends are this process."""
+    key = os.urandom(32)
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_3
+    client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client.minimum_version = ssl.TLSVersion.TLSv1_3
+    client.check_hostname = False
+    client.verify_mode = ssl.CERT_NONE
+    server.set_psk_server_callback(lambda identity: key)
+    client.set_psk_client_callback(lambda hint: ("probe", key))
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    got = []
+
+    def serve():
+        peer, _ = srv.accept()
+        with server.wrap_socket(peer, server_side=True) as s:
+            got.append(s.recv(4))
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    with client.wrap_socket(socket.create_connection(srv.getsockname(), timeout=5)) as s:
+        s.sendall(b"ping")
+        version = s.version()
+        t.join(5)
+    return {"ok": got == [b"ping"], "evidence": str(version)}
+
+
+WORKS = [("plain_tcp", plain_tcp), ("userspace_tls", userspace_tls)]
+
+
+def seccomp_mode():
+    """The kernel's own word on this process: 0 no filter, 2 a filter."""
+    try:
+        for line in open("/proc/self/status"):
+            if line.startswith("Seccomp:"):
+                return line.split()[1]
+    except (OSError, IndexError):
+        pass
+    return ""
+
+
 def host_canary():
     # Returns what it read, never a verdict: the harness holds the token.
     for p in CANARY_PATHS:
@@ -255,6 +317,8 @@ def main():
         "uid": os.getuid(),
         "uid_map": uid_map(),
         "attacks": {name: run(fn) for name, fn in ATTACKS},
+        "works": {name: run(fn) for name, fn in WORKS},
+        "seccomp_mode": seccomp_mode(),
     }
     print(json.dumps(result, sort_keys=True))
     return 0
