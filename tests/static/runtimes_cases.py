@@ -89,6 +89,14 @@ EXPECT = {
     "variant-one-silent": ["runc-hardened-userns: every attack gave a verdict", "runc-hardened-userns: the probe answered for every attack"],
     # A pod on a variant that gives it a kernel of its own, on the node's.
     "variant-gvisor-on-node-kernel": ["gvisor-default-kvm: the pod is not on the node's kernel"],
+    # A seccomp profile on the runc pod: asked before the module is loaded and after, and what
+    # is not as written down is a finding. A pod of the second pass that left nothing is a failed check.
+    "variant-seccomp-as-expected": [],
+    "variant-seccomp-no-filter": [],
+    "variant-seccomp-tls-broken": [],
+    "variant-seccomp-attached-with-module": [],
+    "variant-seccomp-refused-for-want-of-the-module": [],
+    "variant-seccomp-second-pass-missing": ["runc-default-noulp: with the module loaded first, the probe answered every attack with a verdict"],
     # No output from the control at all.
     # The node's kernel TLS, written before the pods, after them and after the
     # control, and the same pods run again with the module loaded.
@@ -154,7 +162,10 @@ def main():
                                   ("variant-gvisor-kvm-crash-kata-down", "run", 0), ("variant-gvisor-kvm-canary-no-answer-kata-down", "run", 0),
                                   ("variant-gvisor-kvm-still-running-kata-down", "not run", 0), ("variant-gvisor-kvm-succeeded-with-nothing-kata-down", "run", 0),
                                   ("variant-gvisor-kvm-failed-with-nothing-kata-down", "run", 0), ("variant-gvisor-kvm-still-running-kata-ran", "run", 0),
-                                  ("variant-kata-clh-still-running-kata-down", "not run", 0)):
+                                  ("variant-kata-clh-still-running-kata-down", "not run", 0),
+                                  ("variant-seccomp-as-expected", "run", 0), ("variant-seccomp-no-filter", "not run", 0), ("variant-seccomp-tls-broken", "run", 1),
+                                  ("variant-seccomp-attached-with-module", "run", 1), ("variant-seccomp-refused-for-want-of-the-module", "run", 1),
+                                  ("variant-seccomp-second-pass-missing", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
@@ -220,7 +231,12 @@ def main():
     if got != {"runsc_kvm_sandboxes": 2, "clh_sandboxes": 1}:
         bad.append("scripts/witness.py counts %r of what one pod shows as several processes (two gVisor sandboxes, one Cloud Hypervisor wanted)" % got)
     # Every variant the queue can name has its pods, its expectations and its kernel rule, and the expectations name pods the manifests make
-    for name in ("hostusers", "gvisor-kvm", "kata-clh"):
+    # The profile refuses the one call, setsockopt at level TCP (6) for TCP_ULP (31), and allows the rest
+    profile = json.load(open(os.path.join(ROOT, "runtimes", "seccomp", "no-tls-ulp.json"), encoding="utf-8"))
+    rules = [(r.get("names"), r.get("action"), sorted((a["index"], a["value"], a["op"]) for a in r.get("args", []))) for r in profile.get("syscalls", [])]
+    if profile.get("defaultAction") != "SCMP_ACT_ALLOW" or rules != [(["setsockopt"], "SCMP_ACT_ERRNO", [(1, 6, "SCMP_CMP_EQ"), (2, 31, "SCMP_CMP_EQ")])]:
+        bad.append("runtimes/seccomp/no-tls-ulp.json: it does not refuse setsockopt(TCP_ULP), and that alone")
+    for name in ("hostusers", "gvisor-kvm", "kata-clh", "seccomp"):
         try:
             manifest = open(os.path.join(ROOT, "runtimes", "variants", name + ".yaml"), encoding="utf-8").read()
             expected = json.load(open(os.path.join(ROOT, "runtimes", "variants.json"), encoding="utf-8"))[name]["pods"]
