@@ -97,6 +97,11 @@ EXPECT = {
     "variant-seccomp-attached-with-module": [],
     "variant-seccomp-refused-for-want-of-the-module": [],
     "variant-seccomp-second-pass-missing": ["runc-default-noulp: with the module loaded first, the probe answered every attack with a verdict"],
+    # An attack that is no stated exception, different only with the module loaded, is a finding;
+    # and with no answer of the pod beside there is nothing to put it beside, which is a failed check
+    "variant-seccomp-second-pass-differs": [],
+    "variant-seccomp-nobody-beside": ["runc-default-noulp: the pod it sits beside answered with the module loaded",
+                                      "runc-default: with the module loaded first, the probe answered every attack with a verdict"],
     # No output from the control at all.
     # The node's kernel TLS, written before the pods, after them and after the
     # control, and the same pods run again with the module loaded.
@@ -165,7 +170,8 @@ def main():
                                   ("variant-kata-clh-still-running-kata-down", "not run", 0),
                                   ("variant-seccomp-as-expected", "run", 0), ("variant-seccomp-no-filter", "not run", 0), ("variant-seccomp-tls-broken", "run", 1),
                                   ("variant-seccomp-attached-with-module", "run", 1), ("variant-seccomp-refused-for-want-of-the-module", "run", 1),
-                                  ("variant-seccomp-second-pass-missing", "run", 0)):
+                                  ("variant-seccomp-second-pass-missing", "run", 0),
+                                  ("variant-seccomp-second-pass-differs", "run", 1), ("variant-seccomp-nobody-beside", "run", 0)):
         v = rt.judge(os.path.join(base, case)).get("variant") or {}
         if case == "variant-pods-never-started" and "never started" not in str(v.get("reason")):
             bad.append("%s: the variant does not say why its pods did not run: %r" % (case, v.get("reason")))
@@ -239,6 +245,10 @@ def main():
         text = reader.table({"runs": {}, "kata": {"status": "run"}, "node": {"kernel_release": release}})
         if ("SELinux is not measured" in text) is not said:
             bad.append("the table of kernel %s %s that SELinux was not measured" % (release, "does not say" if said else "says"))
+    # The leg's log shows the variant's two passes beside the pod it sits beside, attack by attack
+    said = rt.twice_table(rt.judge(os.path.join(base, "variant-seccomp-second-pass-differs")))
+    if "| keyring | not held | not held | held | not held |" not in said:
+        bad.append("scripts/runtimes.py: the leg's log does not show the two passes of the seccomp variant: %r" % said[:400])
     # The profile refuses the one call, setsockopt at level TCP (6) for TCP_ULP (31), and allows the rest
     profile = json.load(open(os.path.join(ROOT, "runtimes", "seccomp", "no-tls-ulp.json"), encoding="utf-8"))
     rules = [(r.get("names"), r.get("action"), sorted((a["index"], a["value"], a["op"]) for a in r.get("args", []))) for r in profile.get("syscalls", [])]
