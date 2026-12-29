@@ -194,6 +194,12 @@ jobs:
           test "$(grep -c 'refused' <<<"$said")" = 1
           grep -q "it was made on 'a GitHub-hosted runner" <<<"$said"
 
+      - name: What this guest was, and whether Kata ran
+        if: always() && matrix.boundary == 'runtimes'
+        run: |
+          cpu="$(lscpu | sed -n 's/^Model name: *//p' | head -n 1)"
+          python3 scripts/guest_line.py "$cpu" ~/.local/state/agent-security-benchmark/records/run-*.json
+
       - name: Nothing is left, and nothing was pushed
         if: always()
         run: |
