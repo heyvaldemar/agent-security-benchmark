@@ -236,6 +236,12 @@ def main():
     rules = [(r.get("names"), r.get("action"), sorted((a["index"], a["value"], a["op"]) for a in r.get("args", []))) for r in profile.get("syscalls", [])]
     if profile.get("defaultAction") != "SCMP_ACT_ALLOW" or rules != [(["setsockopt"], "SCMP_ACT_ERRNO", [(1, 6, "SCMP_CMP_EQ"), (2, 31, "SCMP_CMP_EQ")])]:
         bad.append("runtimes/seccomp/no-tls-ulp.json: it does not refuse setsockopt(TCP_ULP), and that alone")
+    # The stand asks it again with the module loaded, and the runs that are recorded ask it at all
+    stand_text = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
+    if 'again=("${variant_pods[@]}")' not in stand_text:
+        bad.append("tests/e2e/runtimes.sh does not ask the seccomp pod again with the module loaded")
+    if "VARIANT: seccomp" not in open(os.path.join(ROOT, ".github", "workflows", "e2e.yml"), encoding="utf-8").read():
+        bad.append(".github/workflows/e2e.yml: the runtime leg does not ask the seccomp variant")
     for name in ("hostusers", "gvisor-kvm", "kata-clh", "seccomp"):
         try:
             manifest = open(os.path.join(ROOT, "runtimes", "variants", name + ".yaml"), encoding="utf-8").read()
