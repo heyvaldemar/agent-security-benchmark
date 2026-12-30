@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # tests/e2e/cost.sh PART - what isolation costs (ADR 8). PART is "times" (time
-# to a pod's first line, time of ordinary work) or "memory" (memory per
-# sandbox, how many fit). Run against a kind cluster made from the sandbox
+# to a pod's first line, time of ordinary work), "memory" (memory per sandbox)
+# or "capacity" (how many fit). Run against a kind cluster made from the sandbox
 # release's config, with gVisor installed by that release's own script. Writes
 # out/cost/raw.json and result.json. Exits non-zero if a check fails.
 #
-# It fills the node on purpose: a runner or a guest that is thrown away, never
-# a machine that serves something else.
+# It turns swap off, rewrites the kubelet's settings and fills the node on
+# purpose: a runner or a guest that is thrown away, never a machine that serves
+# something else. It refuses to start unless CI=true or THROWAWAY=1 says so.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 1
 PART="${1:-}"
-[ "$PART" = times ] || [ "$PART" = memory ] || { echo "usage: cost.sh times|memory" >&2; exit 2; }
+case "$PART" in times | memory | capacity) ;; *) echo "usage: cost.sh times|memory|capacity" >&2; exit 2 ;; esac
+[ "${CI:-}" = true ] || [ "${THROWAWAY:-}" = 1 ] || { echo "cost.sh: this fills the node and changes it; set THROWAWAY=1 on a machine that is thrown away" >&2; exit 2; }
 OUT="$ROOT/out/cost"
 CLUSTER="${CLUSTER:-agent-sandbox}"
 rm -rf "$OUT"

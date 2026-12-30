@@ -10,13 +10,18 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 spec = importlib.util.spec_from_file_location("cost_read", os.path.join(ROOT, "scripts", "cost_read.py"))
 cost = importlib.util.module_from_spec(spec)
 sys.dont_write_bytecode = True
 spec.loader.exec_module(cost)
+spec = importlib.util.spec_from_file_location("cost_run", os.path.join(ROOT, "scripts", "cost_run.py"))
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
 with open(os.path.join(ROOT, "runtimes", "cost", "rules.json"), encoding="utf-8") as f:
     RULES = json.load(f)
 
@@ -59,7 +64,9 @@ r = cost.read(copy.deepcopy(times))
 line = r["first_line"]["keys"]["seconds"]
 case("the noise of the time to first line is the gap between runc's values", line["threshold"] == 0.2)
 case("gVisor beside runc has a difference and a ratio", line["gvisor"]["vs_runc"] == {"seen": True, "difference": 0.9, "ratio": 1.82})
-case("Kata's time has no ratio", line["kata"]["vs_runc"] == {"seen": True, "difference": 1.9})
+case("Kata's time is its median and slowest, set beside nothing",
+     line["kata"] == {"median": 3.0, "max": 3.0, "nested": True}
+     and "vs_runc" not in r["work"]["keys"]["total"]["kata"])
 case("every number of Kata's says it is nested", line["kata"]["nested"] is True and r["work"]["keys"]["total"]["kata"]["nested"] is True)
 case("runc again is not set beside runc", "runc-again" not in line)
 case("a good run passes every check", all(c["passed"] for c in r["checks"]))
@@ -117,14 +124,28 @@ memory = {"part": "memory", "rules": RULES, "node": node, "not_run": {},
               "runc": filled(150), "gvisor": filled(120), "kata": filled(40), "runc-again": filled(146),
               "control": filled(4, "pod", "0/1 nodes are available: 1 Insufficient memory.")}}}
 
+capacity = {"part": "capacity", "rules": RULES, "node": node, "not_run": {}, "capacity": memory.pop("capacity")}
 r = cost.read(copy.deepcopy(memory))
 idle = r["memory"]["keys"]["idle"]
 case("memory that moves by itself raises the noise", idle["threshold"] == 9.0)
 case("gVisor inside that noise is no difference", idle["gvisor"]["vs_runc"]["seen"] is False)
 case("Kata's memory has a ratio, and says nested", idle["kata"]["vs_runc"]["ratio"] == 4.23 and idle["kata"]["nested"] is True)
+case("a good memory run passes every check", all(c["passed"] for c in r["checks"]))
+
+r = cost.read(copy.deepcopy(capacity))
 case("how many fit has the gap of the two runc counts as noise", r["capacity"]["threshold"] == 4)
 case("and gVisor's count beside runc's", r["capacity"]["gvisor"]["vs_runc"] == {"seen": True, "difference": -28.0, "ratio": 0.81})
-case("a good memory run passes every check", all(c["passed"] for c in r["checks"]))
+case("a good count passes every check", all(c["passed"] for c in r["checks"]))
+
+full = copy.deepcopy(capacity)
+for name in ("runc", "runc-again", "gvisor"):
+    full["capacity"]["values"][name] = filled(200, "limit", "the limit of 200 pods was reached")
+got = cost.read(full)["capacity"]
+case("runc stopped by the stand's limit is at least that many, and no noise is taken from it",
+     got["runc"] == "at least 200" and "threshold" not in got)
+case("a runtime the limit stopped is at least that many and is not called the same",
+     got["gvisor"]["text"] == "at least 200" and "vs_runc" not in got["gvisor"])
+case("and one that stopped lower has no ratio to a count nobody knows", "vs_runc" not in got["kata"])
 
 for name, change in (("a fifth-of-the-node pod that the stand's floor stopped is not the control",
                       filled(4)),
@@ -132,7 +153,7 @@ for name, change in (("a fifth-of-the-node pod that the stand's floor stopped is
                       filled(4, "pod", "0/1 nodes are available: 1 Insufficient cpu.")),
                      ("nor more of them than a fifth allows",
                       filled(9, "pod", "0/1 nodes are available: 1 Insufficient memory."))):
-    other = copy.deepcopy(memory)
+    other = copy.deepcopy(capacity)
     other["capacity"]["values"]["control"] = change
     got = cost.read(other)
     case(name, passed(got, "how many fit") == [False] and "vs_runc" not in got["capacity"].get("gvisor", {}))
@@ -140,6 +161,39 @@ for name, change in (("a fifth-of-the-node pod that the stand's floor stopped is
 light = copy.deepcopy(memory)
 light["memory"]["values"]["control"] = [mem(100.0)] * m
 case("a pod holding 200 MiB that reads under 150 more fails", passed(cost.read(light), "memory per sandbox") == [False])
+
+# The stand: work that outlives its time is a reason, and never a round of
+# numbers. No cluster is here: kubectl is made to time out, and the pods, the
+# node's memory and the waits are given
+def never_done(*argv, **kw):
+    raise subprocess.TimeoutExpired("kubectl", kw.get("timeout", 0))
+
+
+def dies(rules, name):
+    raise RuntimeError("a thread that dies")
+
+
+runner.kubectl = never_done
+runner.clear = lambda: None
+runner.start = lambda pod, timeout: (1.0, "")
+runner.available_mib = lambda where: 1000.0
+runner.time.sleep = lambda s: None
+try:
+    got, why = runner.work(RULES, "m0")
+except subprocess.TimeoutExpired:
+    got, why = "raised", ""
+case("work that is not done in its time is a reason", got is None and "not done in" in why)
+runner.work = dies
+threading.excepthook = lambda args: None
+got = runner.memory_round(RULES, "runc", "a-node")
+case("a round in which a pod did not report gives no number", got[0] is None and "did not report" in got[2])
+
+# The stand fills and changes its node: without a word that the machine is thrown
+# away it does nothing
+env = {k: v for k, v in os.environ.items() if k not in ("CI", "THROWAWAY")}
+ran = subprocess.run(["bash", os.path.join(ROOT, "tests", "e2e", "cost.sh"), "capacity"],
+                     env=dict(env, CLUSTER="no-such-cluster-of-cost-cases"), capture_output=True, text=True)
+case("cost.sh refuses a machine nobody said is thrown away", ran.returncode == 2 and "THROWAWAY=1" in ran.stderr)
 
 # The rules themselves
 case("runc is in the rotation twice, first and again",

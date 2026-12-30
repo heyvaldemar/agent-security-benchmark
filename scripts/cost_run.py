@@ -2,8 +2,9 @@
 """cost_run.py - the measures of ADR 8, taken on the cluster's one node.
 
     cost_run.py PART NODE OUT    PART is "times" (time to the first line, time of
-                                 work) or "memory" (memory per sandbox, how many
-                                 fit). Reads OUT/node.json, writes OUT/raw.json
+                                 work), "memory" (memory per sandbox) or
+                                 "capacity" (how many fit). Reads OUT/node.json,
+                                 writes OUT/raw.json
 
 The counts, limits and controls are runtimes/cost/rules.json and nothing else.
 cost_read.py judges what this writes. Standard library only.
@@ -104,8 +105,11 @@ def work(rules, name):
     """The work once in a running pod: its phases, and the whole from outside."""
     w = rules["work"]
     t = time.monotonic()
-    r = kubectl("exec", name, "-c", "probe", "--", "python3", "/cost/work.py", "work",
-                str(w["files"]), str(w["processes"]), timeout=w["timeout_s"])
+    try:
+        r = kubectl("exec", name, "-c", "probe", "--", "python3", "/cost/work.py", "work",
+                    str(w["files"]), str(w["processes"]), timeout=w["timeout_s"])
+    except subprocess.TimeoutExpired:
+        return None, "the work was not done in %d s" % w["timeout_s"]
     outside = time.monotonic() - t
     if r.returncode:
         return None, "the work ended %d: %s" % (r.returncode, r.stderr.strip()[-300:])
@@ -173,20 +177,20 @@ def memory_round(rules, series, node):
             return None, None, why
     time.sleep(r["settle_s"])
     idle, t1 = available_mib(node), time.monotonic()
-    failed = []
+    done, failed = [], []
 
     def one(name):
         got, why = work(rules, name)
-        if got is None:
-            failed.append(why)
+        (done if got else failed).append(got or why)
 
     threads = [threading.Thread(target=one, args=(n,)) for n in names]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    if failed:
-        return None, None, failed[0]
+    # A thread that died of anything said nothing: only a pod that answered counts
+    if len(done) != len(names):
+        return None, None, failed[0] if failed else "the work of %d of %d pods did not report" % (len(names) - len(done), len(names))
     time.sleep(r["settle_s"])
     used, t2 = available_mib(node), time.monotonic()
     return {"idle": (before - idle) / r["pods"], "used": (before - used) / r["pods"]}, (t1 - t0, t2 - t1), ""
@@ -258,7 +262,7 @@ def capacity(rules, have, node):
 
 
 def main(argv):
-    if len(argv) != 3 or argv[0] not in ("times", "memory"):
+    if len(argv) != 3 or argv[0] not in ("times", "memory", "capacity"):
         print(__doc__, file=sys.stderr)
         return 2
     part, node, out = argv
@@ -289,8 +293,9 @@ def main(argv):
     if part == "times":
         keep("first_line", first_line(rules, have))
         keep("work", works(rules, have))
-    else:
+    elif part == "memory":
         keep("memory", memory(rules, have, node))
+    else:
         keep("capacity", capacity(rules, have, node))
     return 0
 

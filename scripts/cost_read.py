@@ -18,13 +18,13 @@ MEMORY = ("idle", "used")
 NOT_A_RUNTIME = ("runc", "runc-again", "control")
 
 
-def against_runc(runtime, base, threshold, ratio):
+def against_runc(runtime, base, threshold):
     """One runtime's median beside runc's. Inside the noise there is no number."""
     gap = runtime - base
     if abs(gap) <= threshold:
         return {"seen": False, "text": "no difference seen"}
     out = {"seen": True, "difference": round(gap, 3)}
-    if ratio and base > 0:
+    if base > 0:
         out["ratio"] = round(runtime / base, 2)
     return out
 
@@ -38,7 +38,7 @@ def noise_memory(base_values, got, key):
     return max(noise_range(base_values, got, key), drift)
 
 
-def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_ratio):
+def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_compared):
     """One measure with repeats: medians, the threshold from runc against runc,
     each runtime beside runc, and the control. A series with fewer than its
     repeats is "not run" and no median is taken over what did arrive."""
@@ -69,8 +69,11 @@ def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_r
                     continue
                 v = [pick(x, key) for x in whole[s]]
                 m = statistics.median(v)
-                k[s] = {"median": round(m, 3), "max": round(max(v), 3),
-                        "vs_runc": against_runc(m, base, threshold, kata_ratio or s != "kata")}
+                k[s] = {"median": round(m, 3), "max": round(max(v), 3)}
+                # Kata's machine is inside a machine: its speed is not set beside runc's,
+                # neither as a ratio nor as a difference next to runc's own median
+                if kata_compared or s != "kata":
+                    k[s]["vs_runc"] = against_runc(m, base, threshold)
         out["keys"][key] = k
     out["status"] = "run" if all_seen else "control not seen"
     return out, all_seen
@@ -88,12 +91,25 @@ def capacity(raw):
     elif not {"runc", "runc-again"} <= set(values):
         out["status"] = "not run"
     else:
-        a, b = values["runc"]["count"], values["runc-again"]["count"]
-        base, threshold = (a + b) / 2, abs(a - b)
-        out.update({"status": "run", "runc": base, "threshold": threshold})
+        out["status"] = "run"
+        runc = [values["runc"], values["runc-again"]]
+        # A count the stand's own limit ended is a floor and not an answer: nothing
+        # is measured from it, neither a difference nor a ratio
+        limited = any(v["by"] == "limit" for v in runc)
+        if limited:
+            out["runc"] = "at least %d" % min(v["count"] for v in runc)
+        else:
+            a, b = (v["count"] for v in runc)
+            base, threshold = (a + b) / 2, abs(a - b)
+            out.update({"runc": base, "threshold": threshold})
         for s, v in values.items():
-            if s not in NOT_A_RUNTIME:
-                out[s] = dict(v, vs_runc=against_runc(v["count"], base, threshold, True))
+            if s in NOT_A_RUNTIME:
+                continue
+            out[s] = dict(v)
+            if v["by"] == "limit":
+                out[s]["text"] = "at least %d" % v["count"]
+            elif not limited:
+                out[s]["vs_runc"] = against_runc(v["count"], base, threshold)
     return out, ok
 
 
@@ -115,13 +131,14 @@ def read(raw):
             raw, "work", rules["work"]["rounds"], PHASES, lambda x, k: x[k], noise_range,
             lambda rr, base, c, k: c >= base * rr["control_min_ratio"] if k == "total" else None, False)
         checks.append({"name": "time of work: the quarter of a CPU is seen", "passed": ok})
-    else:
+    elif raw["part"] == "memory":
         r = rules["memory"]
         result["memory"], ok = measured(
             raw, "memory", r["rounds"], MEMORY, lambda x, k: x[k], noise_memory,
             lambda rr, base, c, k: c - base >= rr["control_min_mib"] if k == "idle" else None, True)
         checks.append({"name": "memory per sandbox: the pod that holds more is seen",
                        "passed": ok and len(raw["memory"]["empty"]) == r["rounds"]})
+    else:
         result["capacity"], ok = capacity(raw)
         checks.append({"name": "how many fit: the pods that ask a fifth are stopped by the scheduler", "passed": ok})
     # Every number of Kata's says where it was taken
