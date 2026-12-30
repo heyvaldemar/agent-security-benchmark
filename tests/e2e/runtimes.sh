@@ -136,6 +136,10 @@ kubectl -n runtimes create configmap probe --from-file=probe.py=runtimes/probe.p
 SRC="$(./scripts/sources.sh path sandbox)" || fail "the sandbox release is not verified and unpacked"
 kubectl apply -f "$SRC/manifests/runtimeclass.yaml" >/dev/null || fail "cannot apply the release's RuntimeClass"
 kubectl get runtimeclass gvisor >/dev/null 2>&1 || fail "no RuntimeClass gvisor"
+# DIAGNOSTIC, this branch only: one question about Kata, and nothing else of the leg
+say "diag: Kata's agent"
+bash scripts/diag-kata-vsock.sh "$node" "$OUT"
+exit 1
 # The node's kernel TLS, as the node says it: whether the tls module is loaded,
 # whether it is built in, and the modules that are loaded. A process without
 # CAP_NET_ADMIN cannot make the kernel load a module (tcp_ulp.c asks for the
