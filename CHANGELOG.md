@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent comes up, later than the default time it is given (89 s against 45 s, one run, 52645877560). Nothing the leg does changes.
+
 ### Security
 
 - The night leg's update counts a dispatched `verify.yml` or `e2e.yml` only when `github-actions[bot]` dispatched it, so an e2e of chosen legs started by hand is no longer evidence for the code; a failure still holds whoever started it, until a later success that counts (ADR 7). Two plants.
