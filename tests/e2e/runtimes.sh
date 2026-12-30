@@ -412,6 +412,18 @@ python3 scripts/witness.py "$OUT/ps-samples.txt" > "$OUT/witness.json" 2>/dev/nu
 trace_read after-pods
 tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 
+# A Kata pod that has not finished by now is not asked anything else, and the kubelet
+# keeps trying it: about once a minute another virtual machine boots on this node and
+# takes the CPU from every pod that comes after (run 52645249175, two guests on AMD
+# runners: the second pass's gVisor pods had no verdict). What it said is kept, and
+# then it goes.
+for p in "${pods[@]}"; do
+  case "$p" in kata-*) ;; *) continue ;; esac
+  case "$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)" in Succeeded|Failed) continue ;; esac
+  kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
+  kubectl -n runtimes delete pod "$p" --wait=true --timeout=300s >/dev/null || fail "cannot delete a Kata pod that did not start"
+done
+
 # Then the pod with no walls, alone: it can load the module, and must not do it
 # while the others run.
 kubectl apply -f runtimes/pods.yaml -l 'posture=control' >/dev/null || fail "cannot apply the control"
@@ -523,6 +535,7 @@ if [ "$kata_run" = True ]; then
   # What the install and the pods said, for a reader who has to find out why a
   # Kata pod did not finish. Nothing in it is a verdict.
   for p in kata-default kata-hardened; do
+    kubectl -n runtimes get pod "$p" >/dev/null 2>&1 || continue  # deleted above, its events are there already
     kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
   done
   kubectl -n kube-system logs daemonset/kata-deploy --tail=40 >> "$OUT/kata.log" 2>&1 || true

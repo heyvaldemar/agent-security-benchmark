@@ -496,3 +496,4 @@
 "README.md"	"The direct connection has no positive control, so its refusal says nothing about the policy."	""	"box"	"the direct connection said to be checked when nothing checks it"
 "AGENTS.md"	"goes through: four ("	"goes through: three ("	"box"	"the description's number left at three"
 "scripts/numbers.py"	" and not os.path.exists(os.path.join(ROOT, \"docs\", \"runs\", \"box\", \"box-run-\" + run + \".json\")):"	":"	"numbers"	"a run of the Box stage cited with no record of its kind accepted only where the record is of the e2e kind"
+"tests/e2e/runtimes.sh"	"kubectl -n runtimes delete pod \"$p\" --wait=true --timeout=300s >/dev/null || fail \"cannot delete a Kata pod that did not start\""	"true"	"runtimes"	"Kata pods that never started left in place, a machine booting for each while the other pods are asked again"
