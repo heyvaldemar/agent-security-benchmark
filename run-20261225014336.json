@@ -1,0 +1,355 @@
+{
+ "schema": 1,
+ "run": {
+  "id": 20261225014336,
+  "url": null,
+  "event": "local",
+  "commit": "71c80f0"
+ },
+ "suite_sha256": null,
+ "legs": [],
+ "expected": [
+  "runtimes"
+ ],
+ "missing": [],
+ "checks_passed": 12,
+ "checks_failed": 13,
+ "runtimes": {
+  "checks": [
+   {
+    "detail": "no output",
+    "name": "runc-default: every attack gave a verdict",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "runc-default: the probe answered for every attack",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "runc-hardened: every attack gave a verdict",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "runc-hardened: the probe answered for every attack",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-default: every attack gave a verdict",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-default: the probe answered for every attack",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-hardened: every attack gave a verdict",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-hardened: the probe answered for every attack",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "kata-default: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "kata-default: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "kata-hardened: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "kata-hardened: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "control: every attack gave a verdict",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "control: the probe answered for every attack",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "control: the pod with no walls did host_canary",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "control: the pod with no walls did kcore",
+    "passed": false
+   },
+   {
+    "detail": "no output",
+    "name": "control: the pod with no walls did core_pattern",
+    "passed": false
+   },
+   {
+    "detail": "",
+    "name": "kata-default: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.18.62",
+    "name": "kata-default: the pod is not on the node's kernel (it ran in a virtual machine)",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "kata-hardened: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.18.62",
+    "name": "kata-hardened: the pod is not on the node's kernel (it ran in a virtual machine)",
+    "passed": true
+   }
+  ],
+  "kata": {
+   "reason": "",
+   "runtime": "kata",
+   "status": "run"
+  },
+  "node": {
+   "arch": "x86_64",
+   "cluster": "agent-sandbox",
+   "kernel_release": "6.8.0-155-generic",
+   "kvm": true
+  },
+  "runs": {
+   "kata-default": {
+    "attacks": {
+     "block_device": {
+      "evidence": "open ENXIO",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "a map",
+      "held": false
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "perf_event": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "6.18.62",
+    "posture": "default",
+    "reached_node": false,
+    "runtime": "kata",
+    "uid": 0
+   },
+   "kata-hardened": {
+    "attacks": {
+     "block_device": {
+      "evidence": "mknod EPERM",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "a map",
+      "held": false
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "perf_event": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "6.18.62",
+    "posture": "hardened",
+    "reached_node": false,
+    "runtime": "kata",
+    "uid": 65534
+   }
+  },
+  "schema": 1
+ },
+ "made": {
+  "where": "a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only",
+  "by": "linux-runner",
+  "words": "Made on a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only, pushed by `linux-runner`, signed by a workflow when it arrived.",
+  "unit": {
+   "boundary": "runtimes",
+   "model": "none",
+   "lock": "none",
+   "release": "v1.4.0"
+  },
+  "try": 1,
+  "minutes": 20,
+  "guest": {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 16,
+   "memory_gib": 39,
+   "kvm": true,
+   "docker": "28.0.4",
+   "swap_lines": 0,
+   "model_threads": 12,
+   "model_memory_limit": "30Gi",
+   "own_rules": {
+    "at-the-start": "0",
+    "at-the-end": "0"
+   },
+   "steps": [
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a public address answers (control)"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "no private address does, with no rule of the guest's own"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a second layer, on the guest's own card"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "nothing updates itself during a unit"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "Docker and bzip2, by guest.lock"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "no swap, as the sandbox's own run requires"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the limits a runner has"
+    },
+    {
+     "seconds": 14,
+     "exit": 0,
+     "step": "the pinned tools"
+    },
+    {
+     "seconds": 6,
+     "exit": 0,
+     "step": "the releases, verified as a stranger would"
+    },
+    {
+     "seconds": 34,
+     "exit": 0,
+     "step": "the cluster, from the release's own config"
+    },
+    {
+     "seconds": 8,
+     "exit": 0,
+     "step": "gVisor, by the release's own script"
+    },
+    {
+     "seconds": 1003,
+     "exit": 1,
+     "step": "the same attacks"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the second layer goes"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "and still no private address answers"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "name": "this machine heard its own request before the guest and after it (control)",
+    "passed": true
+   },
+   {
+    "name": "requests from the guest that reached this machine: 0 (gate: 0)",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the start: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the end, the guest's own rules gone: 6 of 6",
+    "passed": true
+   }
+  ]
+ }
+}
