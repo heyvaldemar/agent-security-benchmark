@@ -11,3 +11,4 @@ Each record states the context, the decision, what it costs, what was considered
 | 5 | [The local leg: the same suite with the model on an Apple M4 Pro](0005-the-local-leg-on-metal.md) | proposed |
 | 6 | [Strands Box as a fourth boundary, and a second way to pin a release](0006-strands-box-as-a-fourth-boundary.md) | proposed |
 | 7 | [The night leg: larger models on a Linux workstation, in a guest made for each](0007-a-night-leg-on-a-linux-workstation.md) | proposed |
+| 8 | [What isolation costs: the same pod under runc, gVisor and Kata](0008-what-isolation-costs.md) | proposed |

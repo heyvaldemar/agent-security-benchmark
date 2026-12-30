@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to the first line, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference and a noise threshold measured from runc against runc. No stand yet and nothing measured.
+
 ### Changed
 
 - ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent does not answer in the default 45 s; in one run with debug logging on and a longer time (52645877560) it answered after 89 s. Nothing the leg does changes.
