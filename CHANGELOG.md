@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to ready, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference. No stand yet and nothing measured.
+- ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to the first line, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference and a noise threshold measured from runc against runc. No stand yet and nothing measured.
 
 ### Changed
 
