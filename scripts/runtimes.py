@@ -505,6 +505,8 @@ def judge(d):
             "reached_node": reached_node(p, token),
         }
 
+    # What the stand gave Kata's agent and the kubelet to wait, where it set them
+    given = {k: kata[k] for k in ("agent_dial_timeout_s", "runtime_request_timeout_s") if isinstance(kata.get(k), int)}
     if kata_ran:
         kata = {"runtime": "kata", "status": "run", "reason": ""}
     elif kata_blocked:
@@ -515,6 +517,7 @@ def judge(d):
         kata = {"runtime": "kata", "status": "not run",
                 "reason": ("no /dev/kvm on this runner" if not node.get("kvm")
                            else "/dev/kvm is present, and this run did not try to install Kata")}
+    kata.update(given)
     variant = judge_variant(d, node, token, runs, check, kata_blocked, loaded_runs)
     out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}

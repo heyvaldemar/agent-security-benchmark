@@ -498,3 +498,7 @@
 "AGENTS.md"	"goes through: four ("	"goes through: three ("	"box"	"the description's number left at three"
 "scripts/numbers.py"	" and not os.path.exists(os.path.join(ROOT, \"docs\", \"runs\", \"box\", \"box-run-\" + run + \".json\")):"	":"	"numbers"	"a run of the Box stage cited with no record of its kind accepted only where the record is of the e2e kind"
 "tests/e2e/runtimes.sh"	"kubectl -n runtimes delete pod \"$p\" --wait=true --timeout=300s >/dev/null || fail \"cannot delete a Kata pod that did not start\""	"true"	"runtimes"	"Kata pods that never started left in place, a machine booting for each while the other pods are asked again"
+"scripts/runtimes.py"	"    kata.update(given)\n"	""	"runtimes"	"a result that does not say how long Kata's agent was given"
+"scripts/kata.sh"	"[ \"$(grep -cx \"dial_timeout = $n\" \"$c\")\" = 1 ] || exit 1"	"true"	"runtimes"	"a wait for Kata's agent that is recorded and was never read back"
+"scripts/kata.sh"	"echo \"runtimeRequestTimeout: ${1}s\" >>\"$c\""	"true"	"runtimes"	"a kubelet that cuts the sandbox off before the agent's wait is over"
+"runtimes/kata.lock"	"KATA_DIAL_TIMEOUT=240"	"KATA_DIAL_TIMEOUT=600"	"runtimes"	"a wait for Kata's agent longer than the kubelet and the stand give it"

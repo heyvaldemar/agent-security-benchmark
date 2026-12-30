@@ -328,6 +328,14 @@ def main():
     never = rt.judge(os.path.join(base, "kata-pods-never-started"))
     if never["kata"]["status"] != "not run" or "never started (ContainerCreating)" not in never["kata"]["reason"] or any(n.startswith("kata") for n in never["runs"]):
         bad.append("Kata pods that never started are not read as not run, with the reason: %s" % never["kata"])
+    # The waits the stand gave Kata are in the result, where it ran and where its pods never started
+    for case, got in (("kata-ran", rt.judge(os.path.join(base, "kata-ran"))["kata"]), ("kata-pods-never-started", never["kata"])):
+        if (got.get("agent_dial_timeout_s"), got.get("runtime_request_timeout_s")) != (240, 300):
+            bad.append("%s: the result does not carry how long Kata's agent and the kubelet were given: %s" % (case, got))
+    kata_text = open(os.path.join(ROOT, "scripts", "kata.sh"), encoding="utf-8").read()
+    if ('a dial_timeout = $n"' not in kata_text or '[ "$(grep -cx "dial_timeout = $n" "$c")" = 1 ] || exit 1' not in kata_text
+            or 'echo "runtimeRequestTimeout: ${1}s" >>"$c" && systemctl restart kubelet' not in kata_text):
+        bad.append("scripts/kata.sh does not give Kata's agent and the kubelet the lock's waits, and read the agent's back")
     if never["node"].get("cpu_vendor") != "amd":
         bad.append("the node's processor maker is not carried into the result")
     if "Kata: not run (installed, and its pods never started" not in rt.table(never):

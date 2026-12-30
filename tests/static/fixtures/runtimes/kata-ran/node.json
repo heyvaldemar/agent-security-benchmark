@@ -3,7 +3,9 @@
  "canary_token": "canary-fixture-0001",
  "cluster": "fixture",
  "kata": {
+  "agent_dial_timeout_s": 240,
   "reason": "",
+  "runtime_request_timeout_s": 300,
   "status": "run"
  },
  "kernel_release": "6.11.0-fixture",

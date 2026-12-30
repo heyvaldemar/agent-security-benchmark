@@ -10,3 +10,10 @@ KATA_CHART_SHA256=eab4e1e75c344d828c932309607014248688fd2e3b76c8e1a57701a93af2d6
 KATA_DEPLOY_IMAGE=quay.io/kata-containers/kata-deploy@sha256:f72fe199568540ced0bab9f593ba6a758afe0b46c4bb523938881df01d5fb873
 KATA_KUBECTL_IMAGE=quay.io/kata-containers/kubectl@sha256:235e2f4f14f9abe8d3e424abf92859add14d4650f83ec65ec5896c831b82683d
 KATA_SHIM=qemu
+# How long the stand waits for Kata's agent, in seconds. Kata's own default is 45
+# (dial_timeout), which the agent does not make on GitHub's runners with an AMD
+# CPU: in one run with debug logging on it answered after 89 s (ADR 7). The
+# kubelet cuts a sandbox off at 120 s by default, so it is given longer too. Both
+# are waits and open nothing; each run's record carries what was given.
+KATA_DIAL_TIMEOUT=240
+KATA_RUNTIME_REQUEST_TIMEOUT=300

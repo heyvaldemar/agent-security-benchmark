@@ -221,6 +221,10 @@ if not re.fullmatch(r"[0-9a-f]{64}", lock.get("KATA_CHART_SHA256", "")):
 for key in ("KATA_DEPLOY_IMAGE", "KATA_KUBECTL_IMAGE"):
     if not re.search(r"@sha256:[0-9a-f]{64}$", lock.get(key, "")):
         bad.append("runtimes/kata.lock: %s is not pinned by digest" % key)
+waits = [lock.get(k, "") for k in ("KATA_DIAL_TIMEOUT", "KATA_RUNTIME_REQUEST_TIMEOUT")]
+# Longer than Kata's 45 s, inside the kubelet's limit, and that within the 300 s the stand waits for a stuck pod to go
+if not all(w.isdigit() for w in waits) or not 45 < int(waits[0]) < int(waits[1]) <= 300:
+    bad.append("runtimes/kata.lock: the waits are not 45 < dial_timeout < runtime request timeout <= 300: %s" % waits)
 kdocs = [d for d in open("runtimes/pods-kata.yaml", encoding="utf-8").read().split("\n---\n") if "kind: Pod" in d]
 knames = sorted(re.search(r"^  name: (\S+)", d, re.M).group(1) for d in kdocs)
 if knames != ["kata-default", "kata-hardened"]:

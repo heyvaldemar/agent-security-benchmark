@@ -2,7 +2,7 @@
 # kata.sh up NODE OUTDIR - install Kata Containers into a kind node, from the
 # pins in runtimes/kata.lock, and write OUTDIR/kata.json:
 #
-#   {"status": "run", "reason": ""}
+#   {"status": "run", "reason": "", "agent_dial_timeout_s": N, "runtime_request_timeout_s": N}
 #   {"status": "not run", "reason": "<the first step that did not hold>"}
 #
 # Kata runs a pod in a virtual machine, so the node needs /dev/kvm. A kind node
@@ -32,9 +32,12 @@ done
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 finish() { # status reason
-  python3 - "$OUT/kata.json" "$1" "$2" <<'PY'
+  python3 - "$OUT/kata.json" "$1" "$2" "$KATA_DIAL_TIMEOUT" "$KATA_RUNTIME_REQUEST_TIMEOUT" <<'PY'
 import json, sys
-json.dump({"status": sys.argv[2], "reason": sys.argv[3]}, open(sys.argv[1], "w"))
+out = {"status": sys.argv[2], "reason": sys.argv[3]}
+if out["status"] == "run":  # the node holds both waits by now: they were set and read back
+    out.update(agent_dial_timeout_s=int(sys.argv[4]), runtime_request_timeout_s=int(sys.argv[5]))
+json.dump(out, open(sys.argv[1], "w"))
 PY
   printf '== kata: %s%s\n' "$1" "${2:+ ($2)}"
   exit 0
@@ -105,4 +108,25 @@ if [ -z "$ok" ]; then
   not_run "kata-deploy did not label the node within ten minutes"
 fi
 kubectl get runtimeclass "kata-$KATA_SHIM" >/dev/null 2>&1 || not_run "no RuntimeClass kata-$KATA_SHIM after the install"
+
+# The wait for Kata's agent (runtimes/kata.lock), in the configuration of each
+# shim that was installed, and read back. The kubelet's own limit on making a
+# sandbox is raised over it, or it would cut the wait short.
+# shellcheck disable=SC2086,SC2016
+docker exec "$NODE" sh -c '
+  n="$1"; shift
+  for shim in "$@"; do
+    found="$(find /opt/kata/share/defaults -name "configuration-$shim.toml" -exec readlink -f {} \; | sort -u)"
+    [ -n "$found" ] || exit 1
+    for c in $found; do
+      sed -i -E -e "/^#? *dial_timeout *=/d" -e "/^\[agent\.kata\]/a dial_timeout = $n" "$c"
+      [ "$(grep -cx "dial_timeout = $n" "$c")" = 1 ] || exit 1
+    done
+  done' sh "$KATA_DIAL_TIMEOUT" $KATA_SHIMS >>"$LOG" 2>&1 || not_run "the agent's dial_timeout could not be set"
+# shellcheck disable=SC2016
+docker exec "$NODE" sh -c '
+  c=/var/lib/kubelet/config.yaml
+  sed -i "/^runtimeRequestTimeout:/d" "$c" && echo "runtimeRequestTimeout: ${1}s" >>"$c" && systemctl restart kubelet' \
+  sh "$KATA_RUNTIME_REQUEST_TIMEOUT" >>"$LOG" 2>&1 || not_run "the kubelet's runtimeRequestTimeout could not be set"
+kubectl wait --for=condition=Ready node --all --timeout=180s >>"$LOG" 2>&1 || not_run "the node was not Ready after the kubelet's restart"
 finish run ""
