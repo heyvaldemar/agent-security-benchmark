@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # tests/e2e/cost.sh PART - what isolation costs (ADR 8). PART is "times" (time
-# to a pod's first line, time of ordinary work), "memory" (memory per sandbox)
-# or "capacity" (how many fit). Run against a kind cluster made from the sandbox
-# release's config, with gVisor installed by that release's own script. Writes
+# to a pod's first line, time of ordinary work), "memory" (memory per sandbox),
+# "capacity" (how many fit) or "capacity-default" (how many of Kata's fit with
+# Kubernetes' own default gates). Run against the cluster cost-cluster.sh PART
+# made, with gVisor installed by the sandbox release's own script. Writes
 # out/cost/raw.json and result.json. Exits non-zero if a check fails.
 #
 # It turns swap off, rewrites the kubelet's settings and fills the node on
@@ -12,7 +13,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 1
 PART="${1:-}"
-case "$PART" in times | memory | capacity) ;; *) echo "usage: cost.sh times|memory|capacity" >&2; exit 2 ;; esac
+case "$PART" in times | memory | capacity | capacity-default) ;; *) echo "usage: cost.sh times|memory|capacity|capacity-default" >&2; exit 2 ;; esac
 [ "${CI:-}" = true ] || [ "${THROWAWAY:-}" = 1 ] || { echo "cost.sh: this fills the node and changes it; set THROWAWAY=1 on a machine that is thrown away" >&2; exit 2; }
 OUT="$ROOT/out/cost"
 CLUSTER="${CLUSTER:-agent-sandbox}"
@@ -66,11 +67,26 @@ import json, os, subprocess, sys
 out, node, pods_before, pods_now = sys.argv[1:]
 def inside(*argv):
     return subprocess.run(["docker", "exec", node, *argv], capture_output=True, text=True, check=True).stdout.strip()
+def cluster(*argv):
+    return subprocess.run(["kubectl", *argv], capture_output=True, text=True, check=True).stdout
+gate = next(iter(json.load(open("runtimes/cost/rules.json"))["feature_gates"]))
+def enabled(metrics):
+    """What a component says of the gate: true, false, or nothing."""
+    for line in metrics.splitlines():
+        if line.startswith('kubernetes_feature_enabled{name="%s"' % gate):
+            return line.split()[-1] == "1"
+    return None
+# The scheduler's own flags: without the gate among them it has the default
+flags = inside("cat", "/etc/kubernetes/manifests/kube-scheduler.yaml")
+set_on = None if gate + "=" not in flags else flags.split(gate + "=")[1].startswith("true")
 cpuinfo = inside("cat", "/proc/cpuinfo")
 meminfo = dict(l.split(":", 1) for l in inside("cat", "/proc/meminfo").splitlines())
 classes = json.load(open(os.path.join(out, "runtimeclasses.json")))
 json.dump({
     "kernel_release": inside("uname", "-r"),
+    "kubernetes": cluster("get", "node", "-o", "jsonpath={.items[0].status.nodeInfo.kubeletVersion}").strip(),
+    "feature_gate": {"name": gate, "scheduler_flag": set_on,
+                     "kubelet": enabled(cluster("get", "--raw", "/api/v1/nodes/%s/proxy/metrics" % node))},
     # A machine inside a machine says so in its processor's flags
     "nested": any(l.startswith("flags") and " hypervisor" in l for l in cpuinfo.splitlines()),
     "cpus": sum(l.startswith("processor") for l in cpuinfo.splitlines()),

@@ -44,7 +44,9 @@ def passed(result, start):
     return [c["passed"] for c in result["checks"] if c["name"].startswith(start)]
 
 
-node = {"nested": True, "swap_lines": 0, "canary_token": "not for the record"}
+node = {"nested": True, "swap_lines": 0, "canary_token": "not for the record",
+        "overhead": {"gvisor": {"cpu": "10m", "memory": "32Mi"}, "kata-qemu": {"cpu": "250m", "memory": "320Mi"}},
+        "feature_gate": {"scheduler_flag": False, "kubelet": False}}
 
 
 def work(total):
@@ -165,7 +167,31 @@ capped = copy.deepcopy(capacity)
 capped["capacity"]["values"]["kata"] = filled(11, "scheduler", "0/1 nodes are available: 1 Insufficient cpu.")
 got = cost.read(capped)["capacity"]["kata"]
 case("Kata stopped by the CPU its RuntimeClass declares is said so, with no ratio to runc",
-     got["text"] == "stopped by the declared CPU overhead" and "vs_runc" not in got and got["nested"] is True)
+     got["text"] == "stopped by the scheduler on the declared overhead" and "vs_runc" not in got and got["nested"] is True)
+capped["capacity"]["values"]["gvisor"] = dict(filled(151, "scheduler", "1 Insufficient cpu."),
+                                              free={"cpu": 3.025, "memory": 15e9})
+got = cost.read(capped)["capacity"]["gvisor"]
+case("nor has gVisor when the scheduler stopped it, and what the declared overhead divides into stands beside",
+     "vs_runc" not in got and got["declared"] == 302)
+
+default = {"part": "capacity-default", "rules": RULES, "not_run": {},
+           "node": dict(node, feature_gate={"scheduler_flag": None, "kubelet": True}),
+           "capacity": {"not_run": {}, "values": {
+               "kata": dict(filled(6, "scheduler", "1 Insufficient cpu."), free={"cpu": 3.025, "memory": 15e9}),
+               "control": capacity["capacity"]["values"]["control"]}}}
+got = cost.read(default)
+case("under the default gates Kata's count is said, with what the declared overhead allows",
+     got["capacity"]["kata"]["count"] == 6 and got["capacity"]["kata"]["declared"] == 12
+     and got["capacity"]["kata"]["nested"] is True and all(c["passed"] for c in got["checks"]))
+for name, part, gate in (("a part measured with the gate on fails", capacity, {"scheduler_flag": None, "kubelet": True}),
+                         ("and the default part with the gate off", default, {"scheduler_flag": False, "kubelet": False})):
+    other = copy.deepcopy(part)
+    other["node"] = dict(node, feature_gate=gate)
+    case(name, passed(cost.read(other), "the feature gate") == [False])
+
+mem_raw = copy.deepcopy(memory)
+case("memory stands beside what the RuntimeClass declares",
+     cost.read(mem_raw)["memory"]["keys"]["idle"]["gvisor"]["declared_mib"] == 32.0)
 
 gone = copy.deepcopy(memory)
 del gone["memory"]["values"]["kata"]
@@ -239,6 +265,8 @@ case("cost.sh refuses a machine nobody said is thrown away", ran.returncode == 2
 case("runc is in the rotation twice, first and again",
      RULES["rotation"][0] == "runc" and "runc-again" in RULES["rotation"]
      and RULES["classes"]["runc"] is None and RULES["classes"]["runc-again"] is None)
+case("the gate that counts a RuntimeClass's overhead twice is off",
+     RULES["feature_gates"] == {"InPlacePodLevelResourcesVerticalScaling": False})
 case("the image of the cost mode is held by sha256", bool(re.search(r"@sha256:[0-9a-f]{64}$", RULES["image"])))
 
 print("\n".join(bad) or "%d cases of the cost mode's reader, each with the answer it has to give" % count)

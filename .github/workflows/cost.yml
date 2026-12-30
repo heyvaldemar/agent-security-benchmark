@@ -13,6 +13,7 @@ on:
       - "scripts/cost_read.py"
       - "scripts/cost_run.py"
       - "tests/e2e/cost.sh"
+      - "tests/e2e/cost-cluster.sh"
       - ".github/workflows/cost.yml"
   workflow_dispatch:
 
@@ -35,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [times, memory, capacity]
+        part: [times, memory, capacity, capacity-default]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,8 +55,10 @@ jobs:
       - name: The sandbox's release, verified as a stranger would
         run: ./scripts/sources.sh sandbox
 
-      - name: Create the cluster from the release's own config
-        run: kind create cluster --config .cache/sources/sandbox/src/kind/cluster.yaml --wait 120s
+      - name: Create the cluster from the release's own config, with the gates of ADR 8
+        env:
+          PART: ${{ matrix.part }}
+        run: ./tests/e2e/cost-cluster.sh "$PART"
 
       - name: gVisor, by the release's own script
         working-directory: .cache/sources/sandbox/src

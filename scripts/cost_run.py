@@ -71,6 +71,29 @@ def allocated():
     note(text[text.find("Allocated resources"):].split("\nEvents:")[0])
 
 
+def quantity(text):
+    """A Kubernetes quantity as a number: cores for CPU, bytes for memory."""
+    for suffix, factor in (("m", 0.001), ("Ki", 1024), ("Mi", 1024 ** 2), ("Gi", 1024 ** 3),
+                           ("k", 1000), ("M", 1000 ** 2), ("G", 1000 ** 3)):
+        if text.endswith(suffix):
+            return float(text[:-len(suffix)]) * factor
+    return float(text)
+
+
+def free():
+    """What the node can still be asked for, by the API's own requests and overheads."""
+    node = json.loads(said("kubectl", "get", "node", "-o", "json").stdout)["items"][0]
+    left = {k: quantity(node["status"]["allocatable"][k]) for k in ("cpu", "memory")}
+    for pod in json.loads(said("kubectl", "get", "pod", "-A", "-o", "json").stdout)["items"]:
+        if pod["status"].get("phase") in ("Succeeded", "Failed"):
+            continue
+        asked = [c.get("resources", {}).get("requests", {}) for c in pod["spec"]["containers"]]
+        for requests in asked + [pod["spec"].get("overhead", {})]:
+            for k in left:
+                left[k] -= quantity(requests.get(k, "0"))
+    return left
+
+
 def refused_by(name):
     """"scheduler" when the pod was never given a node, else "pod"."""
     r = kubectl("get", "pod", name, "-o", "jsonpath={.status.conditions[?(@.type=='PodScheduled')].reason}")
@@ -249,6 +272,7 @@ def fill(rules, series, node, request_bytes=None):
     clear()
     time.sleep(rules["memory"]["before_s"])
     count, by, refused = 0, "limit", "the limit of %d pods was reached" % r["max_pods"]
+    left = free()
     while count < r["max_pods"]:
         if available_mib(node) < r["floor_mib"]:
             by, refused = "memory floor", "less than %d MiB of the node's memory was available" % r["floor_mib"]
@@ -261,7 +285,7 @@ def fill(rules, series, node, request_bytes=None):
         count += 1
     note("capacity %s %d, then: %s" % (series, count, refused))
     clear()
-    return {"count": count, "by": by, "refused": refused}
+    return {"count": count, "by": by, "refused": refused, "free": left}
 
 
 def capacity(rules, have, node):
@@ -281,7 +305,7 @@ def capacity(rules, have, node):
 
 
 def main(argv):
-    if len(argv) != 3 or argv[0] not in ("times", "memory", "capacity"):
+    if len(argv) != 3 or argv[0] not in ("times", "memory", "capacity", "capacity-default"):
         print(__doc__, file=sys.stderr)
         return 2
     part, node, out = argv
@@ -290,7 +314,7 @@ def main(argv):
     with open(os.path.join(out, "node.json"), encoding="utf-8") as f:
         facts = json.load(f)
     have, gone = [], {}
-    for s in rules["rotation"]:
+    for s in ["kata"] if part == "capacity-default" else rules["rotation"]:
         if s == "kata" and facts["kata"]["status"] != "run":
             gone[s] = facts["kata"]["reason"]
         else:

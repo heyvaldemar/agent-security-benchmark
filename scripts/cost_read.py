@@ -79,9 +79,26 @@ def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_c
     return out, all_seen
 
 
-def declared_cpu(value):
-    """The scheduler refused for CPU: the pods ask for none, so it is the RuntimeClass's."""
-    return value["by"] == "scheduler" and "Insufficient cpu" in value["refused"]
+def quantity(text):
+    """A Kubernetes quantity as a number: cores for CPU, bytes for memory."""
+    for suffix, factor in (("m", 0.001), ("Ki", 1024), ("Mi", 1024 ** 2), ("Gi", 1024 ** 3),
+                           ("k", 1000), ("M", 1000 ** 2), ("G", 1000 ** 3)):
+        if text.endswith(suffix):
+            return float(text[:-len(suffix)]) * factor
+    return float(text)
+
+
+def overhead(raw, series):
+    """What the series' RuntimeClass declares for a pod, or nothing."""
+    name = raw["rules"]["classes"][series]
+    return (raw["node"].get("overhead", {}).get(name) or {}) if name else {}
+
+
+def declared_fit(raw, series, value):
+    """How many the scheduler has room for by the declared overhead alone."""
+    fits = [int(value["free"][k] / quantity(v) + 1e-9) for k, v in overhead(raw, series).items()
+            if k in value.get("free", {}) and quantity(v) > 0]
+    return min(fits) if fits else None
 
 
 def capacity(raw):
@@ -103,9 +120,9 @@ def capacity(raw):
         limited = any(v["by"] == "limit" for v in runc)
         if limited:
             out["runc"] = "at least %d" % min(v["count"] for v in runc)
-        elif any(declared_cpu(v) for v in runc):
+        elif any(v["by"] == "scheduler" for v in runc):
             limited = True
-            out["runc"] = "stopped by the declared CPU overhead"
+            out["runc"] = "stopped by the scheduler"
         else:
             a, b = (v["count"] for v in runc)
             base, threshold = (a + b) / 2, abs(a - b)
@@ -113,16 +130,40 @@ def capacity(raw):
         for s, v in values.items():
             if s in NOT_A_RUNTIME:
                 continue
-            out[s] = dict(v)
+            out[s] = dict(v, declared=declared_fit(raw, s, v))
             if v["by"] == "limit":
                 out[s]["text"] = "at least %d" % v["count"]
-            elif declared_cpu(v):
-                # An answer of another kind: the count follows the guest's vCPUs and
+            elif v["by"] == "scheduler":
+                # An answer of another kind: the count follows the node's size and
                 # what the RuntimeClass declares, not what a sandbox takes
-                out[s]["text"] = "stopped by the declared CPU overhead"
+                out[s]["text"] = "stopped by the scheduler on the declared overhead"
             elif not limited:
                 out[s]["vs_runc"] = against_runc(v["count"], base, threshold)
     return out, ok
+
+
+def capacity_default(raw):
+    """Kata's count under the default gates: what a user of this Kubernetes gets
+    today. A count and no comparison, with the same control."""
+    got = raw["capacity"]
+    values, gone = got["values"], dict(raw["not_run"], **got["not_run"])
+    control = values.get("control", {})
+    ok = (0 < control.get("count", 0) <= raw["rules"]["capacity"]["control_max"]
+          and control.get("by") == "scheduler" and "Insufficient memory" in control.get("refused", ""))
+    out = {"not_run": gone, "values": values, "status": "not run" if "kata" not in values else "run"}
+    if not ok:
+        out["status"] = "control not seen"
+    elif "kata" in values:
+        out["kata"] = dict(values["kata"], declared=declared_fit(raw, "kata", values["kata"]))
+    return out, ok
+
+
+def gate_is_as_meant(raw):
+    """Off for every part but the one that asks what the default gives."""
+    gate = raw["node"].get("feature_gate", {})
+    if raw["part"] == "capacity-default":
+        return gate.get("scheduler_flag") is None and gate.get("kubelet") is True
+    return gate.get("scheduler_flag") is False and gate.get("kubelet") is False
 
 
 def read(raw):
@@ -131,7 +172,8 @@ def read(raw):
     result = {"part": raw["part"], "nested": nested,
               "node": {k: v for k, v in raw["node"].items() if k != "canary_token"}}
     checks = [{"name": "the record says whether the node is nested", "passed": isinstance(nested, bool)},
-              {"name": "swap is off", "passed": raw["node"].get("swap_lines") == 0}]
+              {"name": "swap is off", "passed": raw["node"].get("swap_lines") == 0},
+              {"name": "the feature gate is as this part means it", "passed": gate_is_as_meant(raw)}]
     if raw["part"] == "times":
         r = rules["first_line"]
         result["first_line"], ok = measured(
@@ -154,6 +196,14 @@ def read(raw):
         checks.append({"name": "memory per sandbox: Kata, installed, was measured",
                        "passed": raw["node"].get("kata", {}).get("status") != "run"
                        or "kata" not in result["memory"]["not_run"]})
+        # Beside what was measured, what the RuntimeClass says a sandbox takes
+        for key in result["memory"]["keys"].values():
+            for s in raw["rules"]["classes"]:
+                if s in key and "memory" in overhead(raw, s):
+                    key[s]["declared_mib"] = round(quantity(overhead(raw, s)["memory"]) / 1024 ** 2, 1)
+    elif raw["part"] == "capacity-default":
+        result["capacity"], ok = capacity_default(raw)
+        checks.append({"name": "how many fit: the pods that ask a fifth are stopped by the scheduler", "passed": ok})
     else:
         result["capacity"], ok = capacity(raw)
         checks.append({"name": "how many fit: the pods that ask a fifth are stopped by the scheduler", "passed": ok})

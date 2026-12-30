@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to the first line, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference and a noise threshold measured from runc against runc. The stand (`tests/e2e/cost.sh`), its rules (`runtimes/cost/rules.json`), its reader with seven plants and a leg on a GitHub runner that proves it (`cost.yml`). Not on the night queue yet, and no record.
+- ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to the first line, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference and a noise threshold measured from runc against runc. The stand (`tests/e2e/cost.sh`), its rules (`runtimes/cost/rules.json`), its reader with seven plants and a leg on a GitHub runner that proves it (`cost.yml`). Its cluster has Kubernetes 1.37's `InPlacePodLevelResourcesVerticalScaling` off, which otherwise counts a RuntimeClass's overhead twice (kubernetes#143257); one part counts Kata with the default. Not on the night queue yet, and no record.
 
 ### Changed
 
