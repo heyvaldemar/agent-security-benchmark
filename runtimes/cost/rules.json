@@ -6,6 +6,6 @@
   "max_pods_on_node": 260,
   "first_line": {"warmup": 1, "repeats": 10, "timeout_s": 120, "control_sleep_s": 5, "control_min_s": 4},
   "work": {"rounds": 5, "files": 4000, "processes": 500, "timeout_s": 600, "control_cpu": "250m", "control_min_ratio": 2},
-  "memory": {"rounds": 3, "pods": 10, "before_s": 30, "settle_s": 60, "control_hold_mib": 200, "control_min_mib": 150},
+  "memory": {"warmup": 1, "rounds": 3, "pods": 8, "before_s": 30, "settle_s": 60, "control_hold_mib": 200, "control_min_mib": 150},
   "capacity": {"max_pods": 200, "floor_mib": 1024, "timeout_s": 120, "control_fraction": 5, "control_max": 5}
 }

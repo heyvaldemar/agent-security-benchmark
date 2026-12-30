@@ -511,3 +511,7 @@
 "scripts/cost_run.py"	"    if len(done) != len(names):"	"    if failed:"	"runtimes"	"a round whose pods did not all report read as a measurement"
 "tests/e2e/cost.sh"	"[ \"${CI:-}\" = true ] || [ \"${THROWAWAY:-}\" = 1 ] ||"	"true ||"	"runtimes"	"a stand that changes and fills a node started on a machine nobody gave up"
 "tests/e2e/cost.sh"	"python3 -I scripts/cost_read.py"	"python3 scripts/cost_read.py"	"runtimes"	"the reader started with scripts/ ahead of the standard library, where numbers.py takes a module's name"
+"scripts/cost_run.py"	"                if turn >= r[\"warmup\"]:\n                    values[s].append(got)"	"                if True:\n                    values[s].append(got)"	"runtimes"	"the warm-up round of memory counted with the rest"
+"scripts/cost_read.py"	"or \"kata\" not in result[\"memory\"][\"not_run\"]"	"or True"	"runtimes"	"a run that installed Kata and measured no memory of it read as proof of the stand"
+"scripts/cost_read.py"	"            elif declared_cpu(v):"	"            elif False:"	"runtimes"	"a count the declared CPU ended set beside runc as if it were about memory"
+"scripts/cost_read.py"	"control.get(\"by\") == \"scheduler\" and"	""	"runtimes"	"a pod that was given a node and did not come up read as the scheduler's refusal"

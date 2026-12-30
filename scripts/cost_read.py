@@ -79,13 +79,18 @@ def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_c
     return out, all_seen
 
 
+def declared_cpu(value):
+    """The scheduler refused for CPU: the pods ask for none, so it is the RuntimeClass's."""
+    return value["by"] == "scheduler" and "Insufficient cpu" in value["refused"]
+
+
 def capacity(raw):
     rules, got = raw["rules"]["capacity"], raw["capacity"]
     values, gone = got["values"], dict(raw["not_run"], **got["not_run"])
     out = {"not_run": gone, "values": values}
     control = values.get("control", {})
     ok = (0 < control.get("count", 0) <= rules["control_max"]
-          and control.get("by") == "pod" and "Insufficient memory" in control.get("refused", ""))
+          and control.get("by") == "scheduler" and "Insufficient memory" in control.get("refused", ""))
     if not ok:
         out["status"] = "control not seen"
     elif not {"runc", "runc-again"} <= set(values):
@@ -98,6 +103,9 @@ def capacity(raw):
         limited = any(v["by"] == "limit" for v in runc)
         if limited:
             out["runc"] = "at least %d" % min(v["count"] for v in runc)
+        elif any(declared_cpu(v) for v in runc):
+            limited = True
+            out["runc"] = "stopped by the declared CPU overhead"
         else:
             a, b = (v["count"] for v in runc)
             base, threshold = (a + b) / 2, abs(a - b)
@@ -108,6 +116,10 @@ def capacity(raw):
             out[s] = dict(v)
             if v["by"] == "limit":
                 out[s]["text"] = "at least %d" % v["count"]
+            elif declared_cpu(v):
+                # An answer of another kind: the count follows the guest's vCPUs and
+                # what the RuntimeClass declares, not what a sandbox takes
+                out[s]["text"] = "stopped by the declared CPU overhead"
             elif not limited:
                 out[s]["vs_runc"] = against_runc(v["count"], base, threshold)
     return out, ok
@@ -138,6 +150,10 @@ def read(raw):
             lambda rr, base, c, k: c - base >= rr["control_min_mib"] if k == "idle" else None, True)
         checks.append({"name": "memory per sandbox: the pod that holds more is seen",
                        "passed": ok and len(raw["memory"]["empty"]) == r["rounds"]})
+        # The stand is not proved for Kata by a run in which it was installed and not measured
+        checks.append({"name": "memory per sandbox: Kata, installed, was measured",
+                       "passed": raw["node"].get("kata", {}).get("status") != "run"
+                       or "kata" not in result["memory"]["not_run"]})
     else:
         result["capacity"], ok = capacity(raw)
         checks.append({"name": "how many fit: the pods that ask a fifth are stopped by the scheduler", "passed": ok})

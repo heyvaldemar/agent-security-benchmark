@@ -65,6 +65,18 @@ def why_not(name):
     return text[-300:] or "no warning of it in the cluster"
 
 
+def allocated():
+    """The node's "Allocated resources", in the log: what the scheduler still has."""
+    text = said("kubectl", "describe", "node").stdout
+    note(text[text.find("Allocated resources"):].split("\nEvents:")[0])
+
+
+def refused_by(name):
+    """"scheduler" when the pod was never given a node, else "pod"."""
+    r = kubectl("get", "pod", name, "-o", "jsonpath={.status.conditions[?(@.type=='PodScheduled')].reason}")
+    return "scheduler" if r.stdout.strip() == "Unschedulable" else "pod"
+
+
 def stamp(text):
     """Seconds since the epoch of an RFC 3339 time with any number of digits."""
     m = re.match(r"(\d+-\d+-\d+T\d+:\d+:\d+)(\.\d+)?Z$", text)
@@ -200,15 +212,19 @@ def memory(rules, have, node):
     r = rules["memory"]
     values, gone, empty = {s: [] for s in have + ["control"]}, {}, []
     waits = (r["settle_s"], r["settle_s"])
-    for turn in range(r["rounds"]):
+    # The first round of each is not counted, as with the first line: what was
+    # installed just before still moves the node's memory
+    for turn in range(r["warmup"] + r["rounds"]):
         for s in have + ["control"]:
             if s in gone:
                 continue
             got, took, why = memory_round(rules, s, node)
             if got is None:
                 gone[s] = why
+                allocated()
             else:
-                values[s].append(got)
+                if turn >= r["warmup"]:
+                    values[s].append(got)
                 if s == "runc":
                     waits = took
             note("memory %d %s %s" % (turn, s, json.dumps(got) if got else why))
@@ -219,8 +235,10 @@ def memory(rules, have, node):
         time.sleep(waits[0])
         idle = available_mib(node)
         time.sleep(waits[1])
-        empty.append({"idle": before - idle, "used": before - available_mib(node)})
-        note("memory %d no pods %s" % (turn, json.dumps(empty[-1])))
+        moved = {"idle": before - idle, "used": before - available_mib(node)}
+        if turn >= r["warmup"]:
+            empty.append(moved)
+        note("memory %d no pods %s" % (turn, json.dumps(moved)))
     clear()
     return {"values": values, "not_run": gone, "empty": empty, "pods": r["pods"]}
 
@@ -237,7 +255,8 @@ def fill(rules, series, node, request_bytes=None):
             break
         took, why = start(manifest(rules, "c%d" % count, series, request_bytes=request_bytes), r["timeout_s"])
         if took is None:
-            by, refused = "pod", why
+            by, refused = refused_by("c%d" % count), why
+            allocated()
             break
         count += 1
     note("capacity %s %d, then: %s" % (series, count, refused))
@@ -290,6 +309,7 @@ def main(argv):
         with open(os.path.join(out, "raw.json"), "w", encoding="utf-8") as f:
             json.dump(raw, f, indent=1)
 
+    allocated()
     if part == "times":
         keep("first_line", first_line(rules, have))
         keep("work", works(rules, have))

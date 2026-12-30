@@ -123,7 +123,7 @@ memory = {"part": "memory", "rules": RULES, "node": node, "not_run": {},
                "control": [mem(231.0)]}, m)},
           "capacity": {"not_run": {}, "values": {
               "runc": filled(150), "gvisor": filled(120), "kata": filled(40), "runc-again": filled(146),
-              "control": filled(4, "pod", "0/1 nodes are available: 1 Insufficient memory.")}}}
+              "control": filled(4, "scheduler", "0/1 nodes are available: 1 Insufficient memory.")}}}
 
 capacity = {"part": "capacity", "rules": RULES, "node": node, "not_run": {}, "capacity": memory.pop("capacity")}
 r = cost.read(copy.deepcopy(memory))
@@ -151,17 +151,33 @@ case("and one that stopped lower has no ratio to a count nobody knows", "vs_runc
 for name, change in (("a fifth-of-the-node pod that the stand's floor stopped is not the control",
                       filled(4)),
                      ("nor one the scheduler refused for something else",
-                      filled(4, "pod", "0/1 nodes are available: 1 Insufficient cpu.")),
+                      filled(4, "scheduler", "0/1 nodes are available: 1 Insufficient cpu.")),
+                     ("nor one that was given a node and did not come up",
+                      filled(4, "pod", "0/1 nodes are available: 1 Insufficient memory.")),
                      ("nor more of them than a fifth allows",
-                      filled(9, "pod", "0/1 nodes are available: 1 Insufficient memory."))):
+                      filled(9, "scheduler", "0/1 nodes are available: 1 Insufficient memory."))):
     other = copy.deepcopy(capacity)
     other["capacity"]["values"]["control"] = change
     got = cost.read(other)
     case(name, passed(got, "how many fit") == [False] and "vs_runc" not in got["capacity"].get("gvisor", {}))
 
+capped = copy.deepcopy(capacity)
+capped["capacity"]["values"]["kata"] = filled(11, "scheduler", "0/1 nodes are available: 1 Insufficient cpu.")
+got = cost.read(capped)["capacity"]["kata"]
+case("Kata stopped by the CPU its RuntimeClass declares is said so, with no ratio to runc",
+     got["text"] == "stopped by the declared CPU overhead" and "vs_runc" not in got and got["nested"] is True)
+
+gone = copy.deepcopy(memory)
+del gone["memory"]["values"]["kata"]
+gone["memory"]["not_run"] = {"kata": "0/1 nodes are available: 1 Insufficient cpu"}
+gone["node"] = dict(node, kata={"status": "run", "reason": ""})
+case("Kata installed and not measured in memory fails the run", passed(cost.read(gone), "memory per sandbox: Kata") == [False])
+gone["node"] = dict(node, kata={"status": "not run", "reason": "no /dev/kvm here"})
+case("Kata that was never installed does not", passed(cost.read(gone), "memory per sandbox: Kata") == [True])
+
 light = copy.deepcopy(memory)
 light["memory"]["values"]["control"] = [mem(100.0)] * m
-case("a pod holding 200 MiB that reads under 150 more fails", passed(cost.read(light), "memory per sandbox") == [False])
+case("a pod holding 200 MiB that reads under 150 more fails", passed(cost.read(light), "memory per sandbox: the pod") == [False])
 
 # The reader as the stand calls it, a process of its own: loaded from here it
 # would not find what scripts/ puts in the standard library's way
@@ -201,6 +217,16 @@ runner.work = dies
 threading.excepthook = lambda args: None
 got = runner.memory_round(RULES, "runc", "a-node")
 case("a round in which a pod did not report gives no number", got[0] is None and "did not report" in got[2])
+
+# The first round of memory is a warm-up: its numbers are in no value and no noise
+rounds = []
+runner.allocated = lambda: None
+runner.note = lambda line: None
+runner.memory_round = lambda rules, series, where: (rounds.append(series) or
+                                                    ({"idle": float(len(rounds)), "used": 0.0}, (0, 0), ""))
+got = runner.memory(RULES, ["runc"], "a-node")
+case("the first round of memory is not counted",
+     len(got["values"]["runc"]) == m and len(got["empty"]) == m and got["values"]["runc"][0]["idle"] > 1.0)
 
 # The stand fills and changes its node: without a word that the machine is thrown
 # away it does nothing
