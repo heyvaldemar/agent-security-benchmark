@@ -112,10 +112,15 @@ if [ "$kvm" = true ]; then
 else
   printf '{"status": "not run", "reason": "no /dev/kvm on this runner"}' > "$OUT/kata.json"
 fi
-python3 - "$OUT/node.json" "$OUT/kata.json" <<'PY'
-import json, sys
+# Whether this node boots a plain virtual machine at all, before any pod asks Kata for one
+rm -f "$OUT/nested-vm.json"
+if [ "$kvm" = true ]; then ./scripts/nested-vm.sh "$node" "$OUT" || true; fi
+python3 - "$OUT/node.json" "$OUT/kata.json" "$OUT/nested-vm.json" <<'PY'
+import json, os, sys
 node = json.load(open(sys.argv[1]))
 node["kata"] = json.load(open(sys.argv[2]))
+if os.path.exists(sys.argv[3]):
+    node["nested_vm"] = json.load(open(sys.argv[3]))
 json.dump(node, open(sys.argv[1], "w"))
 PY
 kata_run="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['kata']['status'] == 'run')" "$OUT/node.json")"

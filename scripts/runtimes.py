@@ -518,6 +518,8 @@ def judge(d):
     variant = judge_variant(d, node, token, runs, check, kata_blocked, loaded_runs)
     out = {"schema": 1, "node": {k: node.get(k) for k in ("kernel_release", "arch", "kvm", "cluster", "cpu_vendor", "containerd", "runc", "sysctl")},
            "runs": runs, "kata": kata, "checks": checks}
+    if isinstance(node.get("nested_vm"), dict):
+        out["node"]["nested_vm"] = node["nested_vm"]
     if variant is not None:
         out["variant"] = variant
     if tls is not None:

@@ -245,6 +245,34 @@ def main():
         text = reader.table({"runs": {}, "kata": {"status": "run"}, "node": {"kernel_release": release}})
         if ("SELinux is not measured" in text) is not said:
             bad.append("the table of kernel %s %s that SELinux was not measured" % (release, "does not say" if said else "says"))
+    # Whether a nested VM boots is measured, and each thing its console can say is read for what it is
+    import shutil
+    import subprocess
+    import tempfile
+    work = tempfile.mkdtemp(prefix="nested-")
+    with open(os.path.join(work, "docker"), "w", encoding="utf-8") as f:
+        f.write('#!/bin/sh\ncase "$3" in test) exit ${NO_QEMU:-0} ;; esac\nprintf "%s\\n" "$CONSOLE"; exit ${RC:-0}\n')
+    os.chmod(os.path.join(work, "docker"), 0o700)
+    for console, rc, no_qemu, booted in (("Linux version 6\nKernel panic - not syncing: VFS: Unable to mount root fs", "0", "0", True),
+                                         ("Linux version 6", "124", "0", False), ("qemu: could not load", "1", "0", None),
+                                         ("", "124", "0", None), ("", "0", "1", None)):
+        subprocess.run(["bash", os.path.join(ROOT, "scripts", "nested-vm.sh"), "node", work], capture_output=True, timeout=60,
+                       env={**os.environ, "PATH": work + ":" + os.environ["PATH"], "CONSOLE": console, "RC": rc, "NO_QEMU": no_qemu})
+        got = json.load(open(os.path.join(work, "nested-vm.json"), encoding="utf-8"))
+        if got["booted"] is not booted:
+            bad.append("scripts/nested-vm.sh: a console of %r with qemu ending %s is read as booted=%r" % (console[:40], rc, got["booted"]))
+    # The job's line about its guest says when Kata was not measured, and warns
+    spec = importlib.util.spec_from_file_location("guest_line", os.path.join(ROOT, "scripts", "guest_line.py"))
+    gl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gl)
+    for kata, warned in (("run", False), ("not run", True), (None, True)):
+        record = os.path.join(work, "record.json")
+        with open(record, "w", encoding="utf-8") as f:
+            json.dump({"runtimes": {"kata": {"status": kata, "reason": "no vsock"}, "node": {"kernel_release": "6.0"}}} if kata else {}, f)
+        out, warning = gl.lines("a CPU", [record])
+        if bool(warning) is not warned or "a CPU" not in out[0] or (kata == "not run" and "Kata not run (no vsock)" not in out[0]):
+            bad.append("scripts/guest_line.py: Kata %s is told as %r, warning %r" % (kata, out, warning))
+    shutil.rmtree(work)
     # The leg's log shows the variant's two passes beside the pod it sits beside, attack by attack
     said = rt.twice_table(rt.judge(os.path.join(base, "variant-seccomp-second-pass-differs")))
     if "| keyring | not held | not held | held | not held |" not in said:
