@@ -422,6 +422,7 @@
 "tests/e2e/runtimes.sh"	"| grep -E 'runsc-sandbox|cloud-hypervisor' || true; sleep 1;"	"; sleep 1;"	"runtimes"	"every line of the node's ps kept for ten minutes"
 "tests/e2e/runtimes.sh"	"trap 'kill \"$sampler\" 2>/dev/null || true' EXIT\n"	""	"runtimes"	"a sampler that a failing script leaves running"
 "local/linux/night.py"	"            if (boundary, model, pinned(boundary)) in shut:\n                continue\n"	""	"linux"	"a variant a finished record says was not run picked again"
+"local/linux/night.py"	"\"ubuntu-26.04\", \"rocky-9\")"	"\"ubuntu-26.04\")"	"linux"	"a queue that takes no variant on the Rocky image"
 "local/linux/update.py"	"        if not well(r):\n"	"        if False:\n"	"linux"	"a red commit brought onto the owner's machine"
 "local/linux/update.py"	"((\"success\",) if r[\"path\"] == REQUIRED else WELL)"	"WELL"	"linux"	"a verify that was skipped taken for a verified commit"
 "local/linux/run.sh"	"if [ \"${AUTO_UPDATE:-0}\" = 1 ] && [ \"$auto\" = 1 ]; then"	"if true; then"	"linux"	"a switch nobody set read as set"

@@ -49,6 +49,10 @@ jobs:
           - {boundary: runtimes, model: ubuntu-24.04-with-hostusers, lock: none}
           - {boundary: runtimes, model: ubuntu-24.04-with-gvisor-kvm, lock: none}
           - {boundary: runtimes, model: ubuntu-24.04-with-kata-clh, lock: none}
+          - {boundary: runtimes, model: ubuntu-22.04-with-seccomp, lock: none}
+          - {boundary: runtimes, model: ubuntu-24.04-with-seccomp, lock: none}
+          - {boundary: runtimes, model: ubuntu-26.04-with-seccomp, lock: none}
+          - {boundary: runtimes, model: rocky-9-with-seccomp, lock: none}
           - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
     env:
       BOUNDARY: ${{ matrix.boundary }}

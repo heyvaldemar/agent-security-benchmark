@@ -133,6 +133,7 @@ for name, rows, word in (
     ("a runtimes line on an image the leg does not know", "runtimes\tubuntu-20.04\tnone\t60", "a unit without a model"),
     ("a model on a sandbox line named for an image", "sandbox\tubuntu-22.04\tnone\t60", "takes no model from"),
     ("a variant on an image", "runtimes\tubuntu-24.04-with-hostusers\tnone\t75", None),
+    ("the seccomp variant on the Rocky image", "runtimes\trocky-9-with-seccomp\tnone\t90", None),
     ("a variant that is not one", "runtimes\tubuntu-24.04-with-everything\tnone\t75", "a unit without a model"),
     ("a variant with no image named", "runtimes\tnone-with-hostusers\tnone\t75", "a unit without a model"),
     ("an image that is no image of a variant", "runtimes\tubuntu-20.04-with-kata-clh\tnone\t75", "a unit without a model"),

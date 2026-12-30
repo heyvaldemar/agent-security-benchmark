@@ -89,8 +89,8 @@ RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04", "rocky-9")
 # A variant asks one more question of the same attacks, beside the usual pods in
 # the same run: "ubuntu-24.04-with-hostusers" is the image and the variant. The
 # image has to be named, so that a line is never "the usual one" twice
-VARIANTS = ("hostusers", "gvisor-kvm", "kata-clh")
-VARIANT_IMAGES = ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04")
+VARIANTS = ("hostusers", "gvisor-kvm", "kata-clh", "seccomp")
+VARIANT_IMAGES = ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "rocky-9")
 # A line that has this many finished records at the release pinned now is not
 # run again, whatever ROUNDS says: a fourth record of the same question is a
 # double run. A new release of the boundary or a new probe starts the count
