@@ -1,0 +1,12 @@
+{
+  "note": "The counts, limits, controls and thresholds of ADR 8. Not edited after the first record: a later change starts a new series.",
+  "image": "docker.io/library/python:3.13-alpine@sha256:1e1f6334529d1fb26a2ef619d7cffb30a7c7d7cc1cc7338ebee283a58d1aeaca",
+  "classes": {"runc": null, "gvisor": "gvisor", "kata": "kata-qemu", "runc-again": null},
+  "rotation": ["runc", "gvisor", "kata", "runc-again"],
+  "max_pods_on_node": 260,
+  "feature_gates": {"InPlacePodLevelResourcesVerticalScaling": false},
+  "first_line": {"warmup": 1, "repeats": 10, "timeout_s": 120, "control_sleep_s": 5, "control_min_s": 4},
+  "work": {"rounds": 5, "files": 4000, "processes": 500, "timeout_s": 600, "control_cpu": "250m", "control_min_ratio": 2},
+  "memory": {"warmup": 1, "rounds": 3, "pods": 8, "before_s": 30, "settle_s": 60, "control_hold_mib": 200, "control_min_mib": 150},
+  "capacity": {"guest_mem_gib": 5, "guest_cpus": 4, "max_pods": 200, "floor_mib": 1024, "timeout_s": 120, "control_fraction": 5, "control_max": 5}
+}
