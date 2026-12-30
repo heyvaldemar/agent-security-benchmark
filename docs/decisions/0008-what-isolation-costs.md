@@ -1,6 +1,6 @@
 # 8. What isolation costs: the same pod under runc, gVisor and Kata
 
-- Status: proposed. The question and the method are in this change. The stand, its rules file and its plants are not written, and nothing has been measured.
+- Status: proposed. The method, the rules (`runtimes/cost/rules.json`), the stand (`tests/e2e/cost.sh`), its reader (`scripts/cost_read.py`) and the reader's plants are written. A leg on a GitHub runner proves the stand (`.github/workflows/cost.yml`). The night leg does not take it yet, and no record exists.
 - Date: 2026-12-30
 
 ## Context
@@ -27,7 +27,7 @@ Four measures, each with a control that has to show a difference. In every measu
 - **What has to be out of the way.** The kubelet's limit of pods on a node is raised above 200, so that a setting is not reported as the answer, and the record says what it was raised from and to. Swap is off. A Pod overhead declared by a RuntimeClass is left as the release declares it, written into the record, because the scheduler counts it.
 - **A sandbox that does not start is not a number.** A runtime whose pods do not start is "not run" with the reason, as in ADR 4. A measure with fewer than its repeats is "not run", and no median is taken over what did arrive.
 - **Kata in a guest is nested, and every Kata number says so.** Wherever this stand runs today, the node is itself a virtual machine or a runner, so Kata's machine is a machine inside one. Its times are printed with the word "nested" beside each, and no ratio of Kata's speed to runc's or gVisor's is computed or published. The record carries `nested`, read from the node and not typed.
-- **The rules are in `main` before the first record.** The counts, the limits and the controls above go into one file beside `runtimes/variants.json`, with the pods, in the change that adds the stand, and are not edited after the first record. A later change to them starts a new series.
+- **The rules are in `main` before the first record.** The counts, the limits and the controls above are in `runtimes/cost/rules.json` and are not edited after the first record. A later change to them starts a new series.
 - **Where the numbers come from.** The workstation of the night leg, by lines of `local/linux/queue.tsv`, which reach it through `main`. A leg on a GitHub runner shows that the stand and its controls work, and its numbers are not cited. A line stops at three records (ADR 7).
 - **Nothing is published before the records are signed and the numbers have been checked against them.** No table and no sentence in the README until then.
 

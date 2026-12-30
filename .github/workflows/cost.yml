@@ -1,0 +1,81 @@
+name: What isolation costs, proved on a runner
+
+# The cost mode of docs/decisions/0008 on a GitHub runner: it shows that the
+# stand measures and that each control is seen. Its numbers are not cited, are
+# not signed and are not published: the numbers come from the workstation of
+# the night leg. By hand, or when the mode itself changes.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "runtimes/cost/**"
+      - "scripts/cost_read.py"
+      - "scripts/cost_run.py"
+      - "tests/e2e/cost.sh"
+      - ".github/workflows/cost.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cost-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: The measures (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [times, memory]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The runner
+        run: |
+          cpu="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//' || true)"
+          echo "cpu: ${cpu:-unknown}, $(nproc) vCPU"
+          if [ -c /dev/kvm ]; then echo "kvm: present"; else echo "kvm: absent"; fi
+
+      - name: Install the pinned tools
+        run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: The sandbox's release, verified as a stranger would
+        run: ./scripts/sources.sh sandbox
+
+      - name: Create the cluster from the release's own config
+        run: kind create cluster --config .cache/sources/sandbox/src/kind/cluster.yaml --wait 120s
+
+      - name: gVisor, by the release's own script
+        working-directory: .cache/sources/sandbox/src
+        run: ./scripts/install-gvisor.sh
+
+      - name: The measures and their controls
+        env:
+          PART: ${{ matrix.part }}
+        run: ./tests/e2e/cost.sh "$PART"
+
+      - name: What the cluster looked like
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide | tail -40 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30 || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cost-${{ matrix.part }}
+          path: out/cost
+          if-no-files-found: ignore

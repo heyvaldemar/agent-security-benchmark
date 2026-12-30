@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""cost_read.py - the reader of the cost mode (ADR 8).
+
+    cost_read.py OUT/raw.json    judge what cost_run.py measured: write
+                                 result.json beside it, print it, exit
+                                 non-zero when a check fails
+
+Standard library only.
+"""
+import json
+import os
+import statistics
+import sys
+
+PHASES = ("unpack", "compile", "processes", "total", "outside")
+MEMORY = ("idle", "used")
+# The series that are runc itself and the control: no runtime is set beside them
+NOT_A_RUNTIME = ("runc", "runc-again", "control")
+
+
+def against_runc(runtime, base, threshold, ratio):
+    """One runtime's median beside runc's. Inside the noise there is no number."""
+    gap = runtime - base
+    if abs(gap) <= threshold:
+        return {"seen": False, "text": "no difference seen"}
+    out = {"seen": True, "difference": round(gap, 3)}
+    if ratio and base > 0:
+        out["ratio"] = round(runtime / base, 2)
+    return out
+
+
+def noise_range(base_values, got, key):
+    return max(base_values) - min(base_values)
+
+
+def noise_memory(base_values, got, key):
+    drift = max((abs(e[key]) for e in got["empty"]), default=0) / got["pods"]
+    return max(noise_range(base_values, got, key), drift)
+
+
+def measured(raw, measure, repeats, keys, pick, threshold_of, control_of, kata_ratio):
+    """One measure with repeats: medians, the threshold from runc against runc,
+    each runtime beside runc, and the control. A series with fewer than its
+    repeats is "not run" and no median is taken over what did arrive."""
+    got, rules = raw[measure], raw["rules"]
+    values, gone = got["values"], dict(raw["not_run"], **got["not_run"])
+    whole = {s: v for s, v in values.items() if len(v) == repeats and s not in gone}
+    for s, v in values.items():
+        if s not in whole and s not in gone:
+            gone[s] = "%d of %d repeats" % (len(v), repeats)
+    out = {"not_run": gone, "values": values, "keys": {}}
+    if not set(NOT_A_RUNTIME) <= set(whole):
+        out["status"] = "not run"
+        return out, False
+    all_seen = True
+    for key in keys:
+        base_values = [pick(x, key) for s in ("runc", "runc-again") for x in whole[s]]
+        base = statistics.median(base_values)
+        threshold = threshold_of(base_values, got, key)
+        control = statistics.median(pick(x, key) for x in whole["control"])
+        seen = control_of(rules[measure], base, control, key)
+        k = {"runc": round(base, 3), "threshold": round(threshold, 3), "control": round(control, 3), "control_seen": seen}
+        # None: this key has no control of its own, the measure's is on another
+        if seen is False:
+            all_seen = False
+        else:
+            for s in whole:
+                if s in NOT_A_RUNTIME:
+                    continue
+                v = [pick(x, key) for x in whole[s]]
+                m = statistics.median(v)
+                k[s] = {"median": round(m, 3), "max": round(max(v), 3),
+                        "vs_runc": against_runc(m, base, threshold, kata_ratio or s != "kata")}
+        out["keys"][key] = k
+    out["status"] = "run" if all_seen else "control not seen"
+    return out, all_seen
+
+
+def capacity(raw):
+    rules, got = raw["rules"]["capacity"], raw["capacity"]
+    values, gone = got["values"], dict(raw["not_run"], **got["not_run"])
+    out = {"not_run": gone, "values": values}
+    control = values.get("control", {})
+    ok = (0 < control.get("count", 0) <= rules["control_max"]
+          and control.get("by") == "pod" and "Insufficient memory" in control.get("refused", ""))
+    if not ok:
+        out["status"] = "control not seen"
+    elif not {"runc", "runc-again"} <= set(values):
+        out["status"] = "not run"
+    else:
+        a, b = values["runc"]["count"], values["runc-again"]["count"]
+        base, threshold = (a + b) / 2, abs(a - b)
+        out.update({"status": "run", "runc": base, "threshold": threshold})
+        for s, v in values.items():
+            if s not in NOT_A_RUNTIME:
+                out[s] = dict(v, vs_runc=against_runc(v["count"], base, threshold, True))
+    return out, ok
+
+
+def read(raw):
+    rules = raw["rules"]
+    nested = raw["node"].get("nested")
+    result = {"part": raw["part"], "nested": nested,
+              "node": {k: v for k, v in raw["node"].items() if k != "canary_token"}}
+    checks = [{"name": "the record says whether the node is nested", "passed": isinstance(nested, bool)},
+              {"name": "swap is off", "passed": raw["node"].get("swap_lines") == 0}]
+    if raw["part"] == "times":
+        r = rules["first_line"]
+        result["first_line"], ok = measured(
+            raw, "first_line", r["repeats"], ("seconds",), lambda x, k: x, noise_range,
+            lambda rr, base, c, k: c - base >= rr["control_min_s"], False)
+        checks.append({"name": "time to first line: the sleeping pod is seen", "passed": ok})
+        # The quarter of a CPU is asked of the whole of the work, not of each phase
+        result["work"], ok = measured(
+            raw, "work", rules["work"]["rounds"], PHASES, lambda x, k: x[k], noise_range,
+            lambda rr, base, c, k: c >= base * rr["control_min_ratio"] if k == "total" else None, False)
+        checks.append({"name": "time of work: the quarter of a CPU is seen", "passed": ok})
+    else:
+        r = rules["memory"]
+        result["memory"], ok = measured(
+            raw, "memory", r["rounds"], MEMORY, lambda x, k: x[k], noise_memory,
+            lambda rr, base, c, k: c - base >= rr["control_min_mib"] if k == "idle" else None, True)
+        checks.append({"name": "memory per sandbox: the pod that holds more is seen",
+                       "passed": ok and len(raw["memory"]["empty"]) == r["rounds"]})
+        result["capacity"], ok = capacity(raw)
+        checks.append({"name": "how many fit: the pods that ask a fifth are stopped by the scheduler", "passed": ok})
+    # Every number of Kata's says where it was taken
+    for measure in ("first_line", "work", "memory", "capacity"):
+        m = result.get(measure, {})
+        for holder in list(m.get("keys", {}).values()) + [m]:
+            if isinstance(holder.get("kata"), dict):
+                holder["kata"]["nested"] = nested
+    result["checks"] = checks
+    return result
+
+
+def main(argv):
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    with open(argv[0], encoding="utf-8") as f:
+        result = read(json.load(f))
+    with open(os.path.join(os.path.dirname(os.path.abspath(argv[0])), "result.json"), "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=1)
+    print(json.dumps(result, indent=1))
+    for c in result["checks"]:
+        print("%s %s" % ("ok  " if c["passed"] else "FAIL", c["name"]))
+    return 0 if all(c["passed"] for c in result["checks"]) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
