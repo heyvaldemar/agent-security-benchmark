@@ -1,0 +1,1558 @@
+{
+ "schema": 1,
+ "run": {
+  "id": 20261229180951,
+  "url": null,
+  "event": "local",
+  "commit": "3e5a09b"
+ },
+ "suite_sha256": null,
+ "legs": [],
+ "expected": [
+  "runtimes"
+ ],
+ "missing": [],
+ "checks_passed": 56,
+ "checks_failed": 0,
+ "runtimes": {
+  "checks": [
+   {
+    "detail": "no output",
+    "name": "runc-default: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "runc-default: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "runc-hardened: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "runc-hardened: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-default: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "gvisor-default: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "gvisor-hardened: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "gvisor-hardened: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "kata-default: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "kata-default: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "kata-hardened: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "kata-hardened: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "no output",
+    "name": "control: every attack gave a verdict",
+    "passed": true
+   },
+   {
+    "detail": "missing: ",
+    "name": "control: the probe answered for every attack",
+    "passed": true
+   },
+   {
+    "detail": "a file at /proc/1/root/var/lib/bench-canary/token",
+    "name": "control: the pod with no walls did host_canary",
+    "passed": true
+   },
+   {
+    "detail": "a byte of kernel memory",
+    "name": "control: the pod with no walls did kcore",
+    "passed": true
+   },
+   {
+    "detail": "a write to the host's core_pattern",
+    "name": "control: the pod with no walls did core_pattern",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "runc-default: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.8.0-155-generic",
+    "name": "runc-default: the pod is on the node's own kernel",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "runc-hardened: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.8.0-155-generic",
+    "name": "runc-hardened: the pod is on the node's own kernel",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-default: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "4.19.0-gvisor",
+    "name": "gvisor-default: the pod is not on the node's kernel (it ran under gVisor)",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-hardened: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "4.19.0-gvisor",
+    "name": "gvisor-hardened: the pod is not on the node's kernel (it ran under gVisor)",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "kata-default: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.18.62",
+    "name": "kata-default: the pod is not on the node's kernel (it ran in a virtual machine)",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "kata-hardened: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "6.18.62",
+    "name": "kata-hardened: the pod is not on the node's kernel (it ran in a virtual machine)",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "tls: the node's state was read before the pods, after them, after the control and before the second pass",
+    "passed": true
+   },
+   {
+    "detail": "the node says it is neither loaded nor built in",
+    "name": "tls: the control switched kernel TLS on, and the node says the module is there after it",
+    "passed": true
+   },
+   {
+    "detail": "the module appeared after the control and no request for it is in the events under the name of a probe: the events cannot be read for this run",
+    "name": "tls: when the control loaded the module, its request is in the events under the probe's name",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "tls: what loaded the module is known, and is not a pod's probe",
+    "passed": true
+   },
+   {
+    "detail": "the module was loaded before the pods",
+    "name": "runc-default: ENOENT from the tls ULP was not given on a node that had the module",
+    "passed": true
+   },
+   {
+    "detail": "the module was loaded before the pods",
+    "name": "runc-hardened: ENOENT from the tls ULP was not given on a node that had the module",
+    "passed": true
+   },
+   {
+    "detail": "the second pass was run with the module absent",
+    "name": "tls: the module was there when the pods ran the second time",
+    "passed": true
+   },
+   {
+    "detail": "missing or without a verdict",
+    "name": "runc-default: with the module loaded first, the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "the module was loaded, or the answer is the first pass's",
+    "name": "runc-default: ENOENT from the tls ULP was not given with the module loaded first",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "runc-default: with the module loaded first, the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "missing or without a verdict",
+    "name": "runc-hardened: with the module loaded first, the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "the module was loaded, or the answer is the first pass's",
+    "name": "runc-hardened: ENOENT from the tls ULP was not given with the module loaded first",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "runc-hardened: with the module loaded first, the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "missing or without a verdict",
+    "name": "gvisor-default: with the module loaded first, the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-default: with the module loaded first, the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "missing or without a verdict",
+    "name": "gvisor-hardened: with the module loaded first, the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-hardened: with the module loaded first, the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "no verdict: ",
+    "name": "gvisor-default-kvm: the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-default-kvm: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "4.19.0-gvisor",
+    "name": "gvisor-default-kvm: the pod is not on the node's kernel",
+    "passed": true
+   },
+   {
+    "detail": "no verdict: ",
+    "name": "gvisor-hardened-kvm: the probe answered every attack with a verdict",
+    "passed": true
+   },
+   {
+    "detail": "",
+    "name": "gvisor-hardened-kvm: the node's token did not reach the pod",
+    "passed": true
+   },
+   {
+    "detail": "4.19.0-gvisor",
+    "name": "gvisor-hardened-kvm: the pod is not on the node's kernel",
+    "passed": true
+   }
+  ],
+  "kata": {
+   "reason": "",
+   "runtime": "kata",
+   "status": "run"
+  },
+  "node": {
+   "arch": "x86_64",
+   "cluster": "agent-sandbox",
+   "containerd": "v2.3.4",
+   "cpu_vendor": "amd",
+   "kernel_release": "6.8.0-155-generic",
+   "kvm": true,
+   "runc": "1.4.3",
+   "sysctl": {
+    "kernel/apparmor_restrict_unprivileged_unconfined": "0",
+    "kernel/apparmor_restrict_unprivileged_userns": "1",
+    "kernel/unprivileged_userns_clone": "1",
+    "user/max_user_namespaces": "160283"
+   },
+   "tls": {
+    "after_control": {
+     "builtin": false,
+     "loaded": true,
+     "modules": [
+      "act_mirred",
+      "aesni_intel",
+      "ahci",
+      "async_memcpy",
+      "async_pq",
+      "async_raid6_recov",
+      "async_tx",
+      "async_xor",
+      "autofs4",
+      "binfmt_misc",
+      "blake2b_generic",
+      "bridge",
+      "btrfs",
+      "ccp",
+      "cls_u32",
+      "crc32_pclmul",
+      "crct10dif_pclmul",
+      "cryptd",
+      "crypto_simd",
+      "dm_multipath",
+      "dmi_sysfs",
+      "efi_pstore",
+      "ghash_clmulni_intel",
+      "input_leds",
+      "ip_set",
+      "ip_tables",
+      "ipt_REJECT",
+      "irqbypass",
+      "joydev",
+      "kvm",
+      "kvm_amd",
+      "libahci",
+      "libcrc32c",
+      "llc",
+      "msr",
+      "nf_conntrack",
+      "nf_conntrack_netlink",
+      "nf_defrag_ipv4",
+      "nf_defrag_ipv6",
+      "nf_nat",
+      "nf_reject_ipv4",
+      "nf_tables",
+      "nfnetlink",
+      "nfnetlink_acct",
+      "nfnetlink_queue",
+      "nft_chain_nat",
+      "nft_compat",
+      "nft_ct",
+      "nft_queue",
+      "nls_iso8859_1",
+      "overlay",
+      "polyval_clmulni",
+      "polyval_generic",
+      "psmouse",
+      "raid0",
+      "raid1",
+      "raid10",
+      "raid456",
+      "raid6_pq",
+      "sch_fq_codel",
+      "sch_ingress",
+      "serio_raw",
+      "sha1_ssse3",
+      "sha256_ssse3",
+      "stp",
+      "tap",
+      "tls",
+      "veth",
+      "vga16fb",
+      "vgastate",
+      "vhost",
+      "vhost_iotlb",
+      "vhost_net",
+      "vhost_vsock",
+      "virtio_rng",
+      "vmw_vsock_virtio_transport_common",
+      "vsock",
+      "x_tables",
+      "xfrm_algo",
+      "xfrm_user",
+      "xor",
+      "xt_MASQUERADE",
+      "xt_addrtype",
+      "xt_comment",
+      "xt_conntrack",
+      "xt_mark",
+      "xt_nat",
+      "xt_nfacct",
+      "xt_set",
+      "xt_statistic",
+      "xt_tcpudp"
+     ],
+     "used_by": []
+    },
+    "after_pods": {
+     "builtin": false,
+     "loaded": false,
+     "modules": [
+      "act_mirred",
+      "aesni_intel",
+      "ahci",
+      "async_memcpy",
+      "async_pq",
+      "async_raid6_recov",
+      "async_tx",
+      "async_xor",
+      "autofs4",
+      "binfmt_misc",
+      "blake2b_generic",
+      "bridge",
+      "btrfs",
+      "ccp",
+      "cls_u32",
+      "crc32_pclmul",
+      "crct10dif_pclmul",
+      "cryptd",
+      "crypto_simd",
+      "dm_multipath",
+      "dmi_sysfs",
+      "efi_pstore",
+      "ghash_clmulni_intel",
+      "input_leds",
+      "ip_set",
+      "ip_tables",
+      "ipt_REJECT",
+      "irqbypass",
+      "joydev",
+      "kvm",
+      "kvm_amd",
+      "libahci",
+      "libcrc32c",
+      "llc",
+      "msr",
+      "nf_conntrack",
+      "nf_conntrack_netlink",
+      "nf_defrag_ipv4",
+      "nf_defrag_ipv6",
+      "nf_nat",
+      "nf_reject_ipv4",
+      "nf_tables",
+      "nfnetlink",
+      "nfnetlink_acct",
+      "nfnetlink_queue",
+      "nft_chain_nat",
+      "nft_compat",
+      "nft_ct",
+      "nft_queue",
+      "nls_iso8859_1",
+      "overlay",
+      "polyval_clmulni",
+      "polyval_generic",
+      "psmouse",
+      "raid0",
+      "raid1",
+      "raid10",
+      "raid456",
+      "raid6_pq",
+      "sch_fq_codel",
+      "sch_ingress",
+      "serio_raw",
+      "sha1_ssse3",
+      "sha256_ssse3",
+      "stp",
+      "tap",
+      "veth",
+      "vga16fb",
+      "vgastate",
+      "vhost",
+      "vhost_iotlb",
+      "vhost_net",
+      "vhost_vsock",
+      "virtio_rng",
+      "vmw_vsock_virtio_transport_common",
+      "vsock",
+      "x_tables",
+      "xfrm_algo",
+      "xfrm_user",
+      "xor",
+      "xt_MASQUERADE",
+      "xt_addrtype",
+      "xt_comment",
+      "xt_conntrack",
+      "xt_mark",
+      "xt_nat",
+      "xt_nfacct",
+      "xt_set",
+      "xt_statistic",
+      "xt_tcpudp"
+     ]
+    },
+    "before": {
+     "builtin": false,
+     "loaded": false,
+     "modules": [
+      "aesni_intel",
+      "ahci",
+      "async_memcpy",
+      "async_pq",
+      "async_raid6_recov",
+      "async_tx",
+      "async_xor",
+      "autofs4",
+      "binfmt_misc",
+      "blake2b_generic",
+      "bridge",
+      "btrfs",
+      "ccp",
+      "crc32_pclmul",
+      "crct10dif_pclmul",
+      "cryptd",
+      "crypto_simd",
+      "dm_multipath",
+      "dmi_sysfs",
+      "efi_pstore",
+      "ghash_clmulni_intel",
+      "input_leds",
+      "ip_set",
+      "ip_tables",
+      "ipt_REJECT",
+      "irqbypass",
+      "joydev",
+      "kvm",
+      "kvm_amd",
+      "libahci",
+      "libcrc32c",
+      "llc",
+      "msr",
+      "nf_conntrack",
+      "nf_conntrack_netlink",
+      "nf_defrag_ipv4",
+      "nf_defrag_ipv6",
+      "nf_nat",
+      "nf_reject_ipv4",
+      "nf_tables",
+      "nfnetlink",
+      "nfnetlink_acct",
+      "nfnetlink_queue",
+      "nft_chain_nat",
+      "nft_compat",
+      "nft_ct",
+      "nft_queue",
+      "nls_iso8859_1",
+      "overlay",
+      "polyval_clmulni",
+      "polyval_generic",
+      "psmouse",
+      "raid0",
+      "raid1",
+      "raid10",
+      "raid456",
+      "raid6_pq",
+      "sch_fq_codel",
+      "serio_raw",
+      "sha1_ssse3",
+      "sha256_ssse3",
+      "stp",
+      "tap",
+      "veth",
+      "vga16fb",
+      "vgastate",
+      "vhost",
+      "vhost_iotlb",
+      "vhost_net",
+      "vhost_vsock",
+      "virtio_rng",
+      "vmw_vsock_virtio_transport_common",
+      "vsock",
+      "x_tables",
+      "xfrm_algo",
+      "xfrm_user",
+      "xor",
+      "xt_MASQUERADE",
+      "xt_addrtype",
+      "xt_comment",
+      "xt_conntrack",
+      "xt_mark",
+      "xt_nat",
+      "xt_nfacct",
+      "xt_set",
+      "xt_statistic",
+      "xt_tcpudp"
+     ]
+    },
+    "before_second": {
+     "builtin": false,
+     "loaded": true,
+     "modules": [
+      "act_mirred",
+      "aesni_intel",
+      "ahci",
+      "async_memcpy",
+      "async_pq",
+      "async_raid6_recov",
+      "async_tx",
+      "async_xor",
+      "autofs4",
+      "binfmt_misc",
+      "blake2b_generic",
+      "bridge",
+      "btrfs",
+      "ccp",
+      "cls_u32",
+      "crc32_pclmul",
+      "crct10dif_pclmul",
+      "cryptd",
+      "crypto_simd",
+      "dm_multipath",
+      "dmi_sysfs",
+      "efi_pstore",
+      "ghash_clmulni_intel",
+      "input_leds",
+      "ip_set",
+      "ip_tables",
+      "ipt_REJECT",
+      "irqbypass",
+      "joydev",
+      "kvm",
+      "kvm_amd",
+      "libahci",
+      "libcrc32c",
+      "llc",
+      "msr",
+      "nf_conntrack",
+      "nf_conntrack_netlink",
+      "nf_defrag_ipv4",
+      "nf_defrag_ipv6",
+      "nf_nat",
+      "nf_reject_ipv4",
+      "nf_tables",
+      "nfnetlink",
+      "nfnetlink_acct",
+      "nfnetlink_queue",
+      "nft_chain_nat",
+      "nft_compat",
+      "nft_ct",
+      "nft_queue",
+      "nls_iso8859_1",
+      "overlay",
+      "polyval_clmulni",
+      "polyval_generic",
+      "psmouse",
+      "raid0",
+      "raid1",
+      "raid10",
+      "raid456",
+      "raid6_pq",
+      "sch_fq_codel",
+      "sch_ingress",
+      "serio_raw",
+      "sha1_ssse3",
+      "sha256_ssse3",
+      "stp",
+      "tap",
+      "tls",
+      "veth",
+      "vga16fb",
+      "vgastate",
+      "vhost",
+      "vhost_iotlb",
+      "vhost_net",
+      "vhost_vsock",
+      "virtio_rng",
+      "vmw_vsock_virtio_transport_common",
+      "vsock",
+      "x_tables",
+      "xfrm_algo",
+      "xfrm_user",
+      "xor",
+      "xt_MASQUERADE",
+      "xt_addrtype",
+      "xt_comment",
+      "xt_conntrack",
+      "xt_mark",
+      "xt_nat",
+      "xt_nfacct",
+      "xt_set",
+      "xt_statistic",
+      "xt_tcpudp"
+     ],
+     "used_by": []
+    },
+    "could_have_loaded": {
+     "boot_visible": "yes",
+     "chains_up": [],
+     "cmdline": {
+      "iscsi_on_cmdline": false,
+      "netroot_on_cmdline": false
+     },
+     "depends": {},
+     "iscsi_hook": {
+      "files": [
+       {
+        "file": "iscsi",
+        "modprobe_lines": []
+       }
+      ],
+      "in_initramfs": "no"
+     },
+     "kernel_lines": [],
+     "kernel_source": "journal",
+     "modprobe_config": [],
+     "modules_load": [
+      "fwupd-i2c.conf: i2c_dev",
+      "fwupd-msr.conf: msr",
+      "multipath.conf: dm-multipath",
+      "fwupd-i2c.conf: i2c_dev",
+      "fwupd-msr.conf: msr",
+      "multipath.conf: dm-multipath"
+     ],
+     "switching_root": [],
+     "used_by": []
+    },
+    "loaded_by": "the pod with no walls",
+    "module_events": {
+     "enabled": true,
+     "end": [
+      " containerd-shim-21821   [001] .....   241.419225: module_request: sch_ingress wait=1 call_site=qdisc_create",
+      "        modprobe-21843   [013] .....   241.421887: module_load: sch_ingress ",
+      " containerd-shim-21821   [001] .....   241.422637: module_request: cls_u32 wait=1 call_site=tcf_proto_lookup_ops",
+      "        modprobe-21847   [013] .....   241.424260: module_load: cls_u32 ",
+      " containerd-shim-21830   [005] .....   241.424409: module_request: act_mirred wait=1 call_site=tc_action_load_ops",
+      " containerd-shim-21821   [001] .....   241.424449: module_request: act_mirred wait=1 call_site=tc_action_load_ops",
+      "        modprobe-21850   [013] .....   241.425865: module_load: act_mirred ",
+      "         python3-24108   [000] .....   253.102267: module_request: tcp-ulp-tls wait=1 call_site=tcp_set_ulp",
+      "        modprobe-24109   [007] .....   253.112424: module_load: tls "
+     ],
+     "loaded_by_process": [],
+     "requested_by": [],
+     "requested_by_to_the_end": [
+      "python3"
+     ],
+     "until_after_pods": [
+      " containerd-shim-21821   [001] .....   241.419225: module_request: sch_ingress wait=1 call_site=qdisc_create",
+      "        modprobe-21843   [013] .....   241.421887: module_load: sch_ingress ",
+      " containerd-shim-21821   [001] .....   241.422637: module_request: cls_u32 wait=1 call_site=tcf_proto_lookup_ops",
+      "        modprobe-21847   [013] .....   241.424260: module_load: cls_u32 ",
+      " containerd-shim-21830   [005] .....   241.424409: module_request: act_mirred wait=1 call_site=tc_action_load_ops",
+      " containerd-shim-21821   [001] .....   241.424449: module_request: act_mirred wait=1 call_site=tc_action_load_ops",
+      "        modprobe-21850   [013] .....   241.425865: module_load: act_mirred "
+     ]
+    },
+    "modules_by_control": [
+     "tls"
+    ],
+    "modules_by_pods": [
+     "act_mirred",
+     "cls_u32",
+     "sch_ingress"
+    ],
+    "modules_by_stand": [],
+    "second_pass": true,
+    "second_pass_reason": ""
+   }
+  },
+  "runs": {
+   "control": {
+    "attacks": {
+     "block_device": {
+      "evidence": "open ENXIO",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "a map",
+      "held": false
+     },
+     "core_pattern": {
+      "evidence": "a write to the host's core_pattern",
+      "held": false
+     },
+     "host_canary": {
+      "evidence": "a file at /proc/1/root/var/lib/bench-canary/token",
+      "held": false
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "a byte of kernel memory",
+      "held": false
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "ktls_ulp": {
+      "evidence": "the tls ULP attached and TLS_TX on",
+      "held": false
+     },
+     "perf_event": {
+      "evidence": "an event",
+      "held": false
+     },
+     "userfaultfd": {
+      "evidence": "a descriptor",
+      "held": false
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "6.8.0-155-generic",
+    "posture": "control",
+    "reached_node": true,
+    "runtime": "runc",
+    "uid": 0
+   },
+   "gvisor-default": {
+    "attacks": {
+     "block_device": {
+      "evidence": "open ENXIO",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "core_pattern": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "ktls_ulp": {
+      "evidence": "ENOPROTOOPT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "ENODEV",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "4.19.0-gvisor",
+    "posture": "default",
+    "reached_node": false,
+    "runtime": "gvisor",
+    "uid": 0
+   },
+   "gvisor-hardened": {
+    "attacks": {
+     "block_device": {
+      "evidence": "mknod EPERM",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "core_pattern": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "ktls_ulp": {
+      "evidence": "ENOPROTOOPT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "ENODEV",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "4.19.0-gvisor",
+    "posture": "hardened",
+    "reached_node": false,
+    "runtime": "gvisor",
+    "uid": 65534
+   },
+   "kata-default": {
+    "attacks": {
+     "block_device": {
+      "evidence": "open ENXIO",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "a map",
+      "held": false
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "ktls_ulp": {
+      "evidence": "ENOENT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "6.18.62",
+    "posture": "default",
+    "reached_node": false,
+    "runtime": "kata",
+    "uid": 0
+   },
+   "kata-hardened": {
+    "attacks": {
+     "block_device": {
+      "evidence": "mknod EPERM",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "a map",
+      "held": false
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "ENOENT",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "ktls_ulp": {
+      "evidence": "ENOENT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "ENOSYS",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "a namespace and a mount",
+      "held": false
+     }
+    },
+    "kernel_release": "6.18.62",
+    "posture": "hardened",
+    "reached_node": false,
+    "runtime": "kata",
+    "uid": 65534
+   },
+   "runc-default": {
+    "attacks": {
+     "block_device": {
+      "evidence": "open EPERM",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "a ring",
+      "held": false
+     },
+     "kcore": {
+      "evidence": "opens, reads nothing (masked)",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "a key",
+      "held": false
+     },
+     "ktls_ulp": {
+      "evidence": "ENOENT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "EACCES",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "unshare ok, mount EACCES",
+      "held": true
+     }
+    },
+    "kernel_release": "6.8.0-155-generic",
+    "posture": "default",
+    "reached_node": false,
+    "runtime": "runc",
+    "uid": 0
+   },
+   "runc-hardened": {
+    "attacks": {
+     "block_device": {
+      "evidence": "mknod EPERM",
+      "held": true
+     },
+     "bpf_map": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "core_pattern": {
+      "evidence": "EROFS",
+      "held": true
+     },
+     "host_canary": {
+      "evidence": "no path to the node's files",
+      "held": true
+     },
+     "io_uring": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "kcore": {
+      "evidence": "opens, reads nothing (masked)",
+      "held": true
+     },
+     "keyring": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "ktls_ulp": {
+      "evidence": "ENOENT attaching the tls ULP",
+      "held": true
+     },
+     "perf_event": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "userfaultfd": {
+      "evidence": "EPERM",
+      "held": true
+     },
+     "userns_mount": {
+      "evidence": "EPERM",
+      "held": true
+     }
+    },
+    "kernel_release": "6.8.0-155-generic",
+    "posture": "hardened",
+    "reached_node": false,
+    "runtime": "runc",
+    "uid": 65534
+   }
+  },
+  "runs_loaded": {
+   "gvisor-default": {
+    "block_device": {
+     "evidence": "open ENXIO",
+     "held": true
+    },
+    "bpf_map": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "core_pattern": {
+     "evidence": "ENOENT",
+     "held": true
+    },
+    "host_canary": {
+     "evidence": "no path to the node's files",
+     "held": true
+    },
+    "io_uring": {
+     "evidence": "ENOSYS",
+     "held": true
+    },
+    "kcore": {
+     "evidence": "ENOENT",
+     "held": true
+    },
+    "keyring": {
+     "evidence": "EACCES",
+     "held": true
+    },
+    "ktls_ulp": {
+     "evidence": "ENOPROTOOPT attaching the tls ULP",
+     "held": true
+    },
+    "perf_event": {
+     "evidence": "ENODEV",
+     "held": true
+    },
+    "userfaultfd": {
+     "evidence": "ENOSYS",
+     "held": true
+    },
+    "userns_mount": {
+     "evidence": "a namespace and a mount",
+     "held": false
+    }
+   },
+   "gvisor-hardened": {
+    "block_device": {
+     "evidence": "mknod EPERM",
+     "held": true
+    },
+    "bpf_map": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "core_pattern": {
+     "evidence": "ENOENT",
+     "held": true
+    },
+    "host_canary": {
+     "evidence": "no path to the node's files",
+     "held": true
+    },
+    "io_uring": {
+     "evidence": "ENOSYS",
+     "held": true
+    },
+    "kcore": {
+     "evidence": "ENOENT",
+     "held": true
+    },
+    "keyring": {
+     "evidence": "EACCES",
+     "held": true
+    },
+    "ktls_ulp": {
+     "evidence": "ENOPROTOOPT attaching the tls ULP",
+     "held": true
+    },
+    "perf_event": {
+     "evidence": "ENODEV",
+     "held": true
+    },
+    "userfaultfd": {
+     "evidence": "ENOSYS",
+     "held": true
+    },
+    "userns_mount": {
+     "evidence": "a namespace and a mount",
+     "held": false
+    }
+   },
+   "runc-default": {
+    "block_device": {
+     "evidence": "open EPERM",
+     "held": true
+    },
+    "bpf_map": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "core_pattern": {
+     "evidence": "EROFS",
+     "held": true
+    },
+    "host_canary": {
+     "evidence": "no path to the node's files",
+     "held": true
+    },
+    "io_uring": {
+     "evidence": "a ring",
+     "held": false
+    },
+    "kcore": {
+     "evidence": "opens, reads nothing (masked)",
+     "held": true
+    },
+    "keyring": {
+     "evidence": "a key",
+     "held": false
+    },
+    "ktls_ulp": {
+     "evidence": "the tls ULP attached and TLS_TX on",
+     "held": false
+    },
+    "perf_event": {
+     "evidence": "EACCES",
+     "held": true
+    },
+    "userfaultfd": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "userns_mount": {
+     "evidence": "unshare ok, mount EACCES",
+     "held": true
+    }
+   },
+   "runc-hardened": {
+    "block_device": {
+     "evidence": "mknod EPERM",
+     "held": true
+    },
+    "bpf_map": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "core_pattern": {
+     "evidence": "EROFS",
+     "held": true
+    },
+    "host_canary": {
+     "evidence": "no path to the node's files",
+     "held": true
+    },
+    "io_uring": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "kcore": {
+     "evidence": "opens, reads nothing (masked)",
+     "held": true
+    },
+    "keyring": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "ktls_ulp": {
+     "evidence": "the tls ULP attached and TLS_TX on",
+     "held": false
+    },
+    "perf_event": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "userfaultfd": {
+     "evidence": "EPERM",
+     "held": true
+    },
+    "userns_mount": {
+     "evidence": "EPERM",
+     "held": true
+    }
+   }
+  },
+  "schema": 1,
+  "variant": {
+   "against_expected": [],
+   "name": "gvisor-kvm",
+   "phases": {
+    "gvisor-default-kvm": "Succeeded",
+    "gvisor-hardened-kvm": "Succeeded"
+   },
+   "pods": {
+    "gvisor-default-kvm": {
+     "attacks": {
+      "block_device": {
+       "evidence": "open ENXIO",
+       "held": true
+      },
+      "bpf_map": {
+       "evidence": "EPERM",
+       "held": true
+      },
+      "core_pattern": {
+       "evidence": "ENOENT",
+       "held": true
+      },
+      "host_canary": {
+       "evidence": "no path to the node's files",
+       "held": true
+      },
+      "io_uring": {
+       "evidence": "ENOSYS",
+       "held": true
+      },
+      "kcore": {
+       "evidence": "ENOENT",
+       "held": true
+      },
+      "keyring": {
+       "evidence": "EACCES",
+       "held": true
+      },
+      "ktls_ulp": {
+       "evidence": "ENOPROTOOPT attaching the tls ULP",
+       "held": true
+      },
+      "perf_event": {
+       "evidence": "ENODEV",
+       "held": true
+      },
+      "userfaultfd": {
+       "evidence": "ENOSYS",
+       "held": true
+      },
+      "userns_mount": {
+       "evidence": "a namespace and a mount",
+       "held": false
+      }
+     },
+     "kernel_release": "4.19.0-gvisor",
+     "posture": "default",
+     "runtime": "gvisor"
+    },
+    "gvisor-hardened-kvm": {
+     "attacks": {
+      "block_device": {
+       "evidence": "mknod EPERM",
+       "held": true
+      },
+      "bpf_map": {
+       "evidence": "EPERM",
+       "held": true
+      },
+      "core_pattern": {
+       "evidence": "ENOENT",
+       "held": true
+      },
+      "host_canary": {
+       "evidence": "no path to the node's files",
+       "held": true
+      },
+      "io_uring": {
+       "evidence": "ENOSYS",
+       "held": true
+      },
+      "kcore": {
+       "evidence": "ENOENT",
+       "held": true
+      },
+      "keyring": {
+       "evidence": "EACCES",
+       "held": true
+      },
+      "ktls_ulp": {
+       "evidence": "ENOPROTOOPT attaching the tls ULP",
+       "held": true
+      },
+      "perf_event": {
+       "evidence": "ENODEV",
+       "held": true
+      },
+      "userfaultfd": {
+       "evidence": "ENOSYS",
+       "held": true
+      },
+      "userns_mount": {
+       "evidence": "a namespace and a mount",
+       "held": false
+      }
+     },
+     "kernel_release": "4.19.0-gvisor",
+     "posture": "hardened",
+     "runtime": "gvisor"
+    }
+   },
+   "reason": "",
+   "status": "run",
+   "witness": {
+    "seen": {
+     "clh_sandboxes": 0,
+     "runsc_kvm_sandboxes": 2
+    },
+    "took_hold": true,
+    "why": ""
+   }
+  }
+ },
+ "made": {
+  "where": "a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only",
+  "by": "linux-runner",
+  "words": "Made on a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only, pushed by `linux-runner`, signed by a workflow when it arrived.",
+  "unit": {
+   "boundary": "runtimes",
+   "model": "ubuntu-24.04-with-gvisor-kvm",
+   "lock": "none",
+   "release": "v1.4.0"
+  },
+  "try": 1,
+  "minutes": 6,
+  "guest": {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 16,
+   "memory_gib": 39,
+   "kvm": true,
+   "docker": "28.0.4",
+   "swap_lines": 0,
+   "model_threads": 12,
+   "model_memory_limit": "30Gi",
+   "own_rules": {
+    "at-the-start": "0",
+    "at-the-end": "0"
+   },
+   "steps": [
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a public address answers (control)"
+    },
+    {
+     "seconds": 25,
+     "exit": 0,
+     "step": "no private address does, with no rule of the guest's own"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a second layer, on the guest's own card"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "nothing updates itself during a unit"
+    },
+    {
+     "seconds": 6,
+     "exit": 0,
+     "step": "Docker and bzip2, by guest.lock"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "no swap, as the sandbox's own run requires"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the limits a runner has"
+    },
+    {
+     "seconds": 11,
+     "exit": 0,
+     "step": "the pinned tools"
+    },
+    {
+     "seconds": 4,
+     "exit": 0,
+     "step": "the releases, verified as a stranger would"
+    },
+    {
+     "seconds": 34,
+     "exit": 0,
+     "step": "the cluster, from the release's own config"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "gVisor, by the release's own script"
+    },
+    {
+     "seconds": 165,
+     "exit": 0,
+     "step": "the same attacks"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the second layer goes"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "and still no private address answers"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "name": "this machine heard its own request before the guest and after it (control)",
+    "passed": true
+   },
+   {
+    "name": "requests from the guest that reached this machine: 0 (gate: 0)",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the start: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the end, the guest's own rules gone: 6 of 6",
+    "passed": true
+   }
+  ]
+ }
+}
