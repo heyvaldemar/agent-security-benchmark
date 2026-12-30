@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -161,6 +162,19 @@ for name, change in (("a fifth-of-the-node pod that the stand's floor stopped is
 light = copy.deepcopy(memory)
 light["memory"]["values"]["control"] = [mem(100.0)] * m
 case("a pod holding 200 MiB that reads under 150 more fails", passed(cost.read(light), "memory per sandbox") == [False])
+
+# The reader as the stand calls it, a process of its own: loaded from here it
+# would not find what scripts/ puts in the standard library's way
+with open(os.path.join(ROOT, "tests", "e2e", "cost.sh"), encoding="utf-8") as f:
+    call = [l.split() for l in f if "scripts/cost_read.py" in l and l.startswith("python3 ")]
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "raw.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(times, f)
+    words = [sys.executable] + [path if w == '"$OUT/raw.json"' else w for w in call[0][1:]] if len(call) == 1 else ["false"]
+    ran = subprocess.run(words, cwd=ROOT, capture_output=True, text=True)
+    case("the reader, called as cost.sh calls it, reads and passes a good run",
+         ran.returncode == 0 and os.path.exists(os.path.join(tmp, "result.json")))
 
 # The stand: work that outlives its time is a reason, and never a round of
 # numbers. No cluster is here: kubectl is made to time out, and the pods, the

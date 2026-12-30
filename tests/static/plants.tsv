@@ -510,3 +510,4 @@
 "scripts/cost_run.py"	"    except subprocess.TimeoutExpired:"	"    except ValueError:"	"runtimes"	"work that outlives its time ends the stand instead of saying so"
 "scripts/cost_run.py"	"    if len(done) != len(names):"	"    if failed:"	"runtimes"	"a round whose pods did not all report read as a measurement"
 "tests/e2e/cost.sh"	"[ \"${CI:-}\" = true ] || [ \"${THROWAWAY:-}\" = 1 ] ||"	"true ||"	"runtimes"	"a stand that changes and fills a node started on a machine nobody gave up"
+"tests/e2e/cost.sh"	"python3 -I scripts/cost_read.py"	"python3 scripts/cost_read.py"	"runtimes"	"the reader started with scripts/ ahead of the standard library, where numbers.py takes a module's name"

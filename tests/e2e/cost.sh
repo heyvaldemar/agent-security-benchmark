@@ -85,6 +85,8 @@ json.dump({
 PY
 
 say "the measures: $PART"
-python3 -u scripts/cost_run.py "$PART" "$node" "$OUT" || fail "the measures did not finish"
+python3 -I -u scripts/cost_run.py "$PART" "$node" "$OUT" || fail "the measures did not finish"
 say "what they say"
-python3 scripts/cost_read.py "$OUT/raw.json"
+# -I: without it scripts/ is first on the path, and scripts/numbers.py stands in
+# for the standard library's numbers, which statistics needs
+python3 -I scripts/cost_read.py "$OUT/raw.json"
