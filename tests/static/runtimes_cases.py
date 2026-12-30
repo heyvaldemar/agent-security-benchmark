@@ -434,10 +434,12 @@ def main():
     if "describe daemonset/kata-deploy" not in kata_sh or "get events" not in kata_sh:
         bad.append("scripts/kata.sh: a node that was not labelled leaves no description of kata-deploy and no events in the log")
     # The stand's order: the node's state, the pods that cannot load the module,
-    # the node's state, the pod that can, and only then the module, the node's
+    # the node's state, the Kata pods that did not start gone (the kubelet would go on
+    # booting a machine for each while the others are asked), the pod that can, and only then the module, the node's
     # state again and the same pods the second time
     sh = open(os.path.join(ROOT, "tests", "e2e", "runtimes.sh"), encoding="utf-8").read()
-    marks = ["tls-before.txt", "-l 'posture!=control'", 'wait_for "" "${pods[@]}"', "tls-after-pods.txt", "-l 'posture=control'",
+    marks = ["tls-before.txt", "-l 'posture!=control'", 'wait_for "" "${pods[@]}"', "tls-after-pods.txt",
+             "cannot delete a Kata pod that did not start", "-l 'posture=control'",
              'wait_for "" control', "tls_state > \"$OUT/tls-after-control.txt\"", "modprobe tls", "tls_state > \"$OUT/tls-before-second.txt\"", 'wait_for ".loaded"']
     # What the node says is read from a file, not from a pipeline into grep -q: under pipefail
     # that is an error when grep leaves on the first line and the writer is still writing

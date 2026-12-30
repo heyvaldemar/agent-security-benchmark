@@ -44,11 +44,18 @@
 #   on its platform? The KVM there is nested: a guest under qemu
 # runtimes ubuntu-24.04-with-kata-clh: does what the suite finds of Kata's own
 #   kernel depend on its hypervisor, Cloud Hypervisor against QEMU?
+# runtimes IMAGE-with-seccomp: does a seccomp profile on the node refuse the ordinary
+#   way to kernel TLS on that kernel (5.15, 6.8, 7.0, and Rocky 9's 5.14), without a
+#   kernel update? (ADR 4)
 sandbox	standins	none	90
 runtimes	none	none	60
 runtimes	ubuntu-22.04	none	60
 runtimes	ubuntu-26.04	none	60
 runtimes	rocky-9	none	75
+runtimes	ubuntu-22.04-with-seccomp	none	75
+runtimes	ubuntu-24.04-with-seccomp	none	75
+runtimes	ubuntu-26.04-with-seccomp	none	75
+runtimes	rocky-9-with-seccomp	none	90
 # not queued: its pods did not make a sandbox in CI ("error mounting sysfs"), and the cause is
 #   not found. The line comes back when the answer of the stand's question to the node names a cause
 #   and the pods come up (sysfs-probe.txt in the run's artifacts):

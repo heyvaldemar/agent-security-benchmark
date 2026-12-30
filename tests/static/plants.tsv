@@ -422,6 +422,7 @@
 "tests/e2e/runtimes.sh"	"| grep -E 'runsc-sandbox|cloud-hypervisor' || true; sleep 1;"	"; sleep 1;"	"runtimes"	"every line of the node's ps kept for ten minutes"
 "tests/e2e/runtimes.sh"	"trap 'kill \"$sampler\" 2>/dev/null || true' EXIT\n"	""	"runtimes"	"a sampler that a failing script leaves running"
 "local/linux/night.py"	"            if (boundary, model, pinned(boundary)) in shut:\n                continue\n"	""	"linux"	"a variant a finished record says was not run picked again"
+"local/linux/night.py"	"\"ubuntu-26.04\", \"rocky-9\")"	"\"ubuntu-26.04\")"	"linux"	"a queue that takes no variant on the Rocky image"
 "local/linux/update.py"	"        if not well(r):\n"	"        if False:\n"	"linux"	"a red commit brought onto the owner's machine"
 "local/linux/update.py"	"((\"success\",) if r[\"path\"] == REQUIRED else WELL)"	"WELL"	"linux"	"a verify that was skipped taken for a verified commit"
 "local/linux/run.sh"	"if [ \"${AUTO_UPDATE:-0}\" = 1 ] && [ \"$auto\" = 1 ]; then"	"if true; then"	"linux"	"a switch nobody set read as set"
@@ -496,3 +497,4 @@
 "README.md"	"The direct connection has no positive control, so its refusal says nothing about the policy."	""	"box"	"the direct connection said to be checked when nothing checks it"
 "AGENTS.md"	"goes through: four ("	"goes through: three ("	"box"	"the description's number left at three"
 "scripts/numbers.py"	" and not os.path.exists(os.path.join(ROOT, \"docs\", \"runs\", \"box\", \"box-run-\" + run + \".json\")):"	":"	"numbers"	"a run of the Box stage cited with no record of its kind accepted only where the record is of the e2e kind"
+"tests/e2e/runtimes.sh"	"kubectl -n runtimes delete pod \"$p\" --wait=true --timeout=300s >/dev/null || fail \"cannot delete a Kata pod that did not start\""	"true"	"runtimes"	"Kata pods that never started left in place, a machine booting for each while the other pods are asked again"

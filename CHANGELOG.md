@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent comes up, later than the default time it is given (89 s against 45 s, one run, 52645877560). Nothing the leg does changes.
+- ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent does not answer in the default 45 s; in one run with debug logging on and a longer time (52645877560) it answered after 89 s. Nothing the leg does changes.
 
 ### Security
 
@@ -15,11 +15,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The runtime stand deletes a Kata pod that did not start, once the pods have had their time and what it said is in `kata.log`. The kubelet went on trying it, a machine at a time, for the rest of the run: on two AMD runners the second pass's gVisor pods then had no verdict (run 52645249175).
 - The `seccomp` variant's second pass (with the `tls` module loaded) compared only the stated exceptions with what was expected: the reader took the pod beside in the wrong shape, so a difference in any other attack was not told. A missing answer of the pod beside is now a failed check. Two plants and two recorded legs made for it.
 - The leg's log prints the two passes of the `seccomp` variant beside `runc-default`, attack by attack. The signed record of run [52607720654](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52607720654), the first on `main` with the variant, is in `docs/runs/`; the corrected reader over that run's answers tells no difference from what was expected, and with the module loaded `runc-default-noulp` differs from `runc-default` in `ktls_ulp` alone.
 
 ### Added
 
+- The Linux night queue asks the `seccomp` variant on four kernels, `runtimes ubuntu-22.04-with-seccomp`, `ubuntu-24.04-with-seccomp`, `ubuntu-26.04-with-seccomp` and `rocky-9-with-seccomp`, and the leg on a runner proves each line (ADR 4, ADR 7).
 - The runtime stand measures, before its pods, whether the node boots a plain nested virtual machine with Kata's own QEMU and kernel, and records it (`runtimes.node.nested_vm`); nothing decides on it. Each runtimes guest of the night leg on a runner says in the job's summary which CPU it ran on, its kernel and whether Kata ran, and warns when it did not (ADR 7): on runners with an AMD CPU the Kata pods never started, in green legs too.
 - A runtimes line of the night queue on a kernel of the RHEL 9 family, `runtimes rocky-9` (ADR 7): a guest of Rocky Linux 9.8 from Rocky's vault, its packages rpm files pinned in `guest.lock` and installed with every repository off, the legs run as the image's own user, `kernel.io_uring_disabled` read with the other limits, and beside the result the line that SELinux is not measured. The question and what is expected are written before the first run. The CI leg of the night runner boots it. Five plants. A rocky guest is started with a video card (`-vga std`), because its image's boot loader resets without a video BIOS: with none the guest of run 52608340551 ended before its kernel, with one the same image booted to a login prompt. The step that installs `iptables` there picked its packages by one pattern with `|` in it, which from a variable matches nothing (run 52624794049); it takes several patterns now, and a check runs the picking over `guest.lock`. The first leg of it on a runner came out as ADR 7 expects (run [52628497813](https://github.com/heyvaldemar/agent-security-benchmark/actions/runs/52628497813), a run of a branch and not a signed record).
 - The runtime stand measures whether a seccomp profile on the node refuses the ordinary way to kernel TLS (ADR 4): the variant `seccomp` puts `runtimes/seccomp/no-tls-ulp.json` on the node, asks `runc-default-noulp` before and after the `tls` module is loaded, beside `runc-default`, and asks every pod whether plain TCP and TLS 1.3 in the process still work and whether the kernel holds it to a filter. The push and scheduled runs ask it. Expectations are in `runtimes/variants.json`, written before the first run. Six plants.
