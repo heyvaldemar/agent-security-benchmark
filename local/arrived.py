@@ -68,9 +68,10 @@ def reasons(branch, name, data, known=on_main):
         rec = json.loads(data.decode("utf-8"))
         run, made, legs = rec["run"], rec["made"], rec["legs"]
         checks = [c for leg in legs for c in leg.get("job_checks", leg["checks"])]
-        checks += (rec.get("runtimes") or {}).get("checks", []) + made["checks"]
+        alone = [k for k in ("runtimes", "cost") if rec.get(k)]
+        checks += [c for k in alone for c in rec[k].get("checks", [])] + made["checks"]
         passed = [c["passed"] for c in checks]
-        have = {"%s/%s" % (leg["boundary"], leg["model"]) for leg in legs} | ({"runtimes"} if rec.get("runtimes") else set())
+        have = {"%s/%s" % (leg["boundary"], leg["model"]) for leg in legs} | set(alone)
         owed = set(rec["expected"])
         if run["id"] != int(stamp) or run["event"] != "local" or run["url"] is not None:
             bad.append("its run is not %s, made locally, with no page of its own" % stamp)

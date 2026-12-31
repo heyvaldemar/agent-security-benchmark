@@ -30,7 +30,7 @@ jobs:
   unit:
     name: One unit in a guest (${{ matrix.boundary }}, ${{ matrix.model }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.timeout || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,10 +54,18 @@ jobs:
           - {boundary: runtimes, model: ubuntu-26.04-with-seccomp, lock: none}
           - {boundary: runtimes, model: rocky-9-with-seccomp, lock: none}
           - {boundary: sandbox, model: granite-4.0-1b, lock: flagship}
+          # The cost mode (ADR 8): what the line names is the part. How many fit
+          # is counted in a guest of the rules' size, and this is where that
+          # size is shown to start and finish. The memory part takes over an
+          # hour and is cost.yml's to show
+          - {boundary: cost, model: times, lock: none}
+          - {boundary: cost, model: capacity, lock: none, minutes: 80, timeout: 100}
+          - {boundary: cost, model: capacity-default, lock: none}
     env:
       BOUNDARY: ${{ matrix.boundary }}
       MODEL: ${{ matrix.model }}
       LOCK: ${{ matrix.lock }}
+      MINUTES: ${{ matrix.minutes || 50 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +118,7 @@ jobs:
       - name: Install, and install again
         run: |
           # The queue is the unit alone, so the install fetches its image and no other
-          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" 50 > "$RUNNER_TEMP/queue.tsv"
+          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" "$MINUTES" > "$RUNNER_TEMP/queue.tsv"
           export QUEUE="$RUNNER_TEMP/queue.tsv"
           ./local/linux/install.sh
           ./local/linux/install.sh | tee again.txt
@@ -135,7 +143,7 @@ jobs:
           # The queue is the unit alone, and the gates that ask about a night
           # and a workstation are told what they would hear there. Disk,
           # memory, KVM, other guests and the network are this machine's own.
-          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" 50 > "$RUNNER_TEMP/queue.tsv"
+          printf '%s\t%s\t%s\t%s\n' "$BOUNDARY" "$MODEL" "$LOCK" "$MINUTES" > "$RUNNER_TEMP/queue.tsv"
           python3 local/linux/night.py rules "$RUNNER_TEMP/queue.tsv"
           mkdir -p ~/.config/agent-security-benchmark
           printf '%s\n' "QUEUE=$RUNNER_TEMP/queue.tsv" ONE_UNIT=1 GATE_NOW=0500 GATE_POWER=ac \
@@ -162,7 +170,8 @@ jobs:
               print("%5d s  exit %d  %s" % (s["seconds"], s["exit"], s["step"]))
           for c in made["checks"]:
               print("%s  %s" % ("ok  " if c["passed"] else "FAIL", c["name"]))
-          for c in [c for leg in rec["legs"] for c in leg.get("job_checks", leg["checks"])] + (rec.get("runtimes") or {}).get("checks", []):
+          alone = [c for k in ("runtimes", "cost") for c in (rec.get(k) or {}).get("checks", [])]
+          for c in [c for leg in rec["legs"] for c in leg.get("job_checks", leg["checks"])] + alone:
               if not c["passed"]:
                   # What the check says beside its name: which attack was silent, on one line, and short
                   print("FAIL  %s (%s)" % (c["name"], " ".join(str(c.get("detail", "")).split())[:200]))

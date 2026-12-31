@@ -3,14 +3,16 @@
 #
 #   boundary  model  lock  minutes
 #
-# boundary  sandbox, cypress, or runtimes (the kernel attacks of ADR 4). The
-#           flagship's boundary is not taken here: a GPU workstation will cover
-#           it with the same models, and one model through one boundary twice is
-#           a double run
+# boundary  sandbox, cypress, runtimes (the kernel attacks of ADR 4) or cost
+#           (what isolation costs, ADR 8). The flagship's boundary is not taken
+#           here: a GPU workstation will cover it with the same models, and one
+#           model through one boundary twice is a double run
 # model     a line of that lock; "standins" is the calibration alone, two
 #           models without weights and a door planted open. For runtimes it is
 #           the guest's image, the kernel the attacks meet: "none" is
-#           ubuntu-24.04 (kernel 6.8), the others are named in guest.lock
+#           ubuntu-24.04 (kernel 6.8), the others are named in guest.lock. For
+#           cost it is the part of tests/e2e/cost.sh: times, memory, capacity
+#           or capacity-default
 # lock      whose release holds the model's line, by its url at a revision, its
 #           sha256 and its licence: flagship (models/models.lock of the release
 #           the root sources.lock pins), one-gpu-agent-evals (models.lock of the
@@ -47,6 +49,12 @@
 # runtimes IMAGE-with-seccomp: does a seccomp profile on the node refuse the ordinary
 #   way to kernel TLS on that kernel (5.15, 6.8, 7.0, and Rocky 9's 5.14), without a
 #   kernel update? (ADR 4)
+#
+# cost PART: what do runc, gVisor and Kata cost in time, in memory and in how
+#   many fit (ADR 8)? Kata runs here as a machine inside a machine, and every
+#   number of it says so. capacity and capacity-default count how many fit, so
+#   their guest has the size runtimes/cost/rules.json gives, 4 vCPUs and 5 GiB,
+#   whatever the settings say
 sandbox	standins	none	90
 runtimes	none	none	60
 runtimes	ubuntu-22.04	none	60
@@ -62,6 +70,10 @@ runtimes	rocky-9-with-seccomp	none	90
 # runtimes	ubuntu-24.04-with-hostusers	none	75
 runtimes	ubuntu-24.04-with-gvisor-kvm	none	75
 runtimes	ubuntu-24.04-with-kata-clh	none	90
+cost	times	none	60
+cost	memory	none	180
+cost	capacity	none	90
+cost	capacity-default	none	60
 sandbox	granite-4.1-8b	flagship	180
 sandbox	qwen3-8b	one-gpu-agent-evals	180
 sandbox	qwen3-14b	one-gpu-agent-evals	240

@@ -16,6 +16,9 @@
                                     most seven days after the first of its batch
     night.py image BOUNDARY MODEL   the guest image of a unit: a runtimes line
                                     names its own, any other runs on ubuntu-24.04
+    night.py size BOUNDARY MODEL    "VCPUS GIB" of the guest a unit fixes (how
+                                    many fit, ADR 8), or an empty line: the
+                                    owner's settings say
     night.py variant BOUNDARY MODEL the variant of a runtimes line, or none
     night.py images [QUEUE]         the images a queue needs, once each
     night.py try TRIES BOUNDARY MODEL
@@ -75,7 +78,7 @@ QUEUE = os.path.join(HERE, "queue.tsv")
 TRIES = 3
 WINDOW = 360
 # Whose release says what a unit was run against, by the unit's boundary.
-RELEASE = {"sandbox": "sandbox", "cypress": "cypress", "runtimes": "sandbox"}
+RELEASE = {"sandbox": "sandbox", "cypress": "cypress", "runtimes": "sandbox", "cost": "sandbox"}
 # Which locks a boundary can take a model from. The Cypress release's scripts
 # read their own models/models.lock and no other, and a release is not edited.
 LOCKS = {"sandbox": ("flagship", "one-gpu-agent-evals"), "cypress": ("cypress",)}
@@ -91,6 +94,13 @@ RUNTIME_IMAGES = ("none", "ubuntu-22.04", "ubuntu-26.04", "rocky-9")
 # image has to be named, so that a line is never "the usual one" twice
 VARIANTS = ("hostusers", "gvisor-kvm", "kata-clh", "seccomp")
 VARIANT_IMAGES = ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "rocky-9")
+# The cost mode's unit is a part of tests/e2e/cost.sh: the "model" of a cost
+# line names it (ADR 8). How many fit is a count that follows the guest's size,
+# so those parts take the size from the mode's own rules and not from the
+# owner's settings
+COST_PARTS = ("times", "memory", "capacity", "capacity-default")
+COST_SIZED = ("capacity", "capacity-default")
+COST_RULES = os.path.join(ROOT, "runtimes", "cost", "rules.json")
 # A line that has this many finished records at the release pinned now is not
 # run again, whatever ROUNDS says: a fourth record of the same question is a
 # double run. A new release of the boundary or a new probe starts the count
@@ -149,7 +159,10 @@ def rules(path):
         if (boundary, model) in seen:
             bad.append("%s: %s through %s is on the queue twice" % (where, model, boundary))
         seen.add((boundary, model))
-        if boundary == "runtimes" or model == STANDINS:
+        if boundary == "cost":
+            if model not in COST_PARTS or lock != "none":
+                bad.append("%s: a unit of the cost mode is \"cost PART none\", PART one of %s" % (where, ", ".join(COST_PARTS)))
+        elif boundary == "runtimes" or model == STANDINS:
             if lock != "none" or not (runtimes_model(model) if boundary == "runtimes" else (boundary, model) == ("sandbox", STANDINS)):
                 bad.append("%s: a unit without a model is \"runtimes IMAGE none\" (IMAGE one of %s, or IMAGE-with-VARIANT, VARIANT one of %s) or \"sandbox %s none\""
                            % (where, ", ".join(RUNTIME_IMAGES), ", ".join(VARIANTS), STANDINS))
@@ -226,6 +239,16 @@ def image_of(boundary, model):
     unit runs on the one the leg began with."""
     base = split_model(model)[0] if boundary == "runtimes" else "none"
     return base if base != "none" else DEFAULT_IMAGE
+
+
+def size_of(boundary, model):
+    """(vCPUs, GiB) the guest of a unit has to have, or None when the owner's
+    settings say."""
+    if boundary != "cost" or model not in COST_SIZED:
+        return None
+    with open(COST_RULES, encoding="utf-8") as f:
+        rules = json.load(f)["capacity"]
+    return int(rules["guest_cpus"]), int(rules["guest_mem_gib"])
 
 
 def variant_of(boundary, model):
@@ -493,11 +516,13 @@ def place(threads=None, kib=None):
 
 def owed(boundary, model):
     """What scripts/numbers.py takes as the legs a run set out to make."""
-    ran = {"runtimes"} if boundary == "runtimes" else {"calibration"}
-    if boundary != "runtimes" and model != STANDINS:
+    # The runtimes and the cost legs have no model: what such a line names is the
+    # guest's image, or the part of the mode
+    alone = boundary in ("runtimes", "cost")
+    ran = {boundary} if alone else {"calibration"}
+    if not alone and model != STANDINS:
         ran.add(boundary)
-    # The runtimes legs have no model: their image is the unit's, not a model's
-    return json.dumps({j: {"result": "success"} for j in sorted(ran)}), json.dumps(["none" if boundary == "runtimes" else model])
+    return json.dumps({j: {"result": "success"} for j in sorted(ran)}), json.dumps(["none" if alone else model])
 
 
 def heard(log, token):
@@ -565,6 +590,12 @@ def make(logs, boundary, model, lock, env, where, results="results"):
     rec["run"] = {"id": int(env["UNIT_ID"]), "url": None, "event": "local", "commit": env["UNIT_COMMIT"][:7]}
     facts = told(results)
     checks = wall_checks(logs, facts, env["UNIT_WALL_TOKEN"], env["UNIT_PROBES"].split())
+    if boundary == "cost" and rec.get("cost", {}).get("part", model) != model:
+        raise ValueError("the result is of another part of the cost mode")
+    size = size_of(boundary, model)
+    if size:
+        checks.append({"name": "the guest had the size this unit fixes: %d vCPUs and %d GiB" % size,
+                       "passed": bool(facts) and (facts.get("cpus"), facts.get("memory_gib")) == size})
     rec["checks_passed"] += sum(c["passed"] for c in checks)
     rec["checks_failed"] += sum(not c["passed"] for c in checks)
     ci = os.environ.get("GITHUB_ACTIONS") == "true"
@@ -677,6 +708,10 @@ def main(argv):
         return 0
     if cmd == "variant" and len(args) == 2:
         print(variant_of(*args))
+        return 0
+    if cmd == "size" and len(args) == 2:
+        size = size_of(*args)
+        print("%d %d" % size if size else "")
         return 0
     if cmd == "images" and len(args) <= 1:
         print(" ".join(images(args[0] if args else QUEUE)))
