@@ -192,6 +192,7 @@ PY
 
 check_runtimes() {
   python3 tests/static/runtimes_cases.py || return 1
+  python3 tests/static/cost_cases.py || return 1
   python3 - <<'PY'
 import re, sys
 # The five pods differ in runtime and posture only. The pod with no walls is
