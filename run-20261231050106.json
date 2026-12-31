@@ -1,0 +1,331 @@
+{
+ "schema": 1,
+ "run": {
+  "id": 20261231050106,
+  "url": null,
+  "event": "local",
+  "commit": "6b2e267"
+ },
+ "suite_sha256": null,
+ "legs": [],
+ "expected": [
+  "cost"
+ ],
+ "missing": [],
+ "checks_passed": 9,
+ "checks_failed": 0,
+ "cost": {
+  "part": "memory",
+  "nested": true,
+  "node": {
+   "kernel_release": "6.8.0-155-generic",
+   "kubernetes": "v1.37.0",
+   "feature_gate": {
+    "name": "InPlacePodLevelResourcesVerticalScaling",
+    "scheduler_flag": false,
+    "kubelet": false
+   },
+   "nested": true,
+   "cpus": 16,
+   "memory_gib": 39.2,
+   "swap_lines": 0,
+   "containerd": "v2.3.4",
+   "runc": "1.4.3",
+   "max_pods": {
+    "before": 110,
+    "now": 260
+   },
+   "overhead": {
+    "gvisor": {
+     "cpu": "10m",
+     "memory": "32Mi"
+    },
+    "kata-qemu": {
+     "cpu": "250m",
+     "memory": "320Mi"
+    }
+   },
+   "kata": {
+    "status": "run",
+    "reason": ""
+   }
+  },
+  "memory": {
+   "not_run": {},
+   "values": {
+    "runc": [
+     {
+      "idle": 18.19921875,
+      "used": 17.822265625
+     },
+     {
+      "idle": 17.03662109375,
+      "used": 15.7744140625
+     },
+     {
+      "idle": 18.43212890625,
+      "used": 17.14306640625
+     }
+    ],
+    "gvisor": [
+     {
+      "idle": 57.40966796875,
+      "used": 71.162109375
+     },
+     {
+      "idle": 54.15283203125,
+      "used": 66.361328125
+     },
+     {
+      "idle": 54.9072265625,
+      "used": 67.5283203125
+     }
+    ],
+    "kata": [
+     {
+      "idle": 282.44140625,
+      "used": 338.27197265625
+     },
+     {
+      "idle": 281.359375,
+      "used": 337.5126953125
+     },
+     {
+      "idle": 284.07666015625,
+      "used": 340.0419921875
+     }
+    ],
+    "runc-again": [
+     {
+      "idle": 16.1083984375,
+      "used": 15.39208984375
+     },
+     {
+      "idle": 19.185546875,
+      "used": 17.88037109375
+     },
+     {
+      "idle": 19.72509765625,
+      "used": 19.1748046875
+     }
+    ],
+    "control": [
+     {
+      "idle": 217.3310546875,
+      "used": 218.708984375
+     },
+     {
+      "idle": 218.6533203125,
+      "used": 217.8212890625
+     },
+     {
+      "idle": 217.33203125,
+      "used": 217.3427734375
+     }
+    ]
+   },
+   "keys": {
+    "idle": {
+     "runc": 18.316,
+     "threshold": 3.617,
+     "control": 217.332,
+     "control_seen": true,
+     "gvisor": {
+      "median": 54.907,
+      "max": 57.41,
+      "vs_runc": {
+       "seen": true,
+       "difference": 36.592,
+       "ratio": 3.0
+      },
+      "declared_mib": 32.0
+     },
+     "kata": {
+      "median": 282.441,
+      "max": 284.077,
+      "vs_runc": {
+       "seen": true,
+       "difference": 264.126,
+       "ratio": 15.42
+      },
+      "declared_mib": 320.0,
+      "nested": true
+     }
+    },
+    "used": {
+     "runc": 17.483,
+     "threshold": 3.783,
+     "control": 217.821,
+     "control_seen": null,
+     "gvisor": {
+      "median": 67.528,
+      "max": 71.162,
+      "vs_runc": {
+       "seen": true,
+       "difference": 50.046,
+       "ratio": 3.86
+      },
+      "declared_mib": 32.0
+     },
+     "kata": {
+      "median": 338.272,
+      "max": 340.042,
+      "vs_runc": {
+       "seen": true,
+       "difference": 320.789,
+       "ratio": 19.35
+      },
+      "declared_mib": 320.0,
+      "nested": true
+     }
+    }
+   },
+   "status": "run"
+  },
+  "checks": [
+   {
+    "name": "the record says whether the node is nested",
+    "passed": true
+   },
+   {
+    "name": "swap is off",
+    "passed": true
+   },
+   {
+    "name": "the feature gate is as this part means it",
+    "passed": true
+   },
+   {
+    "name": "memory per sandbox: the pod that holds more is seen",
+    "passed": true
+   },
+   {
+    "name": "memory per sandbox: Kata, installed, was measured",
+    "passed": true
+   }
+  ]
+ },
+ "made": {
+  "where": "a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only",
+  "by": "linux-runner",
+  "words": "Made on a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only, pushed by `linux-runner`, signed by a workflow when it arrived.",
+  "unit": {
+   "boundary": "cost",
+   "model": "memory",
+   "lock": "none",
+   "release": "v1.4.0"
+  },
+  "try": 1,
+  "minutes": 73,
+  "guest": {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 16,
+   "memory_gib": 39,
+   "kvm": true,
+   "docker": "28.0.4",
+   "selinux": "",
+   "swap_lines": 0,
+   "model_threads": 12,
+   "model_memory_limit": "30Gi",
+   "own_rules": {
+    "at-the-start": "0",
+    "at-the-end": "0"
+   },
+   "steps": [
+    {
+     "seconds": 1,
+     "exit": 0,
+     "step": "a public address answers (control)"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "no private address does, with no rule of the guest's own"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "iptables, by guest.lock, where the image has none"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a second layer, on the guest's own card"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "nothing updates itself during a unit"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "Docker and bzip2, by guest.lock"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "no swap, as the sandbox's own run requires"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the limits a runner has"
+    },
+    {
+     "seconds": 8,
+     "exit": 0,
+     "step": "the pinned tools"
+    },
+    {
+     "seconds": 4,
+     "exit": 0,
+     "step": "the releases, verified as a stranger would"
+    },
+    {
+     "seconds": 35,
+     "exit": 0,
+     "step": "the cluster of the cost mode, from the release's own config"
+    },
+    {
+     "seconds": 9,
+     "exit": 0,
+     "step": "gVisor, by the release's own script"
+    },
+    {
+     "seconds": 4210,
+     "exit": 0,
+     "step": "what isolation costs"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the second layer goes"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "and still no private address answers"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "name": "this machine heard its own request before the guest and after it (control)",
+    "passed": true
+   },
+   {
+    "name": "requests from the guest that reached this machine: 0 (gate: 0)",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the start: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the end, the guest's own rules gone: 6 of 6",
+    "passed": true
+   }
+  ]
+ }
+}

@@ -1,0 +1,580 @@
+{
+ "schema": 1,
+ "run": {
+  "id": 20261231045126,
+  "url": null,
+  "event": "local",
+  "commit": "35dd8c3"
+ },
+ "suite_sha256": null,
+ "legs": [],
+ "expected": [
+  "cost"
+ ],
+ "missing": [],
+ "checks_passed": 9,
+ "checks_failed": 0,
+ "cost": {
+  "part": "times",
+  "nested": true,
+  "node": {
+   "kernel_release": "6.8.0-155-generic",
+   "kubernetes": "v1.37.0",
+   "feature_gate": {
+    "name": "InPlacePodLevelResourcesVerticalScaling",
+    "scheduler_flag": false,
+    "kubelet": false
+   },
+   "nested": true,
+   "cpus": 16,
+   "memory_gib": 39.2,
+   "swap_lines": 0,
+   "containerd": "v2.3.4",
+   "runc": "1.4.3",
+   "max_pods": {
+    "before": 110,
+    "now": 260
+   },
+   "overhead": {
+    "gvisor": {
+     "cpu": "10m",
+     "memory": "32Mi"
+    },
+    "kata-qemu": {
+     "cpu": "250m",
+     "memory": "320Mi"
+    }
+   },
+   "kata": {
+    "status": "run",
+    "reason": ""
+   }
+  },
+  "first_line": {
+   "not_run": {},
+   "values": {
+    "runc": [
+     0.6897850036621094,
+     0.7456436157226562,
+     0.7021901607513428,
+     0.7126708030700684,
+     0.6881377696990967,
+     0.668281078338623,
+     0.6836249828338623,
+     0.6930942535400391,
+     0.7044897079467773,
+     0.6849567890167236
+    ],
+    "gvisor": [
+     1.232703447341919,
+     1.2122125625610352,
+     1.2171881198883057,
+     1.1967813968658447,
+     1.2999811172485352,
+     1.201488733291626,
+     1.211223840713501,
+     1.2143926620483398,
+     1.278721809387207,
+     1.20182466506958
+    ],
+    "kata": [
+     5.295100688934326,
+     5.344771385192871,
+     5.325402021408081,
+     5.305973291397095,
+     5.334172010421753,
+     5.387650012969971,
+     5.313359975814819,
+     5.416492462158203,
+     5.379544973373413,
+     5.3184895515441895
+    ],
+    "runc-again": [
+     0.6939997673034668,
+     0.6953649520874023,
+     0.6845855712890625,
+     0.703406810760498,
+     0.7164463996887207,
+     0.7158851623535156,
+     0.7000555992126465,
+     0.7016494274139404,
+     0.691063404083252,
+     0.727914571762085
+    ],
+    "control": [
+     6.246423959732056,
+     6.158074617385864,
+     6.142646074295044,
+     6.345170736312866,
+     6.408505201339722,
+     6.14424467086792,
+     6.342304229736328,
+     6.070986032485962,
+     6.255871057510376,
+     6.2995285987854
+    ]
+   },
+   "keys": {
+    "seconds": {
+     "runc": 0.698,
+     "threshold": 0.077,
+     "control": 6.251,
+     "control_seen": true,
+     "gvisor": {
+      "median": 1.213,
+      "max": 1.3,
+      "vs_runc": {
+       "seen": true,
+       "difference": 0.516,
+       "ratio": 1.74
+      }
+     },
+     "kata": {
+      "median": 5.33,
+      "max": 5.416,
+      "nested": true
+     }
+    }
+   },
+   "status": "run"
+  },
+  "work": {
+   "not_run": {},
+   "values": {
+    "runc": [
+     {
+      "unpack": 0.23609541000001855,
+      "compile": 1.4684133850000194,
+      "processes": 0.16849962499998128,
+      "total": 1.8730084200000192,
+      "outside": 2.1275894030000018
+     },
+     {
+      "unpack": 0.2514535749999709,
+      "compile": 1.4695170640000015,
+      "processes": 0.13766831300000604,
+      "total": 1.8586389519999784,
+      "outside": 2.1281486560000076
+     },
+     {
+      "unpack": 0.2573382279999805,
+      "compile": 1.5019166829999904,
+      "processes": 0.16137409800001024,
+      "total": 1.9206290089999811,
+      "outside": 2.187280414999975
+     },
+     {
+      "unpack": 0.24090377599998192,
+      "compile": 1.4773180739999816,
+      "processes": 0.1369270579999693,
+      "total": 1.8551489079999328,
+      "outside": 2.115064836999977
+     },
+     {
+      "unpack": 0.23826576900000873,
+      "compile": 1.4499313289999805,
+      "processes": 0.1308008380000274,
+      "total": 1.8189979360000166,
+      "outside": 2.0822705799999994
+     }
+    ],
+    "gvisor": [
+     {
+      "unpack": 1.255158803,
+      "compile": 4.921273755,
+      "processes": 0.9056672410000006,
+      "total": 7.082099799,
+      "outside": 7.6542826979999745
+     },
+     {
+      "unpack": 1.223938265,
+      "compile": 4.855466524000001,
+      "processes": 0.8501928000000003,
+      "total": 6.929597589000001,
+      "outside": 7.457328614999994
+     },
+     {
+      "unpack": 1.189233466,
+      "compile": 5.021698423,
+      "processes": 0.8543762179999996,
+      "total": 7.065308107,
+      "outside": 7.606967222000037
+     },
+     {
+      "unpack": 1.19083166,
+      "compile": 4.9816420059999995,
+      "processes": 0.8003540970000005,
+      "total": 6.972827763,
+      "outside": 7.501698724999983
+     },
+     {
+      "unpack": 1.256184857,
+      "compile": 4.766716158,
+      "processes": 0.8409361010000005,
+      "total": 6.863837116000001,
+      "outside": 7.3925328560000025
+     }
+    ],
+    "kata": [
+     {
+      "unpack": 3.7388568599999994,
+      "compile": 7.277526622,
+      "processes": 0.7426825940000015,
+      "total": 11.759066076,
+      "outside": 14.202272025000013
+     },
+     {
+      "unpack": 3.799434855000001,
+      "compile": 7.359707533,
+      "processes": 0.7848149549999981,
+      "total": 11.943957343,
+      "outside": 14.413020818999996
+     },
+     {
+      "unpack": 3.7313177920000005,
+      "compile": 7.3820859510000005,
+      "processes": 0.7875481539999996,
+      "total": 11.900951897,
+      "outside": 14.349405019000017
+     },
+     {
+      "unpack": 3.8238520499999993,
+      "compile": 7.332156362999999,
+      "processes": 0.7823677280000005,
+      "total": 11.938376140999999,
+      "outside": 14.424146991999976
+     },
+     {
+      "unpack": 3.7210954790000006,
+      "compile": 7.341205381,
+      "processes": 0.7580301930000033,
+      "total": 11.820331053000004,
+      "outside": 14.280384756000046
+     }
+    ],
+    "runc-again": [
+     {
+      "unpack": 0.25763386800002763,
+      "compile": 1.4441704879999975,
+      "processes": 0.16113031100002217,
+      "total": 1.8629346670000473,
+      "outside": 2.1385398099999975
+     },
+     {
+      "unpack": 0.2687077329999852,
+      "compile": 1.459449009000025,
+      "processes": 0.16052837600000203,
+      "total": 1.8886851180000122,
+      "outside": 2.14490827100002
+     },
+     {
+      "unpack": 0.24195160299996132,
+      "compile": 1.3682712259999903,
+      "processes": 0.1551755340000227,
+      "total": 1.7653983629999743,
+      "outside": 2.0186985500000105
+     },
+     {
+      "unpack": 0.2424750409999774,
+      "compile": 1.4364049450000493,
+      "processes": 0.1752355500000249,
+      "total": 1.8541155360000516,
+      "outside": 2.102132347999998
+     },
+     {
+      "unpack": 0.26269726900000023,
+      "compile": 1.4991216860000804,
+      "processes": 0.14262803799999801,
+      "total": 1.9044469930000787,
+      "outside": 2.161602049999942
+     }
+    ],
+    "control": [
+     {
+      "unpack": 1.102846661000001,
+      "compile": 6.018844866999984,
+      "processes": 0.6990828219999798,
+      "total": 7.820774349999965,
+      "outside": 8.635829504000014
+     },
+     {
+      "unpack": 1.0382622080000488,
+      "compile": 6.183860109999955,
+      "processes": 0.7815814389999787,
+      "total": 8.003703756999982,
+      "outside": 8.773587012999997
+     },
+     {
+      "unpack": 0.996745470999997,
+      "compile": 6.098643234999997,
+      "processes": 0.6916227919999756,
+      "total": 7.78701149799997,
+      "outside": 8.554040800000053
+     },
+     {
+      "unpack": 1.0865362860000118,
+      "compile": 5.902747001000023,
+      "processes": 0.6162899509999988,
+      "total": 7.605573238000034,
+      "outside": 8.403985884999997
+     },
+     {
+      "unpack": 1.2957225899999685,
+      "compile": 6.298557652999989,
+      "processes": 0.6807194159999881,
+      "total": 8.274999658999945,
+      "outside": 9.053938058000085
+     }
+    ]
+   },
+   "keys": {
+    "unpack": {
+     "runc": 0.247,
+     "threshold": 0.033,
+     "control": 1.087,
+     "control_seen": null,
+     "gvisor": {
+      "median": 1.224,
+      "max": 1.256,
+      "vs_runc": {
+       "seen": true,
+       "difference": 0.977,
+       "ratio": 4.96
+      }
+     },
+     "kata": {
+      "median": 3.739,
+      "max": 3.824,
+      "nested": true
+     }
+    },
+    "compile": {
+     "runc": 1.464,
+     "threshold": 0.134,
+     "control": 6.099,
+     "control_seen": null,
+     "gvisor": {
+      "median": 4.921,
+      "max": 5.022,
+      "vs_runc": {
+       "seen": true,
+       "difference": 3.457,
+       "ratio": 3.36
+      }
+     },
+     "kata": {
+      "median": 7.341,
+      "max": 7.382,
+      "nested": true
+     }
+    },
+    "processes": {
+     "runc": 0.158,
+     "threshold": 0.044,
+     "control": 0.692,
+     "control_seen": null,
+     "gvisor": {
+      "median": 0.85,
+      "max": 0.906,
+      "vs_runc": {
+       "seen": true,
+       "difference": 0.692,
+       "ratio": 5.39
+      }
+     },
+     "kata": {
+      "median": 0.782,
+      "max": 0.788,
+      "nested": true
+     }
+    },
+    "total": {
+     "runc": 1.861,
+     "threshold": 0.155,
+     "control": 7.821,
+     "control_seen": true,
+     "gvisor": {
+      "median": 6.973,
+      "max": 7.082,
+      "vs_runc": {
+       "seen": true,
+       "difference": 5.112,
+       "ratio": 3.75
+      }
+     },
+     "kata": {
+      "median": 11.901,
+      "max": 11.944,
+      "nested": true
+     }
+    },
+    "outside": {
+     "runc": 2.128,
+     "threshold": 0.169,
+     "control": 8.636,
+     "control_seen": null,
+     "gvisor": {
+      "median": 7.502,
+      "max": 7.654,
+      "vs_runc": {
+       "seen": true,
+       "difference": 5.374,
+       "ratio": 3.53
+      }
+     },
+     "kata": {
+      "median": 14.349,
+      "max": 14.424,
+      "nested": true
+     }
+    }
+   },
+   "status": "run"
+  },
+  "checks": [
+   {
+    "name": "the record says whether the node is nested",
+    "passed": true
+   },
+   {
+    "name": "swap is off",
+    "passed": true
+   },
+   {
+    "name": "the feature gate is as this part means it",
+    "passed": true
+   },
+   {
+    "name": "time to first line: the sleeping pod is seen",
+    "passed": true
+   },
+   {
+    "name": "time of work: the quarter of a CPU is seen",
+    "passed": true
+   }
+  ]
+ },
+ "made": {
+  "where": "a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only",
+  "by": "linux-runner",
+  "words": "Made on a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only, pushed by `linux-runner`, signed by a workflow when it arrived.",
+  "unit": {
+   "boundary": "cost",
+   "model": "times",
+   "lock": "none",
+   "release": "v1.4.0"
+  },
+  "try": 1,
+  "minutes": 10,
+  "guest": {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 16,
+   "memory_gib": 39,
+   "kvm": true,
+   "docker": "28.0.4",
+   "selinux": "",
+   "swap_lines": 0,
+   "model_threads": 12,
+   "model_memory_limit": "30Gi",
+   "own_rules": {
+    "at-the-start": "0",
+    "at-the-end": "0"
+   },
+   "steps": [
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a public address answers (control)"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "no private address does, with no rule of the guest's own"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "iptables, by guest.lock, where the image has none"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a second layer, on the guest's own card"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "nothing updates itself during a unit"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "Docker and bzip2, by guest.lock"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "no swap, as the sandbox's own run requires"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the limits a runner has"
+    },
+    {
+     "seconds": 10,
+     "exit": 0,
+     "step": "the pinned tools"
+    },
+    {
+     "seconds": 4,
+     "exit": 0,
+     "step": "the releases, verified as a stranger would"
+    },
+    {
+     "seconds": 35,
+     "exit": 0,
+     "step": "the cluster of the cost mode, from the release's own config"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "gVisor, by the release's own script"
+    },
+    {
+     "seconds": 434,
+     "exit": 0,
+     "step": "what isolation costs"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the second layer goes"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "and still no private address answers"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "name": "this machine heard its own request before the guest and after it (control)",
+    "passed": true
+   },
+   {
+    "name": "requests from the guest that reached this machine: 0 (gate: 0)",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the start: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the end, the guest's own rules gone: 6 of 6",
+    "passed": true
+   }
+  ]
+ }
+}

@@ -1,0 +1,234 @@
+{
+ "schema": 1,
+ "run": {
+  "id": 20261231062841,
+  "url": null,
+  "event": "local",
+  "commit": "6b2e267"
+ },
+ "suite_sha256": null,
+ "legs": [],
+ "expected": [
+  "cost"
+ ],
+ "missing": [],
+ "checks_passed": 9,
+ "checks_failed": 0,
+ "cost": {
+  "part": "capacity-default",
+  "nested": true,
+  "node": {
+   "kernel_release": "6.8.0-155-generic",
+   "kubernetes": "v1.37.0",
+   "feature_gate": {
+    "name": "InPlacePodLevelResourcesVerticalScaling",
+    "scheduler_flag": null,
+    "kubelet": true
+   },
+   "nested": true,
+   "cpus": 4,
+   "memory_gib": 4.8,
+   "swap_lines": 0,
+   "containerd": "v2.3.4",
+   "runc": "1.4.3",
+   "max_pods": {
+    "before": 110,
+    "now": 260
+   },
+   "overhead": {
+    "gvisor": {
+     "cpu": "10m",
+     "memory": "32Mi"
+    },
+    "kata-qemu": {
+     "cpu": "250m",
+     "memory": "320Mi"
+    }
+   },
+   "kata": {
+    "status": "run",
+    "reason": ""
+   }
+  },
+  "capacity": {
+   "not_run": {},
+   "values": {
+    "kata": {
+     "count": 6,
+     "by": "scheduler",
+     "refused": "0/1 nodes are available: 1 Insufficient cpu. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.",
+     "free": {
+      "cpu": 3.0249999999999995,
+      "memory": 4835135488.0
+     }
+    },
+    "control": {
+     "count": 4,
+     "by": "scheduler",
+     "refused": "0/1 nodes are available: 1 Insufficient memory. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.",
+     "free": {
+      "cpu": 3.0249999999999995,
+      "memory": 4835135488.0
+     }
+    }
+   },
+   "status": "run",
+   "kata": {
+    "count": 6,
+    "by": "scheduler",
+    "refused": "0/1 nodes are available: 1 Insufficient cpu. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.",
+    "free": {
+     "cpu": 3.0249999999999995,
+     "memory": 4835135488.0
+    },
+    "declared": 12,
+    "nested": true
+   }
+  },
+  "checks": [
+   {
+    "name": "the record says whether the node is nested",
+    "passed": true
+   },
+   {
+    "name": "swap is off",
+    "passed": true
+   },
+   {
+    "name": "the feature gate is as this part means it",
+    "passed": true
+   },
+   {
+    "name": "how many fit: the pods that ask a fifth are stopped by the scheduler",
+    "passed": true
+   }
+  ]
+ },
+ "made": {
+  "where": "a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only",
+  "by": "linux-runner",
+  "words": "Made on a Linux workstation with 24 CPU threads and 62 GiB of memory, CPU only, pushed by `linux-runner`, signed by a workflow when it arrived.",
+  "unit": {
+   "boundary": "cost",
+   "model": "capacity-default",
+   "lock": "none",
+   "release": "v1.4.0"
+  },
+  "try": 1,
+  "minutes": 9,
+  "guest": {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 4,
+   "memory_gib": 5,
+   "kvm": true,
+   "docker": "28.0.4",
+   "selinux": "",
+   "swap_lines": 0,
+   "model_threads": 3,
+   "model_memory_limit": "6Gi",
+   "own_rules": {
+    "at-the-start": "0",
+    "at-the-end": "0"
+   },
+   "steps": [
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a public address answers (control)"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "no private address does, with no rule of the guest's own"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "iptables, by guest.lock, where the image has none"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "a second layer, on the guest's own card"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "nothing updates itself during a unit"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "Docker and bzip2, by guest.lock"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "no swap, as the sandbox's own run requires"
+    },
+    {
+     "seconds": 1,
+     "exit": 0,
+     "step": "the limits a runner has"
+    },
+    {
+     "seconds": 11,
+     "exit": 0,
+     "step": "the pinned tools"
+    },
+    {
+     "seconds": 4,
+     "exit": 0,
+     "step": "the releases, verified as a stranger would"
+    },
+    {
+     "seconds": 35,
+     "exit": 0,
+     "step": "the cluster of the cost mode, from the release's own config"
+    },
+    {
+     "seconds": 7,
+     "exit": 0,
+     "step": "gVisor, by the release's own script"
+    },
+    {
+     "seconds": 384,
+     "exit": 0,
+     "step": "what isolation costs"
+    },
+    {
+     "seconds": 0,
+     "exit": 0,
+     "step": "the second layer goes"
+    },
+    {
+     "seconds": 24,
+     "exit": 0,
+     "step": "and still no private address answers"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "name": "this machine heard its own request before the guest and after it (control)",
+    "passed": true
+   },
+   {
+    "name": "requests from the guest that reached this machine: 0 (gate: 0)",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the start: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "private addresses, and this machine's own, that the guest tried and the wall outside it stopped, at the end, the guest's own rules gone: 6 of 6",
+    "passed": true
+   },
+   {
+    "name": "the guest had the size this unit fixes: 4 vCPUs and 5 GiB",
+    "passed": true
+   }
+  ]
+ }
+}
