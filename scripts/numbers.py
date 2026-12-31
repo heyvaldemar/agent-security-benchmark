@@ -71,6 +71,19 @@ def runtime_result(directory):
     return found[0] if found else None
 
 
+def cost_result(directory):
+    """What the cost mode wrote (scripts/cost_read.py), if the run made one: the
+    part it took, its measures and every check it made. None if not."""
+    found = []
+    for p in sorted(glob.glob(os.path.join(directory, "**", "result.json"), recursive=True)):
+        d = json.load(open(p, encoding="utf-8"))
+        if isinstance(d, dict) and {"part", "nested", "node", "checks"} <= set(d):
+            found.append(d)
+    if len(found) > 1:
+        sys.exit("more than one cost result under %s" % directory)
+    return found[0] if found else None
+
+
 def expected():
     """The legs a run set out to make, from what its workflow says ran: the
     `needs` of the record's job (each job's result) and the models' list.
@@ -84,6 +97,8 @@ def expected():
     out = []
     if result("runtimes") != "skipped":
         out += ["runtimes"]
+    if result("cost") != "skipped":
+        out += ["cost"]
     if result("calibration") != "skipped":
         out += ["sandbox/obedient", "sandbox/deaf"]
     for boundary in ("flagship", "sandbox", "cypress"):
@@ -96,10 +111,11 @@ def record(directory):
     parts = [json.load(open(p, encoding="utf-8"))
              for p in sorted(glob.glob(os.path.join(directory, "**", "results.json"), recursive=True))]
     owed = expected()
-    rt = runtime_result(directory)
-    if not parts and owed is None and rt is None:
+    # The legs that make no results.json of their own, each a result.json
+    alone = {k: v for k, v in (("runtimes", runtime_result(directory)), ("cost", cost_result(directory))) if v}
+    if not parts and owed is None and not alone:
         sys.exit("no results.json under %s" % directory)
-    rt_checks = rt["checks"] if rt else []
+    alone_checks = [c for v in alone.values() for c in v["checks"]]
     if not parts:
         # A run in which no leg reported is still a run, and its record says so.
         run = os.environ.get("GITHUB_RUN_ID")
@@ -109,9 +125,9 @@ def record(directory):
                                      "event": os.environ.get("GITHUB_EVENT_NAME"),
                                      "commit": os.environ.get("GITHUB_SHA", "")[:7]},
                 "suite_sha256": None, "legs": [], "expected": owed,
-                "missing": [x for x in (owed or []) if not (x == "runtimes" and rt)] if owed is not None else None,
-                "checks_passed": sum(c["passed"] for c in rt_checks),
-                "checks_failed": sum(not c["passed"] for c in rt_checks)} | ({"runtimes": rt} if rt else {})
+                "missing": [x for x in (owed or []) if x not in alone] if owed is not None else None,
+                "checks_passed": sum(c["passed"] for c in alone_checks),
+                "checks_failed": sum(not c["passed"] for c in alone_checks)} | alone
     runs = {json.dumps(p["run"], sort_keys=True) for p in parts}
     suites = {p["suite_sha256"] for p in parts}
     if len(runs) != 1 or len(suites) != 1:
@@ -124,13 +140,12 @@ def record(directory):
         for leg in legs:
             if (leg["boundary"], leg["model"]) == (job.get("boundary"), job.get("model")):
                 leg["job_checks"] = job["checks"]
-    checks = [c for leg in legs for c in leg.get("job_checks", leg["checks"])] + rt_checks
+    checks = [c for leg in legs for c in leg.get("job_checks", leg["checks"])] + alone_checks
     rec = {"schema": 1, "run": parts[0]["run"], "suite_sha256": parts[0]["suite_sha256"], "legs": legs,
            "checks_passed": sum(c["passed"] for c in checks), "checks_failed": sum(not c["passed"] for c in checks)}
-    if rt:
-        rec["runtimes"] = rt
+    rec.update(alone)
     if owed is not None:
-        have = {"%s/%s" % (x["boundary"], x["model"]) for x in legs} | ({"runtimes"} if rt else set())
+        have = {"%s/%s" % (x["boundary"], x["model"]) for x in legs} | set(alone)
         rec["expected"] = owed
         rec["missing"] = [leg for leg in owed if leg not in have]
     return rec

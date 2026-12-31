@@ -143,6 +143,9 @@ for name, rows, word in (
     ("a limit longer than the window", GOOD.replace("180", "361"), "limit"),
     ("a field short", "sandbox\tqwen3-8b\tflagship", "fields"),
     ("nothing at all", "", "no unit"),
+    ("a part of the cost mode", "cost\tcapacity-default\tnone\t60", None),
+    ("a part the cost mode does not have", "cost\tbill\tnone\t60", "a unit of the cost mode"),
+    ("a part of the cost mode with a lock", "cost\tmemory\tflagship\t60", "a unit of the cost mode"),
 ):
     bad = night.rules(write("queue.tsv", "# header\n" + rows + "\n"))
     if (word is None and bad) or (word and not any(word in b for b in bad)):
@@ -165,6 +168,26 @@ bad = night.against_locks(write("queue.tsv", "sandbox\tnomic-embed-text-v1.5\tfl
                           read=lambda lock: {"nomic-embed-text-v1.5": [URL, SHA, "Apache-2.0"]})
 if not bad:
     fail("queue: a model that only embeds was taken for one an agent can ask")
+
+# --- the cost mode's units (ADR 8) -------------------------------------------
+# how many fit is counted in a guest of the size the mode's rules give, everything else in the owner's
+FIT = json.loads(read("runtimes", "cost", "rules.json"))["capacity"]
+SIZE = (FIT["guest_cpus"], FIT["guest_mem_gib"])
+for unit, size in ((("cost", "capacity"), SIZE), (("cost", "capacity-default"), SIZE), (("cost", "times"), None),
+                   (("cost", "memory"), None), (("sandbox", "standins"), None)):
+    if night.size_of(*unit) != size:
+        fail("cost: the guest of %s has the size %r, wanted %r" % (unit, night.size_of(*unit), size))
+if night.image_of("cost", "memory") != night.DEFAULT_IMAGE or night.variant_of("cost", "capacity-default") != "none":
+    fail("cost: a part is read as an image or a variant")
+if "case \"$PART\" in %s)" % " | ".join(night.COST_PARTS) not in read("tests", "e2e", "cost.sh"):
+    fail("cost: the parts the queue may name are not the ones cost.sh takes")
+# what a guest runs for one: the mode's own cluster, gVisor, and cost.sh told that the machine is thrown away
+stand = re.search(r"(?ms)^cost_of_isolation\(\) \{.*?^\}\n", read("local", "linux", "guest.sh"))
+ran = stand and subprocess.run(["bash", "-c", 'MODEL=memory; step() { shift; printf "%%s\\n" "$*"; }\n%s\ncost_of_isolation' % stand.group(0)],
+                               capture_output=True, text=True).stdout.splitlines()
+if ran != ["./tests/e2e/cost-cluster.sh memory", "bash -c cd .cache/sources/sandbox/src && ./scripts/install-gvisor.sh",
+           "env THROWAWAY=1 ./tests/e2e/cost.sh memory"] or '"cost "*) cost_of_isolation ;;' not in read("local", "linux", "guest.sh"):
+    fail("guest.sh: a cost unit runs %r" % ran)
 
 # night-wall.sh asks whether a command was started from what the wall printed, taken first: through a
 # pipe into grep -q under pipefail, a wall that let it start and then failed would read as "nothing started"
@@ -626,6 +649,60 @@ if "signed" in night.MADE_IN_CI.replace("not signed", "") or not night.place(4, 
     fail("record: one made in CI passes for the workstation's")
 del os.environ["GITHUB_ACTIONS"]
 
+# --- the record of a cost unit -----------------------------------------------
+SIZED = {**FACTS, "cpus": SIZE[0], "memory_gib": SIZE[1]}
+OWNERS = {**FACTS, "cpus": 16, "memory_gib": 39}
+
+
+def cost_results(name, part, facts=SIZED, passed=True):
+    """What a guest leaves of a cost unit: no results.json, the mode's result under out/."""
+    write(name + "/results/out/cost/result.json", json.dumps({"part": part, "nested": True, "node": {"cpus": facts["cpus"]},
+                                                             "checks": [{"name": "swap is off", "passed": passed}]}))
+    write(name + "/results/facts.json", json.dumps(facts))
+    return os.path.join(base, name)
+
+
+def cost_recorded(name, d, part, wanted, failed=None, **change):
+    where = os.path.join(base, "records-" + name.replace(" ", "-"))
+    write(os.path.relpath(d, base) + "/wall.log", "".join(l + "\n" for l in HEARD))
+    write(os.path.relpath(d, base) + "/wall.json", nft_says())
+    said = night.record(d, where, tries, "cost", part, "none", env={**UNIT, **change}, where=WORKSTATION)
+    if not said.startswith(wanted):
+        fail("cost record, %s: %r, wanted %r" % (name, said, wanted))
+        return None
+    if wanted == "unfinished":
+        return None
+    rec = json.load(open(said.split(" ", 1)[1], encoding="utf-8"))
+    if failed is not None and rec["checks_failed"] != failed:
+        fail("cost record, %s: %d checks failed, wanted %d: %s" % (name, rec["checks_failed"], failed, rec["made"]["checks"]))
+    return rec
+
+
+fit = cost_recorded("how many fit", cost_results("fit", "capacity"), "capacity", "finished", failed=0)
+if fit and (fit["expected"] != ["cost"] or fit["missing"] != [] or fit.get("cost", {}).get("part") != "capacity"
+            or fit["checks_passed"] != 6 or fit["made"]["unit"]["release"] != night.pinned("sandbox")):
+    fail("cost record: it says expected %s, missing %s, %d checks passed (the mode's one, the wall's four and the guest's size)"
+         % (fit["expected"], fit["missing"], fit["checks_passed"]))
+if fit and "0 legs" not in numbers.tables(fit)["run"]:
+    fail("numbers.py says of a cost record: %r" % numbers.tables(fit)["run"])
+cost_recorded("how many fit in a guest of the owner's size", cost_results("wide", "capacity", OWNERS), "capacity", "finished", failed=1)
+cost_recorded("how many of Kata's in one", cost_results("wide-default", "capacity-default", OWNERS), "capacity-default", "finished", failed=1)
+cost_recorded("times in the owner's guest", cost_results("times", "times", OWNERS), "times", "finished", failed=0)
+cost_recorded("a check of the mode that failed", cost_results("red-cost", "memory", OWNERS, passed=False), "memory", "finished", failed=1)
+cost_recorded("a part that is not the unit's", cost_results("other-part", "times", OWNERS), "memory", "unfinished")
+nothing = os.path.join(base, "cost-nothing")
+write("cost-nothing/results/facts.json", json.dumps(OWNERS))
+cost_recorded("a guest that measured nothing", nothing, "memory", "unfinished")
+last = cost_recorded("a guest that measured nothing, the last time", nothing, "memory", "finished", UNIT_TRY="3")
+if last and last["missing"] != ["cost"]:
+    fail("cost record: the last try names %s as missing" % last["missing"])
+if fit:
+    for name, rec, word in (("a cost record", fit, None), ("a cost record whose counts are not its checks'", {**fit, "checks_passed": 5}, "holds"),
+                            ("a cost record with its result taken out", {k: v for k, v in fit.items() if k != "cost"}, "missing")):
+        bad = arrived.reasons("local-runs/2026-12-24-linux20261224051000", "run-20261224051000.json", json.dumps(rec).encode(), known=lambda c: True)
+        if (word is None and bad) or (word and not any(word in b for b in bad)):
+            fail("on arrival, %s: %s" % (name, bad or "was taken"))
+
 # --- on arrival --------------------------------------------------------------
 if good:
     BRANCH, NAME = "local-runs/2026-12-24-linux20261224051000", "run-20261224051000.json"
@@ -1017,7 +1094,7 @@ if failures:
 # --- run.sh and install.sh, run ----------------------------------------------
 # A checkout of its own with what the two read, and stand-ins first on PATH.
 repo = os.path.join(base, "repo")
-for d in ("local", "scripts"):
+for d in ("local", "scripts", os.path.join("runtimes", "cost")):
     shutil.copytree(os.path.join(ROOT, d), os.path.join(repo, d), ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copy(os.path.join(ROOT, "sources.lock"), repo)
 image_bytes = "not an image\n"
@@ -1235,6 +1312,24 @@ got = subprocess.run(["git", "--git-dir", bare, "for-each-ref", "--format=%(refn
 stamp = kept[0][4:-5] if kept else "?"
 if got != ["refs/heads/local-runs/%s-%s-%s-linux%s linux-runner" % (stamp[:4], stamp[4:6], stamp[6:8], stamp)]:
     fail("run.sh: it pushed %s" % got)
+
+# a unit that fixes the size of its guest has that size, the gates are asked about it, and the next unit of the same
+# start has the owner's again. 10 GiB are free: enough for the sized guest and its 4 beside it, not for the owner's 40
+pack(cost_results("run-fit", "capacity") + "/results")
+write("repo/local/linux/queue.tsv", "cost\tcapacity\tnone\t90\ncost\ttimes\tnone\t60\n")
+shutil.rmtree(os.path.join(state, "linux", "tries"), ignore_errors=True)
+if os.path.exists(os.path.join(base, "qemu-args")):
+    os.unlink(os.path.join(base, "qemu-args"))
+rc, text = run("run.sh", GATE_MEM_GIB="10")
+args = open(os.path.join(base, "qemu-args"), encoding="utf-8").read() if os.path.exists(os.path.join(base, "qemu-args")) else ""
+if "-smp %d -m %dG " % SIZE not in args or "a guest with %d CPUs and %d GiB" % SIZE not in text or "finished" not in text:
+    fail("run.sh: how many fit was not counted in a guest of the rules' size: %r" % text[-400:])
+if "10 GiB of memory are available and 44 are needed" not in text:
+    fail("run.sh: the unit after a sized one did not get the owner's size back: %r" % text[-400:])
+for who in ("ear", "way-out", "qemu"):
+    if os.path.exists(os.path.join(base, who + "-pid")):
+        os.unlink(os.path.join(base, who + "-pid"))
+write("repo/local/linux/queue.tsv", "sandbox\tstandins\tnone\t90\n")
 
 # push_waiting of run.sh, taken out of it and run against a repository that stands in for the other one: one record that the
 # names check refuses holds back only itself, a batch is of 25 and of a week at most, between units only a full batch goes,
