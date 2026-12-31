@@ -417,12 +417,19 @@ tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 # takes the CPU from every pod that comes after (run 52645249175, two guests on AMD
 # runners: the second pass's gVisor pods had no verdict). What it said is kept, and
 # then it goes.
+kata_ends=""
 for p in "${pods[@]}"; do
   case "$p" in kata-*) ;; *) continue ;; esac
-  case "$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)" in Succeeded|Failed) continue ;; esac
-  # In the job's log too: whether it never started or was still running when the
-  # time was up is otherwise only in a file of the run
-  say "the pod $p did not finish: $(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase} {.status.containerStatuses[*].state}' 2>/dev/null | cut -c1-300)"
+  phase="$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+  [ "$phase" != Succeeded ] || continue
+  # Said again at the end of the run: a failed job prints only the end of what
+  # its guest said, and this is far above it. containerd's lines are kept now:
+  # by the end of the run its teardown has pushed them out of what is kept
+  # (run 52808226201).
+  kata_ends+="== the pod $p did not succeed: $(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase} {.status.containerStatuses[*].state}' 2>/dev/null | cut -c1-300)"$'\n'
+  { echo "== containerd, when $p was found ${phase:-unreadable}"
+    docker exec "$node" journalctl -u containerd --no-pager -n 2000 2>&1 | grep -iE 'kata|qemu|vsock|agent' | grep -v 'collecting metrics' | sed -E 's/[0-9a-f]{40,}/<id>/g' | tail -40 | cut -c1-600; } >> "$OUT/kata.log" 2>&1 || true
+  [ "$phase" != Failed ] || continue
   kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
   kubectl -n runtimes delete pod "$p" --wait=true --timeout=300s >/dev/null || fail "cannot delete a Kata pod that did not start"
 done
@@ -548,6 +555,7 @@ if [ "$kata_run" = True ]; then
     docker exec "$node" journalctl -u containerd --no-pager -n 600 2>&1 | grep -iE "qemu|kvm|vsock|vhost|permission|cannot|unable|No such|error" | sed -E 's/[0-9a-f]{40,}/<id>/g' | tail -30; } >> "$OUT/kata.log" 2>&1 || true
 fi
 
+printf '%s' "$kata_ends"
 say "judged by scripts/runtimes.py"
 python3 scripts/runtimes.py read "$OUT"
 status=$?

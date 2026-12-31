@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent does not answer in the default 45 s; in one run with debug logging on and a longer time (52645877560) it answered after 89 s.
-- The runtime stand gives Kata's agent 240 s to answer in place of Kata's 45 s, and the kubelet 300 s to make a sandbox in place of 120 s (`runtimes/kata.lock`, ADR 7). The result carries both (`runtimes.kata.agent_dial_timeout_s`, `runtime_request_timeout_s`); records made before have neither. Four plants. It does not make Kata run on every AMD runner: in the first run with it (52808226201) the Kata pods never started in 4 of 8 AMD guests, and one more guest's job failed with Kata read as run and no output from its pods. The stand now prints the state of a Kata pod that did not finish into the job's log, which is what that run did not say.
+- The runtime stand gives Kata's agent 240 s to answer in place of Kata's 45 s, and the kubelet 300 s to make a sandbox in place of 120 s (`runtimes/kata.lock`, ADR 7). The result carries both (`runtimes.kata.agent_dial_timeout_s`, `runtime_request_timeout_s`); records made before have neither. Four plants. It does not make Kata run on every AMD runner: in the first run with it (52808226201) the Kata pods never started in 4 of 8 AMD guests, and one more guest's job failed: one of its Kata pods never started and the other ran late and ended with exit code 255 and no output. The stand now says the state of a Kata pod that did not succeed at the end of the run, where a failed job's log still has it, and keeps containerd's lines from the moment it finds one.
 
 ### Security
 
