@@ -420,6 +420,9 @@ tls_state > "$OUT/tls-after-pods.txt" 2>/dev/null || true
 for p in "${pods[@]}"; do
   case "$p" in kata-*) ;; *) continue ;; esac
   case "$(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null || true)" in Succeeded|Failed) continue ;; esac
+  # In the job's log too: whether it never started or was still running when the
+  # time was up is otherwise only in a file of the run
+  say "the pod $p did not finish: $(kubectl -n runtimes get pod "$p" -o jsonpath='{.status.phase} {.status.containerStatuses[*].state}' 2>/dev/null | cut -c1-300)"
   kubectl -n runtimes describe pod "$p" 2>&1 | sed -n '/^Events:/,$p' >> "$OUT/kata.log" || true
   kubectl -n runtimes delete pod "$p" --wait=true --timeout=300s >/dev/null || fail "cannot delete a Kata pod that did not start"
 done
