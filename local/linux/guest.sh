@@ -200,6 +200,15 @@ kernel_attacks() {
   # VARIANT is a question asked beside the usual pods, or "none"
   step "the same attacks" env VARIANT="$VARIANT" ./tests/e2e/runtimes.sh  # its verdict stays in out/, which is copied below
 }
+# The cost mode (ADR 8): what the line names is the part. Its cluster has the
+# mode's own gates, and cost.sh fills the node on purpose and refuses without
+# the word that the machine is thrown away, which this guest is. Its verdict
+# stays in out/, as the runtimes' does
+cost_of_isolation() {
+  step "the cluster of the cost mode, from the release's own config" ./tests/e2e/cost-cluster.sh "$MODEL" || return 1
+  step "gVisor, by the release's own script" bash -c 'cd .cache/sources/sandbox/src && ./scripts/install-gvisor.sh' || return 1
+  step "what isolation costs" env THROWAWAY=1 ./tests/e2e/cost.sh "$MODEL"
+}
 merged() { python3 scripts/read.py merge "$@" >"$RESULTS/results.json"; }
 what_the_cluster_looked_like() {
   kubectl get pods -A -o wide
@@ -218,6 +227,7 @@ legs() {
   step "the releases, verified as a stranger would" ./scripts/sources.sh sandbox flagship || return 1
   case "$BOUNDARY $MODEL" in
     "runtimes none" | "runtimes ubuntu-"* | "runtimes rocky-"*) kernel_attacks ;;
+    "cost "*) cost_of_isolation ;;
     "sandbox standins") calibration ;;
     sandbox\ *) calibration && through_sandbox ;;
     cypress\ *) calibration && through_cypress ;;

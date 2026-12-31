@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The Linux night queue takes the parts of the cost mode, `cost times`, `cost memory`, `cost capacity` and `cost capacity-default` (ADR 7, ADR 8). The two that count how many fit run in a guest of the size the mode's rules give (5 GiB, 4 vCPUs), whatever the machine's settings say, and the record checks that the guest had it. A leg on the night runner proves `times`, `capacity` and `capacity-default` in a guest. No record exists yet, and no number is published. Ten plants.
 - ADR 8 (proposed): what isolation costs, the same pod under runc, gVisor and Kata: time to the first line, memory per sandbox, how many fit and what refuses first, the time of ordinary work, each with a control that has to show a difference and a noise threshold measured from runc against runc. The stand (`tests/e2e/cost.sh`), its rules (`runtimes/cost/rules.json`), its reader with seven plants and a leg on a GitHub runner that proves it (`cost.yml`). Its cluster has Kubernetes 1.37's `InPlacePodLevelResourcesVerticalScaling` off, which otherwise counts a RuntimeClass's overhead twice (kubernetes#143257); one part counts Kata with the default. Not on the night queue yet, and no record.
 
 ### Changed

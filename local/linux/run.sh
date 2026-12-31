@@ -320,7 +320,11 @@ final_pushed=0
 # A start that brought its checkout forward begins again as the new run.sh, and
 # its six hours are the ones it began with
 began="${ASB_BEGAN:-$(date +%s)}"
+# What a guest gets by the settings and the defaults. A unit that fixes its own
+# size has it for that unit alone
+base_cpus="$GUEST_CPUS" base_mem="$GUEST_MEM_GIB"
 while :; do
+  export GUEST_CPUS="$base_cpus" GUEST_MEM_GIB="$base_mem"
   # Between units only: no guest runs here, and this start holds the lock
   # The settings file is read again here, not only when the unit started: a switch
   # turned off while a start runs is off before the next unit
@@ -356,6 +360,15 @@ while :; do
       break
       ;;
   esac
+  # How many fit (ADR 8) is counted in a guest of the rules' size, whatever the
+  # settings say, and the gates below ask about that size
+  if ! size="$(night size "$boundary" "$model")"; then
+    say "the size of the guest of $boundary $model cannot be read"
+    status "said=the size of the guest cannot be read"
+    failed=1
+    break
+  fi
+  [ -z "$size" ] || export GUEST_CPUS="${size% *}" GUEST_MEM_GIB="${size#* }"
   # What is left of the six hours asb-night.service gives one start.
   export RUN_LEFT=$((360 - ($(date +%s) - began) / 60))
   if ! reason="$("$HERE/gates.sh" "$minutes")"; then
