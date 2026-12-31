@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - ADR 7 says what was measured about Kata on GitHub's AMD runners: its agent does not answer in the default 45 s; in one run with debug logging on and a longer time (52645877560) it answered after 89 s. Nothing the leg does changes.
+- ADR 7 records what three runs of a branch gave with Kata's agent given 240 s and the kubelet 300 s (52808226201, 52878487845, 52884241432): of 23 runtime guests on AMD runners Kata ran in 8, never started in 14, and in 1 a pod ended with exit code 255 and no output, cause not known. The stand keeps the default waits.
 
 ### Security
 
